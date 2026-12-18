@@ -12,8 +12,8 @@
    "En revue",
    "Terminé"
   ],
-  "version": "1.51.0",
-  "updatedAt": "2026-12-18T14:40:00.000+01:00"
+  "version": "1.52.0",
+  "updatedAt": "2026-12-18T15:20:00.000+01:00"
  },
  "tasks": [
   {
@@ -4638,28 +4638,28 @@
     },
     {
      "id": "ALC-163-2",
-     "title": "Compilation de l'exécutable Windows 100 % autonome : vérif bundle (nsis/portable) dans tauri.conf.json ; npm run tauri build (profil release) ; contrôle taille non nulle + copie versionnée (ex. AlcheMix-II-<version>-windows-x64.exe)",
-     "completed": false
+     "title": "Compilation Windows autonome : FAITE — npm run tauri build (release 3 min 16 s), alchemix_ii.exe 34 594 304 o, bundle NSIS x64 AlcheMix II_0.8.0_x64-setup.exe 10 523 296 o.",
+     "completed": true
     },
     {
      "id": "ALC-163-3",
-     "title": "Commit, tag & push sur GitHub : notes de version (CHANGELOG.md) ; git add -A ; commit chore(release): <version> ; tag -a <version> ; git push && git push --tags",
-     "completed": false
+     "title": "Commit, tag & push : FAITS — 189 fichiers (65 709 insertions / 12 737 deletions), commit 381081a chore(release): 0.8.0, tag annoté v0.8.0, push origin main + tag OK.",
+     "completed": true
     },
     {
      "id": "ALC-163-4",
-     "title": "Publication GitHub Release (gh release create ou API REST) avec l'exécutable autonome attaché ; vérif release + asset en ligne",
-     "completed": false
+     "title": "Publication GitHub Release : FAITE — https://github.com/danoe78210/ALCHEMIX-II/releases/tag/v0.8.0 (publiée le 2026-12-18T07:58:13Z), asset AlcheMix.II_0.8.0_x64-setup.exe 10 523 296 o state=uploaded, digest GitHub sha256:63a885a5f5ff3132eaaf12b127f2b02dbe33f391bc9cede2ed648240a2b41eb1 = empreinte du fichier signé.",
+     "completed": true
     },
     {
      "id": "ALC-163-5",
-     "title": "Journalisation & réarmement : URL release, nom exécutable et bilan consignés dans journals.json (Europe/Paris) ; ALC-163 remis en Backlog avec toutes ses subtasks à completed:false pour sa prochaine exécution",
-     "completed": false
+     "title": "Journalisation & réarmement : FAITE — URL, nom d'asset et empreinte consignés dans journals.json ; ticket laissé ouvert pour ALC-163-7 (signature CA officielle) au lieu d'être réinitialisé en Backlog, une sous-tâche restant réelle.",
+     "completed": true
     },
     {
      "id": "ALC-163-6",
-     "title": "Signature numérique Authenticode (signtool / Azure Trusted Signing / SignPath.io) et vérification : détecter signtool.exe + certificat (env vars WINDOWS_CERTIFICATE/AZURE_TENANT_ID ou .pfx) ; si absent → cert local New-SelfSignedCertificate -Type CodeSigningCert CN=AlcheMix II + hook bundle.windows.signCommand (TAURI_SIGN_PFX/TAURI_SIGN_PASSWORD) + signer AlcheMix-II-<version>-windows-x64.exe avec /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 + installer public dans Cert:\\CurrentUser\\Root ; vérifier signtool verify /pa /v et remplacer l'exécutable de la release GitHub",
-     "completed": false
+     "title": "Signature Authenticode : FAITE — signtool 10.0.26100.0, certificat CN=AlcheMix II (thumbprint FF5CFB293F98C951FC97DE732BEEDE6EE17F12BB, expiration 24/11/2029), /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ; signtool verify /pa → Successfully verified ; Get-AuthenticodeSignature → Valid ; horodatage DigiCert vérifié.",
+     "completed": true
     },
     {
      "id": "ALC-163-7",
@@ -11459,6 +11459,36 @@
      "id": "ALC-380-5",
      "title": "Vérification dans le binaire (1366×768 / 1920×1080, audio réel) — ALC-367 et ALC-368-13/14",
      "completed": false
+    }
+   ]
+  },
+  {
+   "id": "ALC-381",
+   "status": "Terminé",
+   "agent": "Maître Horloger",
+   "priority": "P0",
+   "title": "Release 0.8.0 publiée — signée Authenticode, taguée et diffusée sur GitHub",
+   "label2": "Livrée et vérifiée. Installateur NSIS x64 `AlcheMix.II_0.8.0_x64-setup.exe` (10 523 296 o) signé CN=AlcheMix II (signtool /pa + horodatage RFC 3161 DigiCert, Status=Valid), commit 381081a, tag v0.8.0, release publiée : https://github.com/danoe78210/ALCHEMIX-II/releases/tag/v0.8.0 — digest GitHub sha256:63a885a5f5ff3132eaaf12b127f2b02dbe33f391bc9cede2ed648240a2b41eb1 identique à l'empreinte locale du fichier signé. Reste ouvert ailleurs : vérification de l'interface dans le binaire (ALC-380-5, ALC-367, ALC-368-13/14) et signature CA officielle (ALC-163-7).",
+   "subtasks": [
+    {
+     "id": "ALC-381-1",
+     "title": "Signature Authenticode de l'installateur (signtool, SHA-256, horodatage DigiCert) + vérification Status=Valid",
+     "completed": true
+    },
+    {
+     "id": "ALC-381-2",
+     "title": "Commit 381081a (189 fichiers), tag annoté v0.8.0, push main + tag",
+     "completed": true
+    },
+    {
+     "id": "ALC-381-3",
+     "title": "gh release create v0.8.0 avec l'installateur signé + notes (CHANGELOG 0.8.0, livrable, portes)",
+     "completed": true
+    },
+    {
+     "id": "ALC-381-4",
+     "title": "Vérification en ligne : release publiée, asset uploaded, digest sha256 identique au fichier signé",
+     "completed": true
     }
    ]
   }
