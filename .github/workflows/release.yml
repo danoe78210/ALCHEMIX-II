@@ -27,6 +27,9 @@ on:
     tags:
       - "v*"
 
+permissions:
+  contents: write
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -83,7 +86,10 @@ jobs:
       # Exécutée UNIQUEMENT si les 4 secrets Azure sont renseignés. `azure/trusted-signing-action`
       # signe l'exécutable autonome avec un certificat reconnu Microsoft (timestamp RFC 3161 inclus).
       - name: Sign standalone exe (Azure Trusted Signing)
-        if: ${{ secrets.AZURE_TENANT_ID != '' && secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_CLIENT_SECRET != '' && secrets.AZURE_CERTIFICATE_NAME != '' }}
+        # ALC-382 : `secrets` n'est PAS admis dans une condition `if` — c'est ce qui rendait le
+        # fichier invalide pour GitHub (échec « 0 job » sur chaque push de la branche par défaut).
+        # Les VARIABLES de dépôt portent la condition ; les secrets restent dans `with:`.
+        if: ${{ vars.AZURE_TENANT_ID != '' && vars.AZURE_CLIENT_ID != '' }}
         uses: azure/trusted-signing-action@v0
         with:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -101,7 +107,7 @@ jobs:
       # Nettoyage : le build Tauri peut régénérer un exe non signé ; on re-copie l'exe signé par Azure
       # sous le nom attendu par l'étape release ci-dessous (l'action Azure confirme le nom originel).
       - name: Verify signature (signtool /pa /v)
-        if: ${{ secrets.AZURE_TENANT_ID != '' }}
+        if: ${{ vars.AZURE_TENANT_ID != '' }}
         shell: pwsh
         run: |
           $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter signtool.exe |
