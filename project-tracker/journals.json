@@ -1,8 +1,8 @@
 {
  "meta": {
   "project": "AlcheMix II — Journaux de travail individuels par ticket",
-  "version": "1.168.0",
-  "updatedAt": "2026-12-18T16:05:00.000+01:00",
+  "version": "1.169.0",
+  "updatedAt": "2026-12-18T16:45:00.000+01:00",
   "note": "Chaque ticket ALC-XXX dispose d'une entrée 'journals' : tableau horodaté des événements (création, sous-tâches cochées, fichiers modifiés, rapports d'étape, changements de colonne)."
  },
  "journals": {
@@ -6981,6 +6981,36 @@
      "ts": "2026-12-18T16:05:00.000+01:00",
      "type": "subtask",
      "message": "ALC-382-5 cochee : README — la section Windows annoncait « AlcheMix-II-vX.Y.Z-windows-x64.exe » (avec un v absent des assets reels) ; remplacee par les deux noms exacts + mention SHA256SUMS. Commit 6de7829 pousse (2c8f258..6de7829)."
+    }
+   ]
+  },
+  "ALC-383": {
+   "ticketId": "ALC-383",
+   "entries": [
+    {
+     "ts": "2026-12-18T16:45:00.000+01:00",
+     "type": "creation",
+     "message": "Ticket ALC-383 cree directement en Termine : workflow CI release.yml invalide (echec 0 job a chaque push de main)."
+    },
+    {
+     "ts": "2026-12-18T16:45:00.000+01:00",
+     "type": "subtask",
+     "message": "ALC-383-1 cochee : symptome — 4 runs failures en 0 s sans job, un par commit de main (381081a x2 dont le tag, 2c8f258, 6de7829, c044196). Test discriminant : push de la branche ci-probe -> AUCUN run. Donc le declencheur n'est pas « push sur toutes les branches » : c'est la signature d'un fichier invalide (GitHub rapporte l'invalidite sur chaque commit de la branche par defaut)."
+    },
+    {
+     "ts": "2026-12-18T16:45:00.000+01:00",
+     "type": "subtask",
+     "message": "ALC-383-2 cochee : cause = `if: ${{ secrets.AZURE_TENANT_ID != '' && ... }}` (deux etapes). Le contexte `secrets` n'est pas admis dans une condition `if`, le workflow est rejete au parsing."
+    },
+    {
+     "ts": "2026-12-18T16:45:00.000+01:00",
+     "type": "subtask",
+     "message": "ALC-383-3 cochee : conditions portees par des VARIABLES de depot (vars.AZURE_TENANT_ID / AZURE_CLIENT_ID), secrets conserves dans `with:`, `permissions: contents: write` ajoute (necessaire a softprops/action-gh-release@v2), commentaire d'explication en place."
+    },
+    {
+     "ts": "2026-12-18T16:45:00.000+01:00",
+     "type": "subtask",
+     "message": "ALC-383-4 cochee : commit f769694 pousse (c044196..f769694) ; verification API `commits/f769694/check-runs` = 0 et aucun run cree ; workflow Release & Sign toujours active ; release v0.8.0 toujours Latest avec 3 assets."
     }
    ]
   }

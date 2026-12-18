@@ -12,8 +12,8 @@
    "En revue",
    "Terminé"
   ],
-  "version": "1.53.0",
-  "updatedAt": "2026-12-18T16:05:00.000+01:00"
+  "version": "1.54.0",
+  "updatedAt": "2026-12-18T16:45:00.000+01:00"
  },
  "tasks": [
   {
@@ -11523,6 +11523,36 @@
     {
      "id": "ALC-382-5",
      "title": "README réaligné sur le nom réel des assets (exécutable autonome + installateur) et poussé",
+     "completed": true
+    }
+   ]
+  },
+  {
+   "id": "ALC-383",
+   "status": "Terminé",
+   "agent": "Maître Horloger",
+   "priority": "P1",
+   "title": "CI — workflow release.yml rendu VALIDE pour GitHub (échec « 0 job » à chaque push résolu)",
+   "label2": "Symptôme : chaque push sur `main` créait un run `.github/workflows/release.yml` en échec, 0 job, 0 s, alors que le déclencheur déclaré est `push: tags: [\"v*\"]`. Diagnostic : un workflow INVALIDE pour le parseur GitHub produit une suite de checks en échec sur chaque commit de la branche par défaut — preuve : un push sur une branche non-défaut (`ci-probe`) ne créait AUCUN run, et le même sha portait deux runs (push de branche + push de tag). Cause : `if: ${{ secrets.X != '' }}` — le contexte `secrets` n'est pas admis dans une condition `if`. Correctif : conditions portées par des VARIABLES de dépôt (`vars.AZURE_*`), secrets conservés dans `with:`, et `permissions: contents: write` ajouté pour `softprops/action-gh-release`. Vérification : après le commit f769694, `check-runs` du commit = 0 et aucun run créé ; workflow toujours `active`. Les 4 runs en échec antérieurs restent dans l'historique (non supprimables) — ils sont datés et expliqués par ce ticket.",
+   "subtasks": [
+    {
+     "id": "ALC-383-1",
+     "title": "Symptôme reproduit et isolé : 0 job / 0 s sur chaque push de main, aucun run sur branche non-défaut",
+     "completed": true
+    },
+    {
+     "id": "ALC-383-2",
+     "title": "Cause identifiée : contexte `secrets` interdit dans les conditions `if` → fichier invalide pour GitHub",
+     "completed": true
+    },
+    {
+     "id": "ALC-383-3",
+     "title": "Correctif : `vars.AZURE_*` dans les `if`, `permissions: contents: write`, commentaire d'explication",
+     "completed": true
+    },
+    {
+     "id": "ALC-383-4",
+     "title": "Preuve : commit f769694 → 0 check-run, 0 run, workflow actif, release toujours Latest",
      "completed": true
     }
    ]
