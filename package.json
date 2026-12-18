@@ -1,6 +1,6 @@
 {
   "name": "alchemix-ii",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
   "description": "Console de mixage harmonique DJ propulsée par Tauri 2, Rust ONNX et Svelte 5.",
@@ -26,6 +26,8 @@
     "@tauri-apps/cli": "^2.2.0",
     "@types/node": "^22.10.0",
     "autoprefixer": "^10.6.2",
+    "pdfjs-dist": "^6.5.438",
+    "playwright": "^1.65.1",
     "postcss": "^8.5.33",
     "svelte": "^5.16.0",
     "svelte-check": "^4.1.0",

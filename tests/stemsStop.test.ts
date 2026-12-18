@@ -388,3 +388,45 @@ test('ALC-252-3 : playStems pur — startAt partagé (+15 ms) et gains désirés
     assert.equal(applied[s], 1, `${s} gain 1.0 appliqué dès playStems (INST A)`);
   }
 });
+
+// ALC-320 : une extinction FONDUE (respiration instrumentale, 180 ms) ne doit pas être annulée par le
+// mute immédiat de l'`<audio>` — sinon la voix est coupée sèche à gain plein et la respiration
+// annoncée sur le Rouleau n'est jamais entendue ; les rampes courtes (< 100 ms, qui précèdent un seek)
+// gardent au contraire le mute instantané, seule protection contre le clic de re-coupe.
+test('ALC-320 : extinction fondue — le mute de l’<audio> attend la fin de la rampe (jamais de coupure sèche)', async () => {
+  installMocks();
+  const { Player } = await import('$lib/audio/player');
+  const mkEl = (muted = false) => ({
+    muted,
+    volume: 1,
+    paused: true,
+    readyState: 4,
+    play() { return Promise.resolve(); },
+    pause() { this.paused = true; },
+  });
+  const p = new Player('B');
+  (p as any).stemModeActive = true;
+  (p as any).stemMediaActive = true;
+  (p as any).audio.duration = 300;
+  (p as any).stemGains = { vocals: gainNode(), drums: gainNode(), bass: gainNode(), other: gainNode() };
+  (p as any).stemEls = { vocals: mkEl(false), drums: mkEl(true), bass: mkEl(true), other: mkEl(true) };
+  // Respiration instrumentale : la voix sort en fondu 180 ms → l'élément reste AUDIBLE pendant la rampe.
+  p.setStemVolume('vocals', 0, 180);
+  assert.equal(
+    p.getStemMediaState().vocals.muted,
+    false,
+    'pendant le fondu de sortie l’<audio> reste ouvert (aucune coupure sèche)'
+  );
+  assert.equal((p as any).stemDesiredGains.vocals, 0, 'la cible de gain est bien 0 (le GainNode fait le fondu)');
+  // Anti-clic de re-coupe (seek) : les rampes courtes gardent le mute instantané.
+  p.setStemVolume('vocals', 0, 30);
+  assert.equal(p.getStemMediaState().vocals.muted, true, 'rampe courte (30 ms) : mute immédiat conservé');
+  // Retour de la voix : l'élément se réouvre aussitôt, le fondu est fait par le GainNode.
+  p.setStemVolume('vocals', 1, 180);
+  assert.equal(p.getStemMediaState().vocals.muted, false, 'la voix revient (élément réouvert)');
+  assert.equal(
+    (p as any).stemMuteNotBefore.vocals,
+    undefined,
+    'aucune échéance de mute ne survit à la réouverture'
+  );
+});

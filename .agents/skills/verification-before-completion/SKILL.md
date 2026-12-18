@@ -13,6 +13,7 @@ réelle** du périmètre modifié.
 | Périmètre | Preuve d'exécution |
 |---|---|
 | Svelte / TypeScript / composants | `npm run check` → **0 erreur / 0 warning** |
+| Refonte d'interface / correction de layout | `webapp-testing` (Playwright) : `npm run dev` + audit DOM `scrollHeight <= innerHeight` / `scrollWidth <= innerWidth` (`h-screen overflow-hidden`), captures de preuve **1366x768 & 1920x1080** (écrans Platines, Beatgrid, Librairie, Rack FX, Mix Live) |
 | Backend Rust (audio, stems, library, IPC) | `cargo check` **0 erreur** + `cargo test --lib` **100 % verts** |
 | Logique mashup / bridge / TDD TS | `node --test` (tests/mashupMatcher.test.ts) |
 | `project-tracker/board.html` (JS inline) | `node --check` sur chaque bloc `<script>` extrait |

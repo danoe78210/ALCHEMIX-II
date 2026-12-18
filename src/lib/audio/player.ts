@@ -9,7 +9,8 @@ import { audioIpc } from '$lib/ipc/client';
 import { normalizePlaybackRate } from '$lib/utils/tempo'; // ALC-212 : garde-fou octave playbackRate
 import { fxEchoDelayClipped, fxComplementaryBalance, type FxRackState } from '$lib/audio/fxRack'; // ALC-213/218 : Rack FX
 import { cleanVocalsSamples } from '$lib/utils/vocalClean'; // ALC-218 : propreté stem vocals
-import { keyLockCompensationCents } from '$lib/audio/stemMix'; // ALC-235 : Key Lock des stems
+import { readMeterSamples } from '$lib/utils/meterLevels'; // ALC-324 : mesure RMS/crête réelle du galvanomètre
+import { keyLockCompensationCents, VOCAL_POCKET_DB_BASE, RESPIRATION_COMPLEMENT_HIGH_PASS_RELEASE_HZ, RESPIRATION_COMPLEMENT_HIGH_PASS_MAX_HZ, vocalPolishSpec, VOCAL_POLISH, STEM_VOCAL_LOWPASS_HZ, vocalEchoProfileSpec } from '$lib/audio/stemMix'; // ALC-235 : Key Lock · ALC-321 : Vocal Pocket · ALC-322-2 : passe-haut complément · ALC-328 : lissage vocal · ALC-336 : écho vocal A → B
 
 export function mimeFromPath(path: string): string {
   const ext = (path.split('.').pop() || '').toLowerCase();
@@ -34,6 +35,196 @@ export type StemName = (typeof STEM_NAMES)[number];
 /** ALC-231 : rôle mashup WebAudio du canal — pilote le Dynamic Orchestral Ducking (peaking 1.8 kHz). */
 export type MashupRole = 'none' | 'instrumental' | 'vocal' | 'ost-instrumental';
 
+/**
+ * Bus Glue Master (ALC-311) — compresseur doux inséré sur la sortie master d'un contexte audio :
+ * `entrée → DynamicsCompressor → destination`, seuil −14 dB, genou 12 dB, ratio 2.0, attaque 15 ms,
+ * relâchement 150 ms. Transparent sur les transitoires, il « colle » acoustiquement voix et
+ * instrumental sans écraser la dynamique. Idempotent (`hasMasterGlue`), donc jamais deux
+ * compressions en série. `compressor === null` = contexte sans `createDynamicsCompressor` (mocks des
+ * tests unitaires, moteur ancien) : le bus est alors un simple relais transparent.
+ *
+ * NOTE d'architecture : dans ce dépôt, chaque `Player` possède SON AudioContext (`STOP` =
+ * `ctx.suspend()`, coupure matérielle ALC-184) : il n'existe pas de nœud de sommation unique aux deux
+ * platines. Le Bus Glue est donc posé sur la sortie master de CHAQUE platine — chaque piste est
+ * soudée avant la sommation acoustique. Un bus réellement commun exigerait un contexte audio partagé,
+ * incompatible avec le mute matériel actuel : ce point est signalé, pas contourné.
+ */
+export interface MasterGlueBus {
+  input: GainNode;
+  compressor: DynamicsCompressorNode | null;
+  /** Réglages réellement appliqués (null si aucun compresseur disponible). */
+  params: { threshold: number; knee: number; ratio: number; attack: number; release: number } | null;
+}
+
+/** Réglages du Bus Glue : souder sans écraser. */
+const GLUE_PARAMS = { threshold: -14, knee: 12, ratio: 2.0, attack: 0.015, release: 0.15 } as const;
+
+const glueBuses = new WeakMap<AudioContext, MasterGlueBus>();
+
+function setAudioParam(param: { value: number } | undefined, value: number) {
+  if (param && typeof param === 'object') param.value = value;
+}
+
+/** Bus master (créé une seule fois par contexte) — voir [`MasterGlueBus`] pour la note d'architecture. */
+export function masterGlueBus(ctx: AudioContext): MasterGlueBus {
+  const existing = glueBuses.get(ctx);
+  if (existing) return existing;
+
+  const input = ctx.createGain();
+  let bus: MasterGlueBus = { input, compressor: null, params: null };
+  try {
+    const create = (ctx as AudioContext & { createDynamicsCompressor?: () => DynamicsCompressorNode })
+      .createDynamicsCompressor;
+    if (typeof create === 'function') {
+      const compressor = create.call(ctx) as DynamicsCompressorNode;
+      setAudioParam(compressor.threshold, GLUE_PARAMS.threshold);
+      setAudioParam(compressor.knee, GLUE_PARAMS.knee);
+      setAudioParam(compressor.ratio, GLUE_PARAMS.ratio);
+      setAudioParam(compressor.attack, GLUE_PARAMS.attack);
+      setAudioParam(compressor.release, GLUE_PARAMS.release);
+      input.connect(compressor);
+      compressor.connect(ctx.destination);
+      bus = { input, compressor, params: { ...GLUE_PARAMS } };
+    } else {
+      input.connect(ctx.destination); // pas de compression disponible → relais transparent
+    }
+  } catch (err) {
+    // Un contexte incomplet (mock de test) ne doit JAMAIS empêcher la lecture : relais direct.
+    console.warn('[Player] Bus Glue indisponible — sortie master en direct', err);
+    try {
+      input.disconnect();
+    } catch {
+      /* ignoré */
+    }
+    input.connect(ctx.destination);
+    bus = { input, compressor: null, params: null };
+  }
+  glueBuses.set(ctx, bus);
+  return bus;
+}
+
+/** Le contexte porte-t-il déjà un Bus Glue actif (ALC-311) ? */
+export function hasMasterGlue(ctx: AudioContext): boolean {
+  return glueBuses.get(ctx)?.compressor != null;
+}
+
+// ── ALC-312 : Shared Glue Reverb, Vocal Pocket & transitions douces ─────────────────────────────
+
+/** Longueur de la réponse impulsionnelle synthétisée (sans fichier externe) : queue courte/moyenne. */
+export const GLUE_REVERB_SECONDS = 1.4;
+/** Dosage `wet` par défaut du bus de réverbération partagé (8-15 % : soude sans noyer). */
+export const GLUE_REVERB_DEFAULT_WET = 0.1;
+/** Plafond de sécurité du dosage (jamais une réverb de façade sur un mashup). */
+export const GLUE_REVERB_MAX_WET = 0.3;
+/** Niveau du send d'une platine vers la réverb partagée (avant le dosage `wet` du bus). */
+export const GLUE_REVERB_SEND_LEVEL = 0.35;
+
+/** Filtre du *Vocal Pocket* : peaking 2 kHz, Q 1.2, 0 dB au repos → −3.5 dB quand une voix chante.
+ *  ALC-321 : la profondeur nominale vient du module pur (`VOCAL_POCKET_DB_BASE`, source unique) et
+ *  peut être réduite (`vocalPocketDepthDb(true)` → −2 dB) quand `other` est déjà atténué par le
+ *  ducking contextuel — sans empiler deux atténuations dans les mêmes mediums. */
+export const VOCAL_POCKET_FREQ = 2000;
+export const VOCAL_POCKET_Q = 1.2;
+export const VOCAL_POCKET_DB = VOCAL_POCKET_DB_BASE;
+
+/** Rampe des bascules de stems en lecture (50-120 ms : aucun clic, aucune bascule sèche). */
+export const STEM_TRANSITION_RAMP_MS = 90;
+
+export interface GlueReverbBus {
+  input: GainNode;
+  convolver: ConvolverNode | null;
+  wet: GainNode | null;
+  /** Faux quand le contexte ne fournit pas `createConvolver` (mocks de test, moteur ancien). */
+  available: boolean;
+}
+
+const glueReverbs = new WeakMap<AudioContext, GlueReverbBus>();
+
+/**
+ * Réponse impulsionnelle stéréo **synthétisée en mémoire** (ALC-312) : bruit décorrélé par canal sous
+ * une enveloppe de décroissance exponentielle — un espace court/moyen (~1,2-1,6 s) sans aucun fichier
+ * externe à embarquer. Les 15 premières millisecondes sont fondues pour éviter un pic d'attaque.
+ */
+export function synthesizeGlueImpulse(ctx: BaseAudioContext, seconds = GLUE_REVERB_SECONDS): AudioBuffer {
+  const sr = ctx.sampleRate || 48000;
+  const len = Math.max(1, Math.floor(sr * Math.max(0.2, seconds)));
+  const buffer = ctx.createBuffer(2, len, sr);
+  const fadeIn = Math.floor(sr * 0.015);
+  for (let ch = 0; ch < 2; ch++) {
+    const data = buffer.getChannelData(ch);
+    let seed = 0x9e3779b9 ^ (ch + 1); // LCG déterministe : même IR d'une exécution à l'autre
+    for (let i = 0; i < len; i++) {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      const noise = (seed / 0xffffffff) * 2 - 1;
+      const decay = Math.pow(1 - i / len, 2.2);
+      const attack = i < fadeIn ? i / fadeIn : 1;
+      data[i] = noise * decay * attack * 0.6;
+    }
+  }
+  return buffer;
+}
+
+/**
+ * Bus de réverbération partagé (« Shared Glue Reverb », ALC-312) : `entrée → Convolver → wet →
+ * entrée du Bus Glue Master`, donc la réverbération est elle-même soudée par le compresseur master.
+ * Créé **une seule fois par contexte** (`hasGlueReverb`), avec repli inactif si `createConvolver`
+ * est absent ou en échec — la lecture n'est jamais bloquée par la réverbération.
+ */
+export function sharedGlueReverb(ctx: AudioContext): GlueReverbBus {
+  const existing = glueReverbs.get(ctx);
+  if (existing) return existing;
+
+  const input = ctx.createGain();
+  let bus: GlueReverbBus = { input, convolver: null, wet: null, available: false };
+  try {
+    const create = (ctx as AudioContext & { createConvolver?: () => ConvolverNode }).createConvolver;
+    if (typeof create === 'function') {
+      const convolver = create.call(ctx) as ConvolverNode;
+      convolver.buffer = synthesizeGlueImpulse(ctx);
+      const wet = ctx.createGain();
+      wet.gain.value = GLUE_REVERB_DEFAULT_WET;
+      input.connect(convolver);
+      convolver.connect(wet);
+      wet.connect(masterGlueBus(ctx).input);
+      bus = { input, convolver, wet, available: true };
+    }
+  } catch (err) {
+    console.warn('[Player] Shared Glue Reverb indisponible — bus inactif', err);
+    try {
+      input.disconnect();
+    } catch {
+      /* ignoré */
+    }
+    bus = { input, convolver: null, wet: null, available: false };
+  }
+  glueReverbs.set(ctx, bus);
+  return bus;
+}
+
+/** Le contexte porte-t-il déjà une réverbération partagée active (ALC-312) ? */
+export function hasGlueReverb(ctx: AudioContext): boolean {
+  return glueReverbs.get(ctx)?.available === true;
+}
+
+/**
+ * Libère le bus de réverbération partagé : débranche l'entrée, le convolver et le dosage, puis l'oublie
+ * — appelé quand plus aucune platine ne s'en sert (ou par les tests, qui vérifient aussi le nettoyage).
+ * Renvoie `true` si un bus a réellement été libéré.
+ */
+export function releaseGlueReverb(ctx: AudioContext): boolean {
+  const bus = glueReverbs.get(ctx);
+  if (!bus) return false;
+  for (const node of [bus.wet, bus.convolver, bus.input]) {
+    try {
+      node?.disconnect();
+    } catch {
+      /* ignoré */
+    }
+  }
+  glueReverbs.delete(ctx);
+  return true;
+}
+
 export class Player {
   readonly ctx: AudioContext;
   /** ALC-182-3 : identifiant de platine ('A'|'B'), champ explicite (constructeur node-testable). */
@@ -44,8 +235,19 @@ export class Player {
   private midFilter: BiquadFilterNode; // ALC-143 : bande médium (Smart Filter)
   private highFilter: BiquadFilterNode;
   private outGain: GainNode;
+  /**
+   * ALC-370 : COUPE-CIRCUIT ABSOLU de la platine — true master, en AVAL de tout (mono comme stems)
+   * et en AMONT de l'analyseur (donc du galvanomètre). C'est le seul point qui coupe réellement le
+   * signal dans le mode mono / « Vocal Only », où aucun GainNode de stem n'existe.
+   */
+  private deckGate: GainNode;
+  /** ALC-370 : dernier état DEMANDÉ à la porte (`null` = jamais pilotée). */
+  private _deckGateOpen: boolean | null = null;
+  private _deckGateRampPending = false;
   private analyser: AnalyserNode;
   private buf: Uint8Array<ArrayBuffer>;
+  /** ALC-324 : tampon flottant (pleine résolution) pour la mesure RMS/crête du galvanomètre. */
+  private floatBuf: Float32Array<ArrayBuffer>;
   private url: string | null = null;
   sourcePath: string | null = null;
 
@@ -56,10 +258,27 @@ export class Player {
    * `AudioParam.value` reste STALE après `setTargetAtTime`, on ne peut pas s'en servir pour
    * décider `el.muted` ; ici la cible reflète exactement `applyStemMutes` / fader / presets). */
   private stemDesiredGains: Record<StemName, number> = { vocals: 1, drums: 1, bass: 1, other: 1 };
+  /** ALC-320 : instant (ms, `performance.now()`) avant lequel l'`<audio>` d'un stem ne doit PAS être
+   * muté, car une extinction FONDUE est en vol : muter l'élément annulerait la rampe de gain et
+   * produirait une coupure sèche à gain plein (respiration instrumentale, saut de pont). */ 
+  private stemMuteNotBefore: Partial<Record<StemName, number>> = {};
   /** ALC-190-1 : enveloppe d'amplitude 512 bins (normalisée 0..1) par stem, pour le Beatgrid. */
   private stemEnvelopes: Partial<Record<StemName, Float32Array>> = {};
   /** ALC-182-2 : EQ doux du canal vocals (highpass 85 Hz + adoucissement > ~11 kHz). */
   private stemEq: Partial<Record<StemName, { hp?: BiquadFilterNode; lp?: BiquadFilterNode; pk?: BiquadFilterNode }>> = {};
+  /** ALC-329/330 : bandes de renfort qualité du stem vocal (nasal + air + artefacts + présence), transparentes au repos. */
+  private stemVocalsBands: {
+    nasal: BiquadFilterNode;
+    air: BiquadFilterNode;
+    artifact: BiquadFilterNode;
+    presence: BiquadFilterNode;
+  } | null = null;
+  /** ALC-322-2 : passe-haut DÉDIÉ au complément de respiration, par stem (transparent à 20 Hz au
+   * repos) — nœud séparé de `stemEq.hp` pour ne JAMAIS interférer avec les filtres de séparation
+   * spectrale (medley, Genre Flip, De-Harsh). */
+  private stemComplementHp: Partial<Record<StemName, BiquadFilterNode>> = {};
+  /** ALC-322-2 : dernière fréquence CIBLE du passe-haut de complément (idempotence de la boucle 60 fps). */
+  private stemComplementHpTarget: Partial<Record<StemName, number>> = {};
   private stemNodes: AudioBufferSourceNode[] = [];
   /** ALC-246-1 : moteur 4 <audio> par stem — Key Lock NATIF (`preservesPitch`), la hauteur et le
    * timbre restent 100 % d'origine même quand `playbackRate ≠ 1` (jusqu'à ±10 % de tempo). */
@@ -98,11 +317,42 @@ export class Player {
   /** ALC-231 : filtre `peaking` 1 800 Hz inséré entre highFilter et outGain (rôle 'ost-instrumental'). */
   private ostDuckFilter: BiquadFilterNode | null = null;
   private ostDuckInChain = false;
+  /** ALC-294 : filtre d'arrangement PAR PLATINE (hpf/lpf) — bypass neutre `allpass` par défaut. */
+  private arrFilter: BiquadFilterNode | null = null;
+  /** ALC-312 : filtre *Vocal Pocket* (peaking 2 kHz) sur le chemin du stem `other`. */
+  private vocalPocket: BiquadFilterNode | null = null;
+  /** ALC-312 : état demandé du pocket (lisible par les tests et le diagnostic). */
+  private _vocalPocketActive = false;
+  /** ALC-321 : profondeur visée du creux 2 kHz (−3,5 dB nominal, −2 dB quand `other` est déjà
+   *  atténué par le ducking contextuel). */
+  private _vocalPocketDb = VOCAL_POCKET_DB;
+  /** ALC-312 : send de cette platine vers la réverbération partagée (créé au premier play réel). */
+  private glueSend: GainNode | null = null;
+  /** ALC-328 : lissage vocal actif sur cette platine (stem `vocals` en rôle `'vocal'`). */
+  private _vocalPolishOn = false;
+  /** ALC-329 : renfort qualité (creux nasal + shelf d'air) posé sur le vocal de cette platine. */
+  private _vocalPolishTight = false;
+  /** ALC-336 : profil spatial d'écho vocal actif sur le stem `vocals` de cette platine (Deck A). */
+  private _vocalEchoOn = false;
+  private arrFilterInChain = false;
   private tick: number | null = null;
 
   /** Callbacks pour synchroniser la position (ROLL) et la durée depuis l'élément <audio>. */
   onTime: ((current: number) => void) | null = null;
   onDuration: ((duration: number) => void) | null = null;
+  /**
+   * ALC-317 : canal de trace du moteur (chemin de lecture choisi, stems réellement démarrés, rejets) —
+   * branché par le store sur l'anneau de diagnostic affiché dans l'interface. Jamais indispensable :
+   * tout passe aussi par la console.
+   */
+  onTrace: ((line: string, isError?: boolean) => void) | null = null;
+
+  /** Trace locale : renvoie au canal du store quand il est branché, sinon à la console. */
+  private trace(line: string, isError = false) {
+    if (this.onTrace) this.onTrace(line, isError);
+    else if (isError) console.error(`[ARR-LAUNCH] deck=${this.id} ${line}`);
+    else console.info(`[ARR-LAUNCH] deck=${this.id} ${line}`);
+  }
   private _loop: [number, number] | null = null; // ALC-142 auto-loop quantifié [IN, OUT]
 
   /** ALC-142 : position de lecture courante (s) ; synthétique en mode stems (mono en pause). */
@@ -191,9 +441,14 @@ export class Player {
     this.outGain = this.ctx.createGain();
     this.outGain.gain.value = 1;
 
+    // ALC-370 : coupe-circuit true-master, ouvert à l'initialisation.
+    this.deckGate = this.ctx.createGain();
+    this.deckGate.gain.value = 1;
+
     this.analyser = this.ctx.createAnalyser();
     this.analyser.fftSize = 1024;
     this.buf = new Uint8Array(new ArrayBuffer(this.analyser.fftSize));
+    this.floatBuf = new Float32Array(this.analyser.fftSize); // ALC-324 : mesure pleine résolution
 
     // Routage complet (ALC-136-1) : source → lowshelf → gain → analyser → destination.
     this.srcNode = this.ctx.createMediaElementSource(this.audio);
@@ -203,9 +458,12 @@ export class Player {
     this.highFilter.connect(this.outGain);
     // Rack FX construit paresseusement (ensureFxGraph) pour ne pas créer de nœuds WebAudio au constructeur
     // (les tests unitaires mockent AudioContext sans createWaveShaper/createConvolver). Lecture standard intacte.
-    this.outGain.connect(this.analyser);
+    // ALC-370 : outGain → deckGate → analyser. Le galvanomètre lit donc le signal APRÈS la porte :
+    // quand elle se ferme, le VU-mètre retombe, ce qui est la preuve visuelle attendue.
+    this.outGain.connect(this.deckGate);
+    this.deckGate.connect(this.analyser);
 
-    this.analyser.connect(this.ctx.destination);
+    this.analyser.connect(masterGlueBus(this.ctx).input); // ALC-311 : Bus Glue master (au lieu de la destination nue)
 
     this.audio.addEventListener('timeupdate', () => {
       // ALC-142 : reboucle IN → OUT quand un auto-loop est actif.
@@ -222,6 +480,56 @@ export class Player {
     if (this.ctx.state === 'suspended') {
       try { await this.ctx.resume(); } catch { /* ignoré */ }
     }
+  }
+
+  /**
+   * ALC-313 : reprise EXPLICITE du contexte dans le geste utilisateur, avec verdict.
+   * Après un `stop()` la sortie est **suspendue matériellement** (ALC-184) : un `play()` lancé avant
+   * la reprise peut rester muet. Renvoie l'état réel du contexte pour que l'appelant puisse signaler
+   * un échec plutôt que de laisser une partition bloquée à `00:00` en silence.
+   */
+  async resumeContext(): Promise<AudioContextState> {
+    if (this.ctx.state === 'suspended') {
+      try { await this.ctx.resume(); } catch { /* ignoré — l'état est renvoyé à l'appelant */ }
+    }
+    return this.ctx.state;
+  }
+
+  /** ALC-313/333 : les stems ATTENDUS de ce Player sont-ils réellement montés ? */
+  hasStemsLoaded(): boolean {
+    const req = this.stemsRequired();
+    return req.length > 0 && req.every((s) => this.stemBuffers[s] != null);
+  }
+
+  /**
+   * ALC-333 : cette platine ne porte qu'une VOIX (piste « (vocal only) ») — elle se joue en mono et
+   * n'aura jamais de `drums`/`bass`/`other`. Sert à ne plus exiger 4 stems là où il n'y en a qu'un
+   * (aucune séparation n'est lancée sur ces pistes, cf. ALC-332).
+   */
+  private vocalOnlyStems = false;
+
+  /** ALC-333 : déclare (ou retire) le mode « voix seule » de cette platine. Idempotent. */
+  setVocalOnlyStems(enabled: boolean) {
+    this.vocalOnlyStems = !!enabled;
+  }
+
+  /** ALC-333 : le mode « voix seule » est-il actif sur cette platine ? (diagnostic / tests) */
+  isVocalOnlyStems(): boolean {
+    return this.vocalOnlyStems;
+  }
+
+  /** ALC-333 : stems réellement ATTENDUS sur cette platine — `VOIX` seule en mode `(vocal only)`. */
+  stemsRequired(): StemName[] {
+    return this.vocalOnlyStems ? ['vocals'] : [...STEM_NAMES];
+  }
+
+  /**
+   * ALC-315 : la platine peut-elle réellement produire du son ? (`<audio>` alimenté + contexte actif).
+   * Un `play()` sur une platine sans source résout sans jamais avancer : l'appelant préfère un motif
+   * explicite à un démarrage muet.
+   */
+  isPlaybackReady(): boolean {
+    return !!this.sourcePath && this.ctx.state !== 'closed';
   }
 
   /** ALC-136-2 : charge les octets en URL blob: et assigne la source à l'élément <audio>. */
@@ -431,13 +739,16 @@ export class Player {
     this.fxReverbSend.connect(this.fxReverb);
     this.fxReverb.connect(this.fxReverbGain);
     this.fxReverbGain.connect(this.fxReturn); // réverb → retour wet
-    // Re-routage dry/wet : outGain → dryGain → analyser ; outGain → fxIn → … → fxReturn → wetGain → analyser
-    this.outGain.disconnect(this.analyser);
+    // ALC-370 : le rack s'insère AVANT la porte, qui reste la dernière étape avant l'analyseur :
+    // outGain → dryGain → deckGate ; outGain → fxIn → … → fxReturn → wetGain → deckGate → analyser.
+    // Aucun second lien vers l'analyseur : la porte y est déjà branchée à la construction (+6 dB
+    // garanti sinon).
+    this.outGain.disconnect(this.deckGate);
     this.outGain.connect(this.dryGain);
-    this.dryGain.connect(this.analyser);
     this.outGain.connect(this.fxIn);
     this.fxReturn.connect(this.wetGain);
-    this.wetGain.connect(this.analyser);
+    this.dryGain.connect(this.deckGate);
+    this.wetGain.connect(this.deckGate);
   }
 
   /** ALC-213 : applique l'état du Rack FX (params DSP + dry/wet) sur ce canal — délai synchronisé au BPM. */
@@ -590,8 +901,10 @@ export class Player {
 
   /** REW / FFWD / reprise : déplace la position de lecture (restart stems si en cours). */
   seek(seconds: number) {
-    const d = this.audio.duration || 0;
-    const t = Math.max(0, Math.min(d, seconds));
+    // Avant loadedmetadata, currentTime est la position de départ différée du média.
+    const d = this.audio.duration;
+    const requested = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
+    const t = Number.isFinite(d) && d > 0 ? Math.min(d, requested) : requested;
     this.audio.currentTime = t;
     // ALC-246-1 : en mode <audio> par stem, repositionne chaque élément en continu (pas de re-seek haché).
     if (this.stemMediaActive) {
@@ -627,22 +940,32 @@ export class Player {
       // ALC-243-1 : zéro échec silencieux — si le verrou stems est actif sans aucun buffer décodé,
       // on lève une erreur explicite (remontée dans deck.lastError / bandeau) au lieu d'un silence.
       if (!this.stemsReady) {
+        // ALC-317 : l'échec est tracé AVANT de lever — il reste lisible même sans console ouverte.
+        this.trace('PLAY refusé — mode stems actif mais aucun stem décodé', true);
         throw new Error(`[Stems] mode stems actif mais aucun stem décodé (deck ${this.id}) — lecture impossible`);
       }
+      this.trace(`PLAY → chemin STEMS (${STEM_NAMES.filter((s) => this.stemBuffers[s]).length} buffers décodés)`);
       await this.playStems(this.audio.currentTime || 0);
       return;
     }
     if (this.stemsReady && !this.stemModeActive) {
       // Marge de sécurité : buffers stems chargés sans verrou → on les joue quand même.
+      this.trace('PLAY → chemin STEMS (buffers présents, verrou levé)');
       await this.playStems(this.audio.currentTime || 0);
       return;
     }
     // Mono : ne peut être déclenché que si le verrou stems est levé ET aucune génération annulée.
-    if (gen !== this._playGen) return;
+    if (gen !== this._playGen) {
+      this.trace('PLAY abandonné — génération de lecture annulée entre-temps');
+      return;
+    }
+    this.trace('PLAY → chemin MONO (<audio> complet)');
     try {
       await this.audio.play();
+      this.trace('PLAY mono OK — l’élément <audio> avance');
     } catch (err) {
       // ALC-136-3 : aucune erreur audio silencieuse.
+      this.trace(`PLAY mono REFUSÉ — ${err instanceof Error ? err.message : String(err)}`, true);
       console.error('[Player] audio.play a échoué', err);
       throw err;
     }
@@ -698,9 +1021,39 @@ export class Player {
             lp.type = 'lowpass';
             lp.frequency.value = 11500;
             lp.Q.value = 0.5;
+            // ALC-329 : deux bandes de renfort qualité, TRANSPARENTES au repos (gain 0) et posées
+            // uniquement par `setVocalPolish(_, true)` — creux nasal (@1,8 kHz, duretés de la voix
+            // nasale) et shelf d'air (@8 kHz, métal/sibilances résiduels). Hors du corps de la voix :
+            // aucune bande utile (100 Hz – 8 kHz) n'est atténuée.
+            const nasal = this.ctx.createBiquadFilter();
+            nasal.type = 'peaking';
+            nasal.frequency.value = VOCAL_POLISH.nasalNotchHz;
+            nasal.Q.value = VOCAL_POLISH.nasalNotchQ;
+            nasal.gain.value = 0;
+            const air = this.ctx.createBiquadFilter();
+            air.type = 'highshelf';
+            air.frequency.value = VOCAL_POLISH.airShelfHz;
+            air.gain.value = 0;
+            // ALC-330 : creux des artefacts d'étirement/séparation (≈5 kHz) et léger appui de
+            // présence (≈2,6 kHz, PLAFONNÉ) — transparents au repos, posés avec le renfort qualité.
+            const artifact = this.ctx.createBiquadFilter();
+            artifact.type = 'peaking';
+            artifact.frequency.value = VOCAL_POLISH.artifactNotchHz;
+            artifact.Q.value = VOCAL_POLISH.artifactNotchQ;
+            artifact.gain.value = 0;
+            const presence = this.ctx.createBiquadFilter();
+            presence.type = 'peaking';
+            presence.frequency.value = VOCAL_POLISH.presenceHz;
+            presence.Q.value = VOCAL_POLISH.presenceQ;
+            presence.gain.value = 0;
             gain.connect(hp);
             hp.connect(lp);
-            lp.connect(this.lowFilter);
+            lp.connect(nasal);
+            nasal.connect(air);
+            air.connect(artifact);
+            artifact.connect(presence);
+            presence.connect(this.lowFilter);
+            this.stemVocalsBands = { nasal, air, artifact, presence };
             this.stemEq[name] = { hp, lp };
           } else {
             // ALC-26x : sculpture spectrale (Crossover OST × OST & Medley) — HP 20 Hz + LP 20 kHz
@@ -721,7 +1074,30 @@ export class Player {
             gain.connect(hp);
             hp.connect(lp);
             lp.connect(pk);
-            pk.connect(this.lowFilter);
+            // ALC-312 : le stem `other` (tissu instrumental) traverse le *Vocal Pocket* avant l'EQ de
+            // canal — 0 dB au repos, −3.5 dB à 2 kHz dès qu'une voix chante (cf. setVocalPocket).
+            let tail: BiquadFilterNode = pk;
+            if (name === 'other') {
+              const pocket = this.ctx.createBiquadFilter();
+              pocket.type = 'peaking';
+              pocket.frequency.value = VOCAL_POCKET_FREQ;
+              pocket.Q.value = VOCAL_POCKET_Q;
+              pocket.gain.value = this._vocalPocketActive ? this._vocalPocketDb : 0;
+              pk.connect(pocket);
+              tail = pocket;
+              this.vocalPocket = pocket;
+            }
+            // ALC-322-2 : passe-haut DÉDIÉ au complément de respiration, en fin de chaîne du stem
+            // (20 Hz au repos = transparent). Pendant la respiration, le complément `other` est filtré
+            // à ~250 Hz : 40 % (médiane, mesuré) de l'énergie d'un `other` chanté vit sous 250 Hz,
+            // exactement la bande de la basse/batterie de l'OST — c'est le doublon à retirer.
+            const compHp = this.ctx.createBiquadFilter();
+            compHp.type = 'highpass';
+            compHp.frequency.value = RESPIRATION_COMPLEMENT_HIGH_PASS_RELEASE_HZ;
+            compHp.Q.value = 0.7;
+            tail.connect(compHp);
+            compHp.connect(this.lowFilter);
+            this.stemComplementHp[name] = compHp;
             this.stemEq[name] = { hp, lp, pk };
           }
           this.stemBuffers[name] = buffer;
@@ -746,8 +1122,19 @@ export class Player {
   async playStems(currentTime: number) {
     // ALC-183 : avorte si stop/pause survient pendant le resume asynchrone (continuation $effect).
     const gen = this._playGen;
+    // ALC-312 : premier play réel → le send vers la réverbération partagée est branché (jamais au
+    // constructeur : les contextes mockés des tests n'ont pas `createConvolver`).
+    this.ensureGlueReverb();
+    // ALC-317 : entrée tracée (offsets, buffers réellement disponibles) — un clic ne peut plus
+    //    aboutir ici sans laisser une ligne observable.
+    this.trace(
+      `playStems — offset=${Math.max(0, currentTime).toFixed(3)}s buffers=${STEM_NAMES.filter((s) => this.stemBuffers[s]).length}/4 modeStems=${this.stemModeActive}`
+    );
     await this.resume();
-    if (gen !== this._playGen) return;
+    if (gen !== this._playGen) {
+      this.trace('playStems abandonné — génération de lecture annulée');
+      return;
+    }
     // ALC-252-1 : moteur UNIQUE AudioBufferSourceNode (échantillon-précis) — plus aucune balise
     // <audio> par stem (WebView2 bloque silencieusement plusieurs des 8 éléments simultanés).
     // ALC-219 : UNICITÉ des sources stems. On arrête/détruit toute couche précédente AVANT d'en
@@ -785,8 +1172,17 @@ export class Player {
       src.start(when, offset);
       this.stemNodes.push(src);
     }
-    this.stemPlaying = this.stemNodes.length > 0;
+    // ALC-316 : aucun démarrage MUET — si aucun stem n'a pu être lancé (buffers absents ou
+    //    indécodables), la position retomberait sur l'élément <audio> immobile : compteurs et tête de
+    //    lecture figés à 00:00 sans la moindre erreur. On lève un motif explicite au lieu de ne rien faire.
+    if (this.stemNodes.length === 0) {
+      this.stemPlaying = false;
+      this.trace(`playStems REFUSÉ — aucun stem démarré (buffers=${STEM_NAMES.filter((s) => this.stemBuffers[s]).length}/4)`, true);
+      throw new Error(`[Stems] aucun stem démarré (deck ${this.id}) — buffers absents ou indécodables`);
+    }
+    this.stemPlaying = true;
     if (this.stemPlaying) this.startTicker();
+    this.trace(`playStems OK — ${this.stemNodes.length} stem(s) démarré(s) à t=${offset.toFixed(3)}s, rate=${rate.toFixed(4)}`);
     // ALC-220 : diagnostic [STEMS-DEBUG] — gain de bout en bout du chemin vocals + état Rack FX.
     console.log(
       `[STEMS-DEBUG] playStems deck=${this.id} vocalsConnected=${!!(
@@ -831,8 +1227,13 @@ export class Player {
   private syncStemMediaState(name: StemName) {
     const el = this.stemEls[name];
     if (!el) return;
-    const audible = (this.stemDesiredGains[name] ?? 0) > 0.001;
-    el.muted = !audible;
+    const desired = this.stemDesiredGains[name] ?? 0;
+    const audible = desired > 0.001;
+    // ALC-320 : une extinction FONDUE en vol retient le mute de l'élément (le GainNode fait le
+    // fondu) — `AudioParam.value` étant stale après `setTargetAtTime`, c'est l'échéance posée par
+    // `setStemVolume` qui décide, et le ticker 200 ms applique le mute une fois la rampe retombée.
+    const hold = this.stemMuteNotBefore[name] ?? 0;
+    el.muted = !audible && !(hold > performance.now());
     if (audible && el.volume !== 1) el.volume = 1.0; // le GainNode reste la SEULE source de vérité
   }
 
@@ -845,6 +1246,318 @@ export class Player {
       out[n] = el ? { muted: el.muted, paused: el.paused } : { muted: null, paused: null };
     }
     return out;
+  }
+
+  /**
+   * ALC-312 : bascule de gain d'un stem en LECTURE avec rampe courte (`setTargetAtTime`, 90 ms par
+   * défaut) — aucune bascule sèche ni clic aux frontières de la partition. Le `stop()` / `pause()`
+   * garde le chemin NET ([`setStemGain`], latence zéro) : une coupure doit rester une coupure.
+   */
+  setStemGainSmooth(name: StemName, gain: number, rampMs = STEM_TRANSITION_RAMP_MS) {
+    const target = Math.max(0, Number.isFinite(gain) ? gain : 0);
+    const g = this.stemGains[name];
+    if (g) {
+      const t = this.ctx.currentTime;
+      const tau = Math.max(0.001, (rampMs || STEM_TRANSITION_RAMP_MS) / 1000);
+      try {
+        g.gain.cancelScheduledValues(t);
+        g.gain.setTargetAtTime(target, t, tau);
+      } catch {
+        g.gain.value = target; // contexte sans AudioParam programmable : au moins la cible
+      }
+    }
+    this.stemDesiredGains[name] = target;
+    this.syncStemMediaState(name);
+  }
+
+  /**
+   * ALC-312 : *Vocal Pocket* dynamique — atténue doucement ~2 kHz du tissu instrumental (`other`)
+   * quand une voix est active, pour dégager la présence vocale dans les refrains denses, puis relâche
+   * à 0 dB. Rampe 50 ms : la voix ne « saute » jamais dans un creux spectral.
+   */
+  setVocalPocket(active: boolean, depthDb: number = VOCAL_POCKET_DB) {
+    const depth = Number.isFinite(depthDb) ? Math.min(-0.5, Math.max(-6, depthDb)) : VOCAL_POCKET_DB;
+    const changed = this._vocalPocketActive !== !!active || this._vocalPocketDb !== depth;
+    this._vocalPocketActive = !!active;
+    this._vocalPocketDb = depth;
+    const f = this.vocalPocket;
+    // ALC-321 : aucune reprogrammation si l'état ET la profondeur sont inchangés — la boucle 60 fps
+    // du store peut appeler cette méthode à chaque frame sans relancer une rampe en continu.
+    if (!f || !changed) return;
+    const t = this.ctx.currentTime;
+    try {
+      f.gain.cancelScheduledValues(t);
+      f.gain.setTargetAtTime(this._vocalPocketActive ? this._vocalPocketDb : 0, t, 0.05);
+    } catch {
+      f.gain.value = this._vocalPocketActive ? this._vocalPocketDb : 0;
+    }
+  }
+
+  /** Le *Vocal Pocket* est-il demandé ? */
+  get vocalPocketActive(): boolean {
+    return this._vocalPocketActive;
+  }
+
+  /** Gain (dB) visé par le *Vocal Pocket* — lisible par les tests et la télémétrie. */
+  vocalPocketGainDb(): number {
+    return this._vocalPocketActive ? this._vocalPocketDb : 0;
+  }
+
+  /** Le filtre *Vocal Pocket* existe-t-il dans la chaîne (stem `other` chargé) ? */
+  hasVocalPocket(): boolean {
+    return this.vocalPocket != null;
+  }
+
+  /**
+   * ALC-312 : branche le send de cette platine vers la réverbération partagée (créée au premier play
+   * réel, jamais au constructeur : les mocks de test n'ont pas `createConvolver`). Idempotent.
+   */
+  private ensureGlueReverb() {
+    if (this.glueSend) return;
+    try {
+      const bus = sharedGlueReverb(this.ctx);
+      if (!bus.available) return;
+      const send = this.ctx.createGain();
+      send.gain.value = GLUE_REVERB_SEND_LEVEL;
+      this.outGain.connect(send);
+      send.connect(bus.input);
+      this.glueSend = send;
+    } catch (err) {
+      console.warn('[Player] send Shared Glue Reverb indisponible', err);
+    }
+  }
+
+  /** ALC-312 : débranche le send de la platine (libération / test du nettoyage). */
+  detachGlueReverb() {
+    if (!this.glueSend) return;
+    try {
+      this.glueSend.disconnect();
+    } catch {
+      /* ignoré */
+    }
+    this.glueSend = null;
+  }
+
+  /** Le send vers la réverbération partagée est-il branché ? */
+  hasGlueReverbSend(): boolean {
+    return this.glueSend != null;
+  }
+
+  /**
+   * ALC-322 : dosage `wet` courant du bus de RÉVERBÉRATION PARTAGÉE (null si le bus n'est pas
+   * disponible) — lecture seule, pour les tests et la télémétrie. Attention : `this.wetGain` est le
+   * nœud wet du RACK FX, pas celui de la réverbération partagée ; on lit donc `bus.wet`.
+   */
+  glueReverbWet(): number | null {
+    try {
+      const bus = sharedGlueReverb(this.ctx);
+      return bus.wet ? bus.wet.gain.value : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * ALC-312 : dosage `wet` de la réverbération partagée (0 → 0.3, défaut 0.10). Rampe 50 ms pour ne
+   * jamais ajouter d'espace d'un coup ; valeur bornée, jamais un effet de façade.
+   * ALC-322 : le dosage est piloté de façon ADAPTATIVE au lancement d'un mashup
+   * (`reverbWetForTrack`) et restauré au nominal à l'arrêt.
+   */
+  setGlueReverbWet(wet: number) {
+    const bus = sharedGlueReverb(this.ctx);
+    const target = Math.max(0, Math.min(GLUE_REVERB_MAX_WET, Number.isFinite(wet) ? wet : GLUE_REVERB_DEFAULT_WET));
+    if (!bus.wet) return;
+    const t = this.ctx.currentTime;
+    try {
+      bus.wet.gain.cancelScheduledValues(t);
+      bus.wet.gain.setTargetAtTime(target, t, 0.05);
+    } catch {
+      bus.wet.gain.value = target;
+    }
+  }
+
+  /**
+   * ALC-328 : lissage/enrobage du stem VOCAL (platine en rôle `'vocal'`) — passe-bas DOUX
+   * (11 500 → 9 500 Hz, Q 0,5) qui arrondit les sibilances/artefacts métalliques HTDemucs, et
+   * surcroît LÉGER d'envoi vers la réverbération partagée (×1,8 sur `glueSend` de CETTE platine —
+   * jamais le `wet` du bus, qui a un seul écrivain, cf. ALC-322). Pose et retrait par rampe ;
+   * `false` restaure EXACTEMENT le nominal (11,5 kHz, ×1). Idempotent. Hors rôle `'vocal'`, la
+   * fonction ne touche à RIEN (aucun effet de façade sur une platine instrumentale).
+   */
+  setVocalPolish(enabled: boolean, reinforced = false, stretchRate = 1) {
+    const spec = vocalPolishSpec(this.mashupRole, enabled, reinforced, stretchRate);
+    const active = !!spec?.enabled;
+    const tight =
+      !!spec &&
+      (spec.nasalGainDb !== 0 || spec.airGainDb !== 0 || spec.artifactGainDb !== 0 || spec.presenceGainDb !== 0);
+    if (active === this._vocalPolishOn && tight === this._vocalPolishTight) return; // idempotent
+    this._vocalPolishOn = active;
+    this._vocalPolishTight = tight;
+    const targetHz = spec ? spec.targetLowPassHz : STEM_VOCAL_LOWPASS_HZ;
+    const q = spec ? spec.lowPassQ : VOCAL_POLISH.softLowPassQ;
+    const t = this.ctx.currentTime;
+    const lp = this.stemEq['vocals']?.lp;
+    if (lp) {
+      try {
+        lp.Q.cancelScheduledValues(t);
+        lp.Q.setTargetAtTime(q, t, 0.08);
+        lp.frequency.cancelScheduledValues(t);
+        lp.frequency.setTargetAtTime(targetHz, t, 0.08);
+      } catch {
+        lp.frequency.value = targetHz;
+      }
+    }
+    // ALC-329 : renfort qualité du vocal (creux nasal + shelf d'air) — rampes, transparentes hors mode.
+    const bands = this.stemVocalsBands;
+    if (bands) {
+      const ramp = (p: AudioParam, v: number) => {
+        try {
+          p.cancelScheduledValues(t);
+          p.setTargetAtTime(v, t, VOCAL_POLISH.rampSeconds);
+        } catch {
+          p.value = v;
+        }
+      };
+      ramp(bands.nasal.gain, spec ? spec.nasalGainDb : 0);
+      ramp(bands.air.gain, spec ? spec.airGainDb : 0);
+      // ALC-330 : artefacts de séparation (creux) et présence (bosse plafonnée).
+      ramp(bands.artifact.gain, spec ? spec.artifactGainDb : 0);
+      ramp(bands.presence.gain, spec ? spec.presenceGainDb : 0);
+    }
+    // Réverbération légère contrôlée : on dose l'ENVOI de cette platine (le bus reste partagé). ALC-329
+    // borne le surcroît (`reverbSendFactorMax`) pour ne jamais noyer le texte chanté.
+    if (active) this.ensureGlueReverb();
+    if (this.glueSend) {
+      const g = GLUE_REVERB_SEND_LEVEL * (spec ? spec.reverbSendFactor : 1);
+      try {
+        this.glueSend.gain.cancelScheduledValues(t);
+        this.glueSend.gain.setTargetAtTime(g, t, VOCAL_POLISH.rampSeconds);
+      } catch {
+        this.glueSend.gain.value = g;
+      }
+    }
+  }
+
+  /** ALC-328 : retrait du lissage vocal (fin de séquence) — retour au nominal strict. */
+  clearVocalPolish() {
+    this.setVocalPolish(false);
+  }
+
+  /**
+   * ALC-336 : profil spatial d'écho vocal sur le stem `vocals` (typiquement Deck A en réponse au
+   * lead vocal du Deck B) — filtrage bande passante léger (HP 360 Hz / LP 3800 Hz, espace lointain)
+   * et envoi dosé vers la *Shared Glue Reverb* (×1,55 sur `glueSend` de cette platine, sans toucher
+   * le `wet` du bus partagé). `false` restaure EXACTEMENT le nominal (HP 85 Hz, LP 11 500 Hz, ×1).
+   * Idempotent, rampes douces sans clic.
+   */
+  setVocalEchoProfile(enabled: boolean) {
+    const active = !!enabled;
+    if (active === this._vocalEchoOn) return; // idempotent
+    this._vocalEchoOn = active;
+    const spec = vocalEchoProfileSpec(active);
+    const t = this.ctx.currentTime;
+    const tau = Math.max(0.015, spec.rampMs / 1000 / 3);
+    const eq = this.stemEq['vocals'];
+    if (eq?.hp) {
+      try {
+        eq.hp.frequency.cancelScheduledValues(t);
+        eq.hp.frequency.setTargetAtTime(spec.highPassHz, t, tau);
+      } catch {
+        eq.hp.frequency.value = spec.highPassHz;
+      }
+    }
+    if (eq?.lp) {
+      try {
+        eq.lp.frequency.cancelScheduledValues(t);
+        eq.lp.frequency.setTargetAtTime(spec.lowPassHz, t, tau);
+      } catch {
+        eq.lp.frequency.value = spec.lowPassHz;
+      }
+    }
+    if (active) this.ensureGlueReverb();
+    if (this.glueSend) {
+      const g = GLUE_REVERB_SEND_LEVEL * spec.reverbSendFactor;
+      try {
+        this.glueSend.gain.cancelScheduledValues(t);
+        this.glueSend.gain.setTargetAtTime(g, t, tau);
+      } catch {
+        this.glueSend.gain.value = g;
+      }
+    }
+  }
+
+  /** ALC-336 : retrait du profil spatial d'écho vocal (fin de séquence) — retour au nominal strict. */
+  clearVocalEchoProfile() {
+    this.setVocalEchoProfile(false);
+  }
+
+  /** ALC-336 : le profil d'écho vocal est-il actif sur cette platine ? (diagnostic / tests) */
+  vocalEchoProfileActive(): boolean {
+    return this._vocalEchoOn;
+  }
+
+  /** ALC-336 : fréquences courantes du filtre vocal (diagnostic / tests). */
+  vocalEchoFilterFrequencies(): { hpHz: number; lpHz: number } | null {
+    const eq = this.stemEq['vocals'];
+    if (!eq?.hp || !eq?.lp) return null;
+    return { hpHz: eq.hp.frequency.value, lpHz: eq.lp.frequency.value };
+  }
+
+  /** ALC-336 : gain courant d'envoi vers la *Shared Glue Reverb* (diagnostic / tests). */
+  glueSendGainValue(): number | null {
+    return this.glueSend ? this.glueSend.gain.value : null;
+  }
+
+  /** ALC-328 : le lissage vocal est-il actif sur cette platine ? (diagnostic / tests) */
+  vocalPolishActive(): boolean {
+    return this._vocalPolishOn;
+  }
+
+  /** ALC-329 : le renfort qualité (creux nasal + shelf d'air) est-il posé ? (diagnostic / tests) */
+  vocalPolishReinforced(): boolean {
+    return this._vocalPolishTight;
+  }
+
+  /** ALC-328 : coupure courante du passe-bas du stem vocal (Hz) — `null` si stem non monté. */
+  vocalLowPassHz(): number | null {
+    const lp = this.stemEq['vocals']?.lp;
+    return lp ? lp.frequency.value : null;
+  }
+
+  /** ALC-329/330 : gains courants des bandes de renfort vocal (dB) — `null` si non montées. */
+  vocalPolishBandGains(): { nasal: number; air: number; artifact: number; presence: number } | null {
+    const b = this.stemVocalsBands;
+    return b ? { nasal: b.nasal.gain.value, air: b.air.gain.value, artifact: b.artifact.gain.value, presence: b.presence.gain.value } : null;
+  }
+
+  /**
+   * ALC-370 : COUPE-CIRCUIT de la platine — fondu court (15 ms par défaut) sur le gain `deckGate`,
+   * en amont de l'analyseur. Fermé, la platine rend le silence dans TOUS les modes (4 stems comme
+   * mono / Vocal Only) et le galvanomètre retombe ; ouvert, le signal reprend sans clic.
+   * Idempotent : une porte déjà dans l'état demandé ne reprogramme aucune rampe.
+   */
+  setDeckGate(open: boolean, rampMs = 15) {
+    const g = this.deckGate?.gain;
+    if (!g) return;
+    if (this._deckGateOpen === open && this._deckGateRampPending === false) return;
+    const t = this.ctx.currentTime;
+    const target = open ? 1 : 0;
+    const tau = Math.max(0.001, (rampMs > 0 ? rampMs : 15) / 1000);
+    g.cancelScheduledValues(t);
+    g.setValueAtTime(g.value, t);
+    g.linearRampToValueAtTime(target, t + tau);
+    this._deckGateOpen = open;
+    this.trace(`GATE ${open ? 'ouvert' : 'fermé'} (${(tau * 1000).toFixed(0)} ms)`);
+  }
+
+  /** ALC-370 : état LOGIQUE demandé à la porte (preuve pour l'UI et les tests). */
+  deckGateOpenRequested(): boolean | null {
+    return this._deckGateOpen;
+  }
+
+  /** ALC-370 : valeur RÉELLE (AudioParam) du gain de la porte — preuve chiffrée. */
+  deckGateValue(): number | null {
+    return this.deckGate?.gain?.value ?? null;
   }
 
   /** ALC-175 : mute/solo déterministe (cancel + setValueAtTime, latence zéro). */
@@ -875,7 +1588,17 @@ export class Player {
       g.gain.cancelScheduledValues(t);
       g.gain.setTargetAtTime(v, t, tau);
     }
-    this.stemDesiredGains[name] = Math.max(0, Math.min(1, Number.isFinite(volume) ? volume : 1)); // ALC-249-1
+    const target = Math.max(0, Math.min(1, Number.isFinite(volume) ? volume : 1));
+    this.stemDesiredGains[name] = target; // ALC-249-1
+    // ALC-320 : une extinction FONDUE LONGUE (rampMs ≥ 100 ms — la respiration instrumentale,
+    // fondue 180 ms) n'est pas annulée par le mute immédiat de l'`<audio>` : l'élément reste
+    // audible le temps que la rampe retombe (sinon la voix serait coupée sèche à gain plein, sans
+    // aucun fondu). Les rampes courtes (< 100 ms : gate 60 ms, anti-clic de seek 15/30 ms, saut de
+    // pont 40 ms — qui est suivi d'un seek immédiat) gardent le mute instantané, seule protection
+    // contre le clic de re-coupe.
+    const ramp = rampMs || 15;
+    if (target > 0.001 || ramp < 100) delete this.stemMuteNotBefore[name];
+    else this.stemMuteNotBefore[name] = performance.now() + ramp + 60;
     // ALC-248-1/ALC-249-1 : isolation stricte + resync — mute l'élément si gain ~ 0, et garantit
     // `muted=false` + `volume=1.0` pour tout stem réellement audible (aucun état stale au PLAY).
     this.syncStemMediaState(name);
@@ -886,12 +1609,12 @@ export class Player {
    * stem (ex. `other` de la Platine Rythmique) via le filtre peaking pré-câblé `pk` (transparent 0 dB).
    * `Q = 1.0` ; gain borné à [‑6, 0] dB pour ouvrir une niche en 500 Hz – 4 kHz sans déplacer le timbre.
    */
-  setStemMidNotch(name: StemName, freqHz: number, gainDb: number) {
+  setStemMidNotch(name: StemName, freqHz: number, gainDb: number, q = 1.0) {
     const pk = this.stemEq[name]?.pk;
     if (!pk) return;
     const t = this.ctx.currentTime;
     pk.frequency.setValueAtTime(Math.max(20, Math.min(20000, Number.isFinite(freqHz) ? freqHz : 1500)), t);
-    pk.Q.setValueAtTime(1.0, t);
+    pk.Q.setValueAtTime(Number.isFinite(q) ? Math.max(0.1, Math.min(12, q)) : 1.0, t);
     pk.gain.setTargetAtTime(Math.max(-6, Math.min(0, Number.isFinite(gainDb) ? gainDb : 0)), t, 0.02);
   }
 
@@ -920,6 +1643,120 @@ export class Player {
     }
   }
 
+  /**
+   * ALC-322-2 — Passe-haut du COMPLÉMENT de respiration, sur un nœud dédié (jamais `stemEq.hp`,
+   * partagé avec les filtres de séparation spectrale). `freqHz = 20` (repos) rend le filtre
+   * transparent. Idempotent : la boucle 60 fps peut appeler la méthode à chaque trame sans relancer
+   * une rampe. Rampe douce par défaut (120 ms) : aucun clic en entrant/sortant de la respiration.
+   */
+  setStemComplementHighPass(name: StemName, freqHz: number, rampMs = 120): boolean {
+    const f = this.stemComplementHp[name];
+    if (!f) return false;
+    const target = Math.max(
+      RESPIRATION_COMPLEMENT_HIGH_PASS_RELEASE_HZ,
+      Math.min(RESPIRATION_COMPLEMENT_HIGH_PASS_MAX_HZ, Number.isFinite(freqHz) ? freqHz : RESPIRATION_COMPLEMENT_HIGH_PASS_RELEASE_HZ)
+    );
+    if (this.stemComplementHpTarget[name] === target) return false; // idempotent (boucle 60 fps)
+    this.stemComplementHpTarget[name] = target;
+    const t = this.ctx.currentTime;
+    try {
+      f.frequency.cancelScheduledValues(t);
+      if (rampMs > 0) f.frequency.setTargetAtTime(target, t, Math.max(0.001, rampMs / 1000));
+      else f.frequency.setValueAtTime(target, t);
+    } catch {
+      f.frequency.value = target; // contexte sans AudioParam programmable : au moins la cible
+    }
+    return true;
+  }
+
+  /** ALC-322-2 : fréquence courante CIBLE du passe-haut de complément (lecture seule, pour la trace). */
+  stemComplementHighPassHz(name: StemName): number | null {
+    return this.stemComplementHpTarget[name] ?? (this.stemComplementHp[name] ? RESPIRATION_COMPLEMENT_HIGH_PASS_RELEASE_HZ : null);
+  }
+
+  /**
+   * ALC-322-2 — RMS RÉEL d'un stem sur une plage de TEMPS FICHIER `[t0, t1]` (secondes), canaux
+   * moyennés, borné à la durée du buffer. Sert à poser le complément de respiration RELATIVEMENT au
+   * tissu restant de l'OST (loi `respirationComplementGain`) : c'est la mesure qui remplace le gain
+   * fixe. `null` si le stem n'est pas chargé ou si la plage est vide.
+   */
+  stemRms(name: StemName, t0: number, t1: number): number | null {
+    const buffer = this.stemBuffers[name];
+    if (!buffer || !(buffer.length > 0)) return null;
+    const rate = buffer.sampleRate || this.ctx.sampleRate || 48000;
+    const a = Math.max(0, Math.min(buffer.length - 1, Math.floor((Number.isFinite(t0) ? t0 : 0) * rate)));
+    const b = Math.max(a + 1, Math.min(buffer.length, Math.ceil((Number.isFinite(t1) ? t1 : 0) * rate)));
+    let sumSq = 0;
+    let count = 0;
+    try {
+      for (let c = 0; c < buffer.numberOfChannels; c++) {
+        const data = buffer.getChannelData(c);
+        for (let i = a; i < b; i++) sumSq += data[i] * data[i];
+        count += b - a;
+      }
+    } catch {
+      return null;
+    }
+    if (count <= 0) return null;
+    return Number(Math.sqrt(sumSq / count).toFixed(6));
+  }
+
+  /**
+   * ALC-294 : filtre d'arrangement PAR PLATINE (passe-haut / passe-bas) piloté par une rampe douce.
+   * - `kind` : `'hpf'` (highpass) | `'lpf'` (lowpass) | `'none'` (bypass neutre `allpass`).
+   * - `freqHz` : fréquence de coupure cible (bornée 80..16000 Hz).
+   * - `rampBeats` : durée de la rampe en TEMPS (bornée 0..16), convertie en secondes via `bpm` ; la
+   *   fréquence glisse en `exponentialRampToValueAtTime` (perceptuellement linéaire). `rampBeats = 0`
+   *   applique le changement immédiatement.
+   * - `'none'` remet immédiatement le filtre en `allpass` (amplitude unitaire = neutre, aucun creux).
+   * Le nœud est inséré une seule fois dans la chaîne partagée `lowFilter → midFilter`, donc il filtre
+   * aussi bien le mono que la couche stems, sans toucher aux mutes de stems.
+   */
+  setArrangementFilter(kind: 'none' | 'hpf' | 'lpf', freqHz: number, rampBeats: number, bpm: number): void {
+    const f = this.ensureArrangementFilter();
+    const t = this.ctx.currentTime;
+    const beatSec = 60 / (Number.isFinite(bpm) && bpm > 0 ? bpm : 120);
+    const beats = Number.isFinite(rampBeats) ? Math.max(0, Math.min(16, rampBeats)) : 4;
+    const rampSec = beats * beatSec;
+    const target = Number.isFinite(freqHz) ? Math.max(80, Math.min(16000, freqHz)) : 1000;
+    f.frequency.cancelScheduledValues(t);
+    if (kind === 'none') {
+      // Bypass neutre : `allpass` ne modifie pas l'amplitude — aucun creux résiduel.
+      f.type = 'allpass';
+      f.frequency.setValueAtTime(target, t);
+      return;
+    }
+    // `exponentialRampToValueAtTime` exige une valeur de départ strictement positive.
+    const from = Number.isFinite(f.frequency.value) && f.frequency.value > 0 ? f.frequency.value : 1000;
+    f.frequency.setValueAtTime(Math.max(20, from), t);
+    f.type = kind === 'hpf' ? 'highpass' : 'lowpass';
+    f.Q.setValueAtTime(0.707, t);
+    if (rampSec > 0) f.frequency.exponentialRampToValueAtTime(target, t + rampSec);
+    else f.frequency.setValueAtTime(target, t);
+  }
+
+  /** Crée/câble (une seule fois) le filtre d'arrangement dans la chaîne partagée `lowFilter → midFilter`. */
+  private ensureArrangementFilter(): BiquadFilterNode {
+    if (!this.arrFilter) {
+      const f = this.ctx.createBiquadFilter();
+      f.type = 'allpass';
+      f.frequency.value = 1000;
+      f.Q.value = 0.707;
+      this.arrFilter = f;
+    }
+    if (!this.arrFilterInChain) {
+      try {
+        this.lowFilter.disconnect(this.midFilter);
+      } catch {
+        /* déjà déconnecté */
+      }
+      this.lowFilter.connect(this.arrFilter);
+      this.arrFilter.connect(this.midFilter);
+      this.arrFilterInChain = true;
+    }
+    return this.arrFilter;
+  }
+
   disposeStems() {
     this.pauseStems();
     // ALC-246-1 : coupe les <audio> par stem + révoque leurs URL blob (aucune fuite mémoire).
@@ -944,6 +1781,7 @@ export class Player {
     }
     this.stemGains = {};
     this.stemDesiredGains = { vocals: 1, drums: 1, bass: 1, other: 1 }; // ALC-249-1 : reset des cibles
+    this.stemMuteNotBefore = {}; // ALC-320 : purge des échéances de mute différé (éléments libérés)
     // ALC-182-2 : coupe les nœuds de l'EQ vocals (évite les connexions mortes au rechargement).
     for (const eq of Object.values(this.stemEq)) {
       try {
@@ -955,6 +1793,17 @@ export class Player {
       }
     }
     this.stemEq = {};
+    this.stemVocalsBands = null; // ALC-329 : bandes de renfort vocal libérées avec les buffers
+    // ALC-322-2 : coupe aussi les passe-haut de complément (aucune connexion morte au rechargement).
+    for (const f of Object.values(this.stemComplementHp)) {
+      try {
+        f?.disconnect();
+      } catch {
+        /* ignoré */
+      }
+    }
+    this.stemComplementHp = {};
+    this.stemComplementHpTarget = {};
     this.stemBuffers = {};
     this.stemEnvelopes = {};
     this.stemsReady = false;
@@ -1068,6 +1917,11 @@ export class Player {
           }
         }
       }
+      // ALC-320 : achève les extinctions FONDUES — le mute de l'`<audio>` est appliqué dès que la
+      // rampe de gain est retombée (jamais au moment où elle est armée).
+      for (const name of STEM_NAMES) {
+        if (this.stemEls[name]) this.syncStemMediaState(name);
+      }
       this.onTime?.(this.position);
     }, 200);
   }
@@ -1130,19 +1984,24 @@ export class Player {
     }
   }
 
-  /** ALC-136-3 : lecture des échantillons réels → RMS / Peak (dBFS) pour le galvanomètre. */
-  read(): { rms: number; peak: number } {
-    this.analyser.getByteTimeDomainData(this.buf);
-    let sum = 0;
-    let peak = 0;
-    for (let i = 0; i < this.buf.length; i++) {
-      const v = (this.buf[i] - 128) / 128;
-      sum += v * v;
-      peak = Math.max(peak, Math.abs(v));
+  /**
+   * ALC-136-3/ALC-324 : lecture des échantillons RÉELLEMENT joués (l'analyseur est placé APRÈS le
+   * fader de canal, le Rack FX et le Bus Glue — donc bien « post-gain / post-fader », y compris en
+   * lecture multi-stems) → RMS, crête vraie et saturation, en dBFS, via la loi pure
+   * `readMeterSamples`. La voie flottante (pleine résolution) est privilégiée ; les octets signés
+   * restent le repli quand la plateforme ne fournit pas `getFloatTimeDomainData`.
+   */
+  read(): { rms: number; peak: number; clipped: boolean } {
+    try {
+      if (this.floatBuf && typeof this.analyser.getFloatTimeDomainData === 'function') {
+        this.analyser.getFloatTimeDomainData(this.floatBuf);
+        return readMeterSamples(this.floatBuf);
+      }
+    } catch {
+      /* repli octets ci-dessous */
     }
-    const rms = Math.sqrt(sum / this.buf.length);
-    const toDb = (v: number) => (v <= 1e-4 ? -60 : 20 * Math.log10(v));
-    return { rms: toDb(rms), peak: toDb(peak) };
+    this.analyser.getByteTimeDomainData(this.buf);
+    return readMeterSamples(this.buf);
   }
 
   dispose() {
@@ -1150,6 +2009,7 @@ export class Player {
     this.audio.removeAttribute('src');
     this.audio.load();
     if (this.url) URL.revokeObjectURL(this.url);
+    this.detachGlueReverb(); // ALC-312 : aucun send fantôme vers la réverbération partagée
     this.ctx.close().catch(() => {});
   }
 }

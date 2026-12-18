@@ -5,6 +5,49 @@ Toutes les modifications notables d'**AlcheMix II** sont documentées dans ce fi
 Le format s'inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/) et respecte
 [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [0.8.0] — 2026-12-18
+
+### 🎛️ Console Venezia — la façade devient un instrument
+- **Système de capots** (`VzKey`) : toute touche est faite de quatre pièces — le puits, le jeu de 3 px,
+  le capot (face bombée, paroi, porte-à-faux) et la LED en verre. Trois matières par rôle : **ivoire**
+  (fonction), **laiton** (performance), **cuir sang-de-bœuf** (action destructive), en tokens `--vz-cap-*`.
+- **Cluster de transport des deux platines** : la grille de six touches à plat disparaît. Rangée haute
+  `RECUL · AVANCE · LECTURE (56 px, cercle laiton) · ARRÊT (44 px, cuir)`, rangée basse `CHARGER ·
+  ÉJECTER` en ivoire, à l'écart. Les libellés des touches rondes restent lisibles par les lecteurs d'écran.
+- **Faders VERTICAUX** canal / cadence, loi unique `faderAxis` (1 = haut, conversion `1−y` dans la loi),
+  échelle gravée à droite, capot laiton à index, course de 96 px minimum.
+- **Crossfader** : capot laiton, index ivoire, cran de détente au centre.
+
+### 🎠 Rouleau de partition — édition directe
+- **Infobulle de survol** : `M<n> · temps`, lue par la même loi que le clic, qui suit le curseur.
+- **Poignées de 8 px** sur le bloc actif : la gauche déplace le repère (M1 inamovible, ancre du cylindre),
+  la droite déplace la frontière du suivant (le dernier bloc garde sa fin ouverte).
+- **Création** par double-clic sur une zone vide, **suppression** par clic droit ou `Suppr` (M1 refusé).
+  Toute édition repasse par la porte unique `importArrangementScoreText` — même validation que l'éditeur JSON.
+- **Zone de boucle** : bande de laiton tracée à la règle (Maj + glisser), deux poignées, relance de la tête
+  seulement après dépassement de la dernière mesure.
+- **Suivi CONTINU / PAR PAGE** : en mode page, la fenêtre n'avance que par pages entières.
+
+### 🎚️ Correctifs d'interface
+- Un registre coupé par la partition ne dessine plus de pavé fantôme (filet oxblood de 1 px).
+- Unité de volume unique en dB (`deckVolumeDbText`) sur les deux platines et le bandeau bas.
+- Horloge de la ligne 1 lue en **fractionnaire** (fin du retard d'une mesure) + badge `M1 @ 00:04`.
+- Graduations de fader des bords réancrées (`−8 %` n'était plus rogné en `8 %`).
+
+### 🔧 Backend (Rust)
+- Configuration du Chef d'Orchestre exposée : `get/save_chef_ai_config`, `test_openrouter_connection`,
+  `suggest_creative_mashups` ; `generate_chef_arrangement_score` conservée.
+- **Radar web** (`search_web_radar_matches`), **wishlist** (`wishlist_*`), purge de bibliothèque
+  (`library_purge_tracks`).
+- **Résolution d'octave du BPM** (`metric_score`, `resolve_metric_octave`, `autocorr_overlap`) :
+  verrouillage double/triple temps ramené dans la fenêtre fondamentale 68–148 BPM.
+- Test de performance de l'analyse : budget de **1,5 s** exact en release, tolérance debug documentée
+  (le DSP non optimisé coûte ~30 % de plus) — `cargo test --lib` redevient vert en développement.
+
+### ✅ Portes de sortie
+- `npm run check` 0 erreur / 0 warning · `npm test` **583/583** · `cargo test --lib` **149/149** ·
+  `npm run build` ✓ · `cargo check` ✓.
+
 ## [0.7.1] — 2026-11-24
 
 ### ⚙️ Correctifs & assainissement de la release 0.7.0

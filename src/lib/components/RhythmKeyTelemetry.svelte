@@ -1,5 +1,8 @@
 <script lang="ts">
   import { computeEffectiveBpm, type DeckState } from '$lib/stores/mixer.svelte';
+  // ALC-354 : libellés FR centralisés + libellé de clé français de la Roue.
+  import { camelotLabelFromKey } from '$lib/audio/harmony';
+  import { UI_LABELS } from '$lib/utils/uiLabels';
 
   interface Props {
     deck: DeckState;
@@ -13,23 +16,16 @@
   const effectiveBpm = $derived(computeEffectiveBpm(deck.baseBpm, deck.pitchPercent));
   const pitchSign = $derived(deck.pitchPercent >= 0 ? '+' : '');
 
-  // Table officielle des 24 clés Camelot → notation musicale standard (ALC-125).
-  const KEY_NAMES: Record<string, string> = {
-    '1B': 'B major', '2B': 'F# major', '3B': 'Db major', '4B': 'Ab major', '5B': 'Eb major',
-    '6B': 'Bb major', '7B': 'F major', '8B': 'C major', '9B': 'G major', '10B': 'D major',
-    '11B': 'A major', '12B': 'E major',
-    '1A': 'G# minor', '2A': 'D# minor', '3A': 'A# minor', '4A': 'F minor', '5A': 'C minor',
-    '6A': 'G minor', '7A': 'D minor', '8A': 'A minor', '9A': 'E minor', '10A': 'B minor',
-    '11A': 'F# minor', '12A': 'C# minor',
-  };
+  // ALC-354 : les clés se lisent en FRANÇAIS, via la loi unique de la Roue (`camelotLabelFromKey`
+  // rend « 8A (La mineur) ») — fini le mélange « CLÉ A minor » à côté de « CLÉ CAMELOT 8A · Mineur ».
   const keyUpper = $derived((deck.camelotKey || '').trim().toUpperCase());
-  const keyName = $derived(KEY_NAMES[keyUpper] ?? (deck.camelotLabel || deck.camelotKey || ''));
-  const modeLabel = $derived(keyUpper.endsWith('A') ? 'Mineur' : 'Majeur');
+  const keyName = $derived(camelotLabelFromKey(keyUpper) || deck.camelotLabel || deck.camelotKey || '');
+  const modeLabel = $derived(keyUpper.endsWith('A') ? UI_LABELS.keyModeMinor : UI_LABELS.keyModeMajor);
   // ALC-141 : micro-indicateur de source de la clé (DSP / DSP+API ✓ / ARBITRÉ) + infobulle comparée.
   const sourceLabel = $derived(
-    deck.keySource === 'consensus' ? 'DSP+API ✓'
-      : deck.keySource === 'arbitred' ? 'ARBITRÉ'
-      : 'DSP'
+    deck.keySource === 'consensus' ? UI_LABELS.telemetrySourceConsensus
+      : deck.keySource === 'arbitred' ? UI_LABELS.telemetrySourceArbitred
+      : UI_LABELS.telemetrySourceDsp
   );
   const sourceTitle = $derived(
     `DSP local : ${deck.camelotKey} (confiance ${Math.round((deck.keyConfidence || 0) * 100)}%)` +
@@ -65,31 +61,31 @@
     >
       <span class="material-symbols-outlined text-[22px] animate-spin {accentText}">autorenew</span>
       <div class="flex flex-col min-w-0">
-        <span class="font-label-sm text-[8px] text-outline uppercase tracking-wider">Analyse Spectrale</span>
+        <span class="font-label-sm text-[10px] text-[#b9a68c] uppercase tracking-wider">{UI_LABELS.telemetryAnalyzingCaption}</span>
         <span class="font-mono text-[12px] font-bold {accentText} truncate">ANALYSE MIR EN COURS…</span>
       </div>
     </div>
   {:else if !deck.filePath}
     <!-- ALC-126-3 : état initial vide — aucun fichier chargé -->
-    <div class="grid grid-cols-3 gap-space-xs pt-1 items-stretch">
+    <!-- ALC-364 : deux tuiles comme à l'arrivée d'un morceau (BPM, CLÉ) — l'ancienne troisième tuile
+         répétait la clé sous un second nom (« CLÉ CAMELOT »), ce qui laissait croire à deux mesures. -->
+    <div class="grid grid-cols-2 gap-space-xs pt-1 items-stretch">
       <div class="bg-surface-container-low px-space-sm py-2 rounded-lg border {accentBg} flex flex-col min-w-0">
-        <span class="font-label-sm text-[8px] text-outline uppercase tracking-wider">BPM</span>
+        <span class="font-label-sm text-[10px] text-[#b9a68c] uppercase tracking-wider">{UI_LABELS.telemetryCellBpm}</span>
         <span class="font-mono text-xl font-extrabold {accentSoft}">—.–</span>
       </div>
-      <div class="bg-surface-container-low px-space-sm py-2 rounded-lg border {accentBg} flex flex-col items-center text-center min-w-0">
-        <span class="font-label-sm text-[8px] text-outline uppercase tracking-wider">Clé Camelot</span>
+      <div class="bg-surface-container-low px-space-sm py-2 rounded-lg border {accentBg} flex flex-col items-center text-center min-w-0"
+        title={UI_LABELS.telemetryCellCamelot}>
+        <span class="font-label-sm text-[10px] text-[#b9a68c] uppercase tracking-wider">{UI_LABELS.telemetryCellKey}</span>
         <span class="font-mono text-xl font-extrabold {accentSoft}">—</span>
-      </div>
-      <div class="bg-surface-container-low px-space-sm py-2 rounded-lg border {accentBg} flex flex-col items-center text-center min-w-0">
-        <span class="font-label-sm text-[8px] text-outline uppercase tracking-wider">Clé</span>
-        <span class="font-mono text-[11px] font-bold {accentSoft}">En attente</span>
+        <span class="font-mono text-[10px] {accentSoft}">En attente</span>
       </div>
     </div>
   {:else}
-    <div class="grid grid-cols-3 gap-space-xs pt-1 items-stretch">
+    <div class="grid grid-cols-2 gap-space-xs pt-1 items-stretch">
       <!-- BPM -->
       <div class="bg-surface-container-low px-space-sm py-2 rounded-lg border {accentBg} flex flex-col min-w-0">
-        <span class="font-label-sm text-[8px] text-outline uppercase tracking-wider">BPM</span>
+        <span class="font-label-sm text-[10px] text-[#b9a68c] uppercase tracking-wider">{UI_LABELS.telemetryCellBpm}</span>
         <span
           class="font-title-md text-xl md:text-2xl font-extrabold font-mono leading-tight {accentText} truncate"
           style="text-shadow:0 0 10px {glowColor};"
@@ -106,28 +102,23 @@
           {/if}
         </span>
       </div>
-      <!-- CLÉ CAMELOT -->
-      <div class="bg-surface-container-low px-space-sm py-2 rounded-lg border {accentBg} flex flex-col items-center text-center min-w-0">
-        <span class="font-label-sm text-[8px] text-outline uppercase tracking-wider">Clé Camelot</span>
+      <!-- ALC-364 : UNE SEULE TUILE DE CLÉ. Deux tuiles disaient la même chose (« CLÉ CAMELOT 8A » puis
+           « CLÉ · La mineur ») : l'utilisateur cherchait laquelle est LA clé. Ici : le code Camelot en
+           grand (le repère des DJ), le nom de la note juste en dessous, la source et le mode ensuite —
+           et le vocabulaire technique (« clé Camelot ») reste dans l'infobulle. -->
+      <div class="bg-surface-container-low px-space-sm py-2 rounded-lg border {accentBg} flex flex-col items-center text-center min-w-0"
+        title={`${UI_LABELS.telemetryCellCamelot} ${deck.camelotKey ?? '—'} · ${UI_LABELS.telemetryCellKey} ${keyName ?? '—'}`}>
+        <span class="font-label-sm text-[10px] text-[#b9a68c] uppercase tracking-wider">{UI_LABELS.telemetryCellKey}</span>
         <span
           class="font-title-md text-xl md:text-2xl font-extrabold font-mono leading-tight {accentText} truncate"
           style="text-shadow:0 0 10px {glowColor};"
         >
           {deck.camelotKey}
         </span>
-        <span title={sourceTitle} class="font-mono text-[8px] tracking-wider uppercase {deck.keySource === 'dsp' || deck.keySource === 'dsp-priority' ? accentSoft : 'text-primary'}">{sourceLabel}</span>
-        <span class="font-label-sm text-[8px] font-mono {accentSoft}">{modeLabel}</span>
-      </div>
-      <!-- CLÉ (notation musicale standard) -->
-      <div class="bg-surface-container-low px-space-sm py-2 rounded-lg border {accentBg} flex flex-col items-center text-center min-w-0">
-        <span class="font-label-sm text-[8px] text-outline uppercase tracking-wider">Clé</span>
-        <span
-          class="font-title-md text-lg md:text-xl font-extrabold leading-tight {accentSoft} truncate"
-          style="text-shadow:0 0 8px {glowColor};"
-        >
-          {keyName}
-        </span>
-        <span class="font-label-sm text-[8px] font-mono text-outline truncate">{deck.camelotLabel}</span>
+        <span class="font-label-sm text-[10px] font-mono {accentSoft} truncate">{keyName}</span>
+        <span title={sourceTitle} class="font-mono text-[9px] tracking-wider uppercase {deck.keySource === 'dsp' || deck.keySource === 'dsp-priority' ? accentSoft : 'text-[#b9a68c]'} truncate"
+        >{sourceLabel ?? '—'}</span>
+        <span class="font-label-sm text-[10px] font-mono {accentSoft}">{modeLabel}</span>
       </div>
     </div>
   {/if}

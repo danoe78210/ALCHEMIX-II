@@ -6,16 +6,98 @@
       "title": "Bootstrap — OST × Vocal (thème lyrique solo)",
       "masterBpm": 88,
       "crossfader": 0.5,
-      "deckA": { "role": "ost-instrumental", "startBar": 1 },
-      "deckB": { "role": "vocal", "entryBar": 9, "sourceStartBar": 1 },
-      "eq": { "duckTarget": "A.other", "duckFreqHz": 1800, "duckGainDb": -4.5, "duckQ": 1.0, "hpfHz": { "A": 140 } },
+      "deckA": {
+        "role": "ost-instrumental",
+        "startBar": 1
+      },
+      "deckB": {
+        "role": "vocal",
+        "entryBar": 9,
+        "sourceStartBar": 1
+      },
+      "eq": {
+        "duckTarget": "A.other",
+        "duckFreqHz": 1800,
+        "duckGainDb": -3.5,
+        "duckQ": 1,
+        "hpfHz": {
+          "A": 140
+        }
+      },
       "timeline": [
-        { "bar": 1, "deckA": ["drums", "bass", "other"], "deckB": [], "crossfader": 0.6, "label": "Intro 8 mes" },
-        { "bar": 9, "deckA": ["drums", "bass"], "deckB": ["vocals"], "crossfader": 0.5, "label": "Couplet vocal" },
-        { "bar": 25, "deckA": ["drums", "bass", "other"], "deckB": ["vocals", "bass"], "crossfader": 0.7, "label": "Refrain climax" },
-        { "bar": 33, "deckA": ["bass", "other"], "deckB": [], "crossfader": 0.7, "label": "Thème OST solo" },
-        { "bar": 49, "deckA": ["drums", "bass", "other"], "deckB": ["vocals"], "crossfader": 0.5, "label": "Final" },
-        { "bar": 65, "deckA": ["bass"], "deckB": ["vocals"], "crossfader": 0.0, "label": "Outro nu" }
+        {
+          "bar": 1,
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "crossfader": 0.6,
+          "label": "Intro 8 mes"
+        },
+        {
+          "bar": 9,
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "crossfader": 0.5,
+          "label": "Couplet vocal"
+        },
+        {
+          "bar": 25,
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals",
+            "bass"
+          ],
+          "crossfader": 0.7,
+          "label": "Refrain climax"
+        },
+        {
+          "bar": 33,
+          "deckA": [
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "crossfader": 0.7,
+          "label": "Thème OST solo"
+        },
+        {
+          "bar": 49,
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "crossfader": 0.5,
+          "label": "Final"
+        },
+        {
+          "bar": 65,
+          "deckA": [
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "crossfader": 0,
+          "label": "Outro nu"
+        }
       ]
     }
   },
@@ -26,15 +108,85 @@
       "title": "Bootstrap — OST × Vocal (relais rythmique hybride au refrain)",
       "masterBpm": 104,
       "crossfader": 0.5,
-      "deckA": { "role": "ost-instrumental", "startBar": 1 },
-      "deckB": { "role": "vocal", "entryBar": 9, "sourceStartBar": 1 },
-      "eq": { "duckTarget": "A.other", "duckFreqHz": 1800, "duckGainDb": -4.5, "hpfHz": { "A": 140 } },
+      "deckA": {
+        "role": "ost-instrumental",
+        "startBar": 1
+      },
+      "deckB": {
+        "role": "vocal",
+        "entryBar": 9,
+        "sourceStartBar": 1
+      },
+      "eq": {
+        "duckTarget": "A.other",
+        "duckFreqHz": 1800,
+        "duckGainDb": -3.5,
+        "hpfHz": {
+          "A": 140
+        }
+      },
       "timeline": [
-        { "bar": 1, "deckA": ["other"], "deckB": ["vocals"], "crossfader": 0.5, "label": "Voix apesanteur" },
-        { "bar": 9, "deckA": ["bass", "other"], "deckB": ["vocals"], "crossfader": 0.55, "label": "Couplet" },
-        { "bar": 25, "deckA": ["drums", "bass", "other"], "deckB": ["vocals", "bass"], "crossfader": 0.7, "label": "Relais groove refrain" },
-        { "bar": 49, "deckA": ["bass", "other"], "deckB": ["vocals"], "crossfader": 0.5, "label": "Pont" },
-        { "bar": 65, "deckA": ["bass"], "deckB": ["vocals"], "crossfader": 0.0, "label": "Outro nu" }
+        {
+          "bar": 1,
+          "deckA": [
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "crossfader": 0.5,
+          "label": "Voix apesanteur"
+        },
+        {
+          "bar": 9,
+          "deckA": [
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "crossfader": 0.55,
+          "label": "Couplet"
+        },
+        {
+          "bar": 25,
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals",
+            "bass"
+          ],
+          "crossfader": 0.7,
+          "label": "Relais groove refrain"
+        },
+        {
+          "bar": 49,
+          "deckA": [
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "crossfader": 0.5,
+          "label": "Pont"
+        },
+        {
+          "bar": 65,
+          "deckA": [
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "crossfader": 0,
+          "label": "Outro nu"
+        }
       ]
     }
   },
@@ -45,15 +197,84 @@
       "title": "Bootstrap — OST × OST superposition continue",
       "masterBpm": 120,
       "crossfader": 0.5,
-      "deckA": { "role": "rhythm", "startBar": 1 },
-      "deckB": { "role": "theme", "startBar": 1, "entryBar": 1 },
-      "eq": { "duckTarget": "none", "hpfHz": { "A": 140 } },
+      "deckA": {
+        "role": "rhythm",
+        "startBar": 1
+      },
+      "deckB": {
+        "role": "theme",
+        "startBar": 1,
+        "entryBar": 1
+      },
+      "eq": {
+        "duckTarget": "none",
+        "hpfHz": {
+          "A": 140
+        }
+      },
       "timeline": [
-        { "bar": 1, "deckA": ["drums", "bass", "other"], "deckB": [], "crossfader": 0.7, "label": "Rythmique seul" },
-        { "bar": 9, "deckA": ["drums", "bass", "other"], "deckB": ["other"], "crossfader": 0.5, "label": "Thème entre" },
-        { "bar": 25, "deckA": ["drums", "bass", "other"], "deckB": ["other"], "crossfader": 0.7, "label": "Climax" },
-        { "bar": 49, "deckA": ["drums", "bass"], "deckB": ["other"], "crossfader": 0.5, "label": "Bridge" },
-        { "bar": 65, "deckA": ["bass"], "deckB": ["other"], "crossfader": 0.0, "label": "Outro" }
+        {
+          "bar": 1,
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "crossfader": 0.7,
+          "label": "Rythmique seul"
+        },
+        {
+          "bar": 9,
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "other"
+          ],
+          "crossfader": 0.5,
+          "label": "Thème entre"
+        },
+        {
+          "bar": 25,
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "other"
+          ],
+          "crossfader": 0.7,
+          "label": "Climax"
+        },
+        {
+          "bar": 49,
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "other"
+          ],
+          "crossfader": 0.5,
+          "label": "Bridge"
+        },
+        {
+          "bar": 65,
+          "deckA": [
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "other"
+          ],
+          "crossfader": 0,
+          "label": "Outro"
+        }
       ]
     }
   },
@@ -64,15 +285,82 @@
       "title": "Bootstrap — OST × OST îlot vocal + breakdown partagé",
       "masterBpm": 132,
       "crossfader": 0.5,
-      "deckA": { "role": "rhythm", "startBar": 1 },
-      "deckB": { "role": "theme", "startBar": 1, "entryBar": 1 },
-      "eq": { "duckTarget": "none", "hpfHz": { "A": 140 } },
+      "deckA": {
+        "role": "rhythm",
+        "startBar": 1
+      },
+      "deckB": {
+        "role": "theme",
+        "startBar": 1,
+        "entryBar": 1
+      },
+      "eq": {
+        "duckTarget": "none",
+        "hpfHz": {
+          "A": 140
+        }
+      },
       "timeline": [
-        { "bar": 1, "deckA": ["drums", "bass", "other"], "deckB": [], "crossfader": 0.7, "label": "Intro 8 mes" },
-        { "bar": 9, "deckA": ["drums", "bass", "other"], "deckB": ["other"], "crossfader": 0.5, "label": "Îlot vocal local" },
-        { "bar": 33, "deckA": ["other"], "deckB": ["other"], "crossfader": 0.5, "label": "Breakdown partagé" },
-        { "bar": 49, "deckA": ["drums", "bass", "other"], "deckB": ["other"], "crossfader": 0.65, "label": "Climax" },
-        { "bar": 65, "deckA": ["bass"], "deckB": ["other"], "crossfader": 0.0, "label": "Outro" }
+        {
+          "bar": 1,
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "crossfader": 0.7,
+          "label": "Intro 8 mes"
+        },
+        {
+          "bar": 9,
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "other"
+          ],
+          "crossfader": 0.5,
+          "label": "Îlot vocal local"
+        },
+        {
+          "bar": 33,
+          "deckA": [
+            "other"
+          ],
+          "deckB": [
+            "other"
+          ],
+          "crossfader": 0.5,
+          "label": "Breakdown partagé"
+        },
+        {
+          "bar": 49,
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "other"
+          ],
+          "crossfader": 0.65,
+          "label": "Climax"
+        },
+        {
+          "bar": 65,
+          "deckA": [
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "other"
+          ],
+          "crossfader": 0,
+          "label": "Outro"
+        }
       ]
     }
   },
@@ -83,16 +371,88 @@
       "title": "Bootstrap — Medley OST alternance 8 mesures",
       "masterBpm": 96,
       "crossfader": 0.5,
-      "deckA": { "role": "instrumental", "startBar": 1 },
-      "deckB": { "role": "theme", "entryBar": 9, "sourceStartBar": 1 },
-      "eq": { "duckTarget": "none", "hpfHz": { "A": 140 } },
+      "deckA": {
+        "role": "instrumental",
+        "startBar": 1
+      },
+      "deckB": {
+        "role": "theme",
+        "entryBar": 9,
+        "sourceStartBar": 1
+      },
+      "eq": {
+        "duckTarget": "none",
+        "hpfHz": {
+          "A": 140
+        }
+      },
       "timeline": [
-        { "bar": 1, "deckA": ["other"], "deckB": [], "crossfader": 0.6, "label": "Intro sans batterie" },
-        { "bar": 9, "deckA": ["drums", "bass"], "deckB": ["other"], "crossfader": 0.5, "label": "Thème B" },
-        { "bar": 17, "deckA": ["drums", "bass", "other"], "deckB": [], "crossfader": 0.55, "label": "Thème A" },
-        { "bar": 33, "deckA": ["other"], "deckB": ["other"], "crossfader": 0.5, "label": "Breakdown pivot" },
-        { "bar": 49, "deckA": ["drums", "bass", "other"], "deckB": ["other"], "crossfader": 0.7, "label": "Climax" },
-        { "bar": 65, "deckA": ["other"], "deckB": [], "crossfader": 0.0, "label": "Outro" }
+        {
+          "bar": 1,
+          "deckA": [
+            "other"
+          ],
+          "deckB": [],
+          "crossfader": 0.6,
+          "label": "Intro sans batterie"
+        },
+        {
+          "bar": 9,
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "other"
+          ],
+          "crossfader": 0.5,
+          "label": "Thème B"
+        },
+        {
+          "bar": 17,
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "crossfader": 0.55,
+          "label": "Thème A"
+        },
+        {
+          "bar": 33,
+          "deckA": [
+            "other"
+          ],
+          "deckB": [
+            "other"
+          ],
+          "crossfader": 0.5,
+          "label": "Breakdown pivot"
+        },
+        {
+          "bar": 49,
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "other"
+          ],
+          "crossfader": 0.7,
+          "label": "Climax"
+        },
+        {
+          "bar": 65,
+          "deckA": [
+            "other"
+          ],
+          "deckB": [],
+          "crossfader": 0,
+          "label": "Outro"
+        }
       ]
     }
   },
@@ -103,16 +463,1308 @@
       "title": "Bootstrap — Pop × Rock (Guitar Pocket)",
       "masterBpm": 110,
       "crossfader": 0.5,
-      "deckA": { "role": "instrumental", "startBar": 1 },
-      "deckB": { "role": "vocal", "entryBar": 9, "sourceStartBar": 1 },
-      "eq": { "duckTarget": "none", "hpfHz": { "A": 20 } },
+      "deckA": {
+        "role": "instrumental",
+        "startBar": 1
+      },
+      "deckB": {
+        "role": "vocal",
+        "entryBar": 9,
+        "sourceStartBar": 1
+      },
+      "eq": {
+        "duckTarget": "none",
+        "hpfHz": {
+          "A": 20
+        }
+      },
       "timeline": [
-        { "bar": 1, "deckA": ["drums", "bass", "other"], "deckB": [], "crossfader": 0.6, "label": "Intro riffs" },
-        { "bar": 9, "deckA": ["drums", "bass", "other"], "deckB": ["vocals"], "crossfader": 0.55, "label": "Voix Pop" },
-        { "bar": 25, "deckA": ["drums", "bass", "other"], "deckB": ["vocals", "bass"], "crossfader": 0.7, "label": "Refrain" },
-        { "bar": 41, "deckA": ["other"], "deckB": [], "crossfader": 0.7, "label": "Solo respiration" },
-        { "bar": 49, "deckA": ["drums", "bass", "other"], "deckB": ["vocals"], "crossfader": 0.55, "label": "Final" },
-        { "bar": 65, "deckA": ["bass"], "deckB": ["vocals"], "crossfader": 0.0, "label": "Outro" }
+        {
+          "bar": 1,
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "crossfader": 0.6,
+          "label": "Intro riffs"
+        },
+        {
+          "bar": 9,
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "crossfader": 0.55,
+          "label": "Voix Pop"
+        },
+        {
+          "bar": 25,
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals",
+            "bass"
+          ],
+          "crossfader": 0.7,
+          "label": "Refrain"
+        },
+        {
+          "bar": 41,
+          "deckA": [
+            "other"
+          ],
+          "deckB": [],
+          "crossfader": 0.7,
+          "label": "Solo respiration"
+        },
+        {
+          "bar": 49,
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "crossfader": 0.55,
+          "label": "Final"
+        },
+        {
+          "bar": 65,
+          "deckA": [
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "crossfader": 0,
+          "label": "Outro"
+        }
+      ]
+    }
+  },
+  {
+    "specialty": "genre-flip",
+    "score": {
+      "version": "1.0",
+      "title": "Bootstrap — Genre-Flip Hymne Rock/Pop × Beat Hip-Hop",
+      "masterBpm": 92,
+      "crossfader": 0.5,
+      "deckA": {
+        "role": "rhythm",
+        "startBar": 1
+      },
+      "deckB": {
+        "role": "vocal",
+        "entryBar": 9,
+        "sourceStartBar": 1
+      },
+      "eq": {
+        "duckTarget": "none",
+        "hpfHz": {
+          "A": 20
+        }
+      },
+      "timeline": [
+        {
+          "bar": 1,
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "crossfader": 0.7,
+          "label": "Intro beat seul (8 mesures)"
+        },
+        {
+          "bar": 9,
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "crossfader": 0.55,
+          "label": "Voix Rock/Pop — Vocal Pocket 2 kHz"
+        },
+        {
+          "bar": 17,
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "crossfader": 0.55,
+          "label": "Refrain 1 épuré (voix + beat seul)"
+        },
+        {
+          "bar": 47,
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals",
+            "other"
+          ],
+          "crossfader": 0.7,
+          "label": "Climax hybride (other vocal réouvert)"
+        },
+        {
+          "bar": 55,
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "crossfader": 0.8,
+          "label": "Outro beat seul"
+        }
+      ]
+    }
+  },
+  {
+    "specialty": "genre-flip-rock-hiphop",
+    "score": {
+      "version": "1.0",
+      "title": "Europe - The Final Countdown (Genre-Flip Boom-Bap 11A)",
+      "masterBpm": 118.0,
+      "crossfader": 0.5,
+      "deckA": {
+        "role": "rhythmic-bed",
+        "startBar": 1
+      },
+      "deckB": {
+        "role": "vocal-lead",
+        "entryBar": 9,
+        "sourceStartBar": 1
+      },
+      "eq": {
+        "duckTarget": "A.other",
+        "duckFreqHz": 2000,
+        "duckGainDb": -3.5,
+        "duckQ": 1.2,
+        "hpfHz": 115
+      },
+      "timeline": [
+        {
+          "bar": 1,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Intro Beat Boom-Bap (8 mes)"
+        },
+        {
+          "bar": 9,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Couplet 1 + Pré-refrain"
+        },
+        {
+          "bar": 23,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Refrain 1 Épuré (Acapella × Beat)"
+        },
+        {
+          "bar": 31,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Pont Heading for Venus"
+        },
+        {
+          "bar": 47,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals",
+            "other"
+          ],
+          "label": "Climax Final + Retour Riff Synthé"
+        },
+        {
+          "bar": 68,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Outro Beat Seul"
+        }
+      ]
+    }
+  },
+  {
+    "specialty": "funk80s-electro-house",
+    "score": {
+      "version": "1.0",
+      "title": "Ray Parker Jr. - Ghostbusters (Electro-House Double Drop 5A)",
+      "masterBpm": 125.0,
+      "crossfader": 0.5,
+      "deckA": {
+        "role": "rhythmic-bed",
+        "startBar": 1
+      },
+      "deckB": {
+        "role": "vocal-lead",
+        "entryBar": 17,
+        "sourceStartBar": 1
+      },
+      "eq": {
+        "duckTarget": "A.other",
+        "duckFreqHz": 2100,
+        "duckGainDb": -3.5,
+        "duckQ": 1.2,
+        "hpfHz": 115
+      },
+      "timeline": [
+        {
+          "bar": 1,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Intro & Build-up 1 Electro (16 mes)"
+        },
+        {
+          "bar": 17,
+          "action": "STEMS",
+          "deckA": [
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Break Harmonique + Accroche Vocale"
+        },
+        {
+          "bar": 25,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Drop 1 — Couplets 1 & 2"
+        },
+        {
+          "bar": 41,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Pont Synthé & Build-up 2"
+        },
+        {
+          "bar": 57,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Drop 2 — Climax Final (32 mes)"
+        },
+        {
+          "bar": 89,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Outro Electro Seule (16 mes)"
+        }
+      ]
+    }
+  },
+  {
+    "specialty": "freestyle80s-progressive-house",
+    "deckA": {
+      "genre": "Progressive House / Festival House",
+      "bpm": 128.0,
+      "camelot": "6A",
+      "vocalActivity": 0.02,
+      "drumsEnergy": 0.94
+    },
+    "deckB": {
+      "genre": "Freestyle / Post-Disco 80s",
+      "bpm": 114.8,
+      "camelot": "6A",
+      "vocalActivity": 0.81,
+      "drumsEnergy": 0.83
+    },
+    "score": {
+      "version": "1.0",
+      "title": "Shannon - Let the Music Play (Progressive House 6A)",
+      "masterBpm": 128.0,
+      "crossfader": 0.5,
+      "deckA": {
+        "role": "rhythmic-bed",
+        "startBar": 1
+      },
+      "deckB": {
+        "role": "vocal-lead",
+        "entryBar": 25,
+        "sourceStartBar": 1
+      },
+      "eq": {
+        "duckTarget": "A.other",
+        "duckFreqHz": 2000,
+        "duckGainDb": -3.5,
+        "duckQ": 1.2,
+        "hpfHz": 115
+      },
+      "timeline": [
+        {
+          "bar": 1,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Intro & Thème Instrumental (24 mes)"
+        },
+        {
+          "bar": 25,
+          "action": "STEMS",
+          "deckA": [
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Breakdown 1 + Couplet 1"
+        },
+        {
+          "bar": 47,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Drop 1 + Refrain 1 (16 mes)"
+        },
+        {
+          "bar": 63,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Solo Lead Instrumental (16 mes)"
+        },
+        {
+          "bar": 79,
+          "action": "STEMS",
+          "deckA": [
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Breakdown 2 + Couplet 2"
+        },
+        {
+          "bar": 97,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Drop 2 + Refrain 2 (16 mes)"
+        },
+        {
+          "bar": 113,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Climax Instrumental & Outro DJ"
+        }
+      ]
+    }
+  },
+  {
+    "specialty": "indiepop-nudisco-retime",
+    "deckA": {
+      "genre": "Nu-Disco / Funk-Pop",
+      "bpm": 120.0,
+      "camelot": "11A",
+      "vocalActivity": 0.03,
+      "drumsEnergy": 0.86
+    },
+    "deckB": {
+      "genre": "Synth-Pop / Indie-Pop",
+      "bpm": 173.9,
+      "camelot": "11A",
+      "vocalActivity": 0.79,
+      "drumsEnergy": 0.82
+    },
+    "score": {
+      "version": "1.0",
+      "title": "Harry Styles - As It Was (Nu-Disco Orchestral Retime 11A)",
+      "masterBpm": 120.0,
+      "crossfader": 0.5,
+      "deckA": {
+        "role": "rhythmic-bed",
+        "startBar": 1
+      },
+      "deckB": {
+        "role": "vocal-lead",
+        "entryBar": 5,
+        "sourceStartBar": 1
+      },
+      "eq": {
+        "duckTarget": "A.other",
+        "duckFreqHz": 1900,
+        "duckGainDb": -3.0,
+        "duckQ": 1.2,
+        "hpfHz": 115
+      },
+      "timeline": [
+        {
+          "bar": 1,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Intro Rhodes & Pizzicato (4 mes)"
+        },
+        {
+          "bar": 5,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Couplet 1 & Pré-refrain (Groove léger)"
+        },
+        {
+          "bar": 19,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Refrain 1 + Cordes Disco"
+        },
+        {
+          "bar": 28,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Solo Thème Cordes & Cuivres (8 mes)"
+        },
+        {
+          "bar": 36,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Couplet 2 & Refrain 2"
+        },
+        {
+          "bar": 59,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Pont Narratif & Climax Final"
+        },
+        {
+          "bar": 85,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Outro Guitare Claire (8 mes)"
+        }
+      ]
+    }
+  },
+  {
+    "specialty": "disco70s-vocal-counterpoint",
+    "deckA": {
+      "genre": "Disco / Symphonic Disco 70s",
+      "bpm": 117.0,
+      "camelot": "8A",
+      "vocalActivity": 0.28,
+      "drumsEnergy": 0.89
+    },
+    "deckB": {
+      "genre": "Chanson / Pop-Rock",
+      "bpm": 117.0,
+      "camelot": "8A",
+      "vocalActivity": 0.82,
+      "drumsEnergy": 0.74
+    },
+    "score": {
+      "version": "1.0",
+      "title": "Alain Souchon × Gloria Gaynor & Bee Gees (Disco Counterpoint 8A)",
+      "masterBpm": 117.0,
+      "crossfader": 0.5,
+      "deckA": {
+        "role": "rhythmic-bed",
+        "startBar": 1
+      },
+      "deckB": {
+        "role": "vocal-lead",
+        "entryBar": 9,
+        "sourceStartBar": 1
+      },
+      "eq": {
+        "duckTarget": "A.other",
+        "duckFreqHz": 1950,
+        "duckGainDb": -3.0,
+        "duckQ": 1.2,
+        "hpfHz": 115
+      },
+      "timeline": [
+        {
+          "bar": 1,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Intro Piano & Cordes Disco (8 mes)"
+        },
+        {
+          "bar": 9,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Couplets & Refrains Narratifs (M9–M48)"
+        },
+        {
+          "bar": 49,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Solo Cuivres & Cordes Disco (8 mes)"
+        },
+        {
+          "bar": 57,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Reprise Couplet Final"
+        },
+        {
+          "bar": 65,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other",
+            "vocals"
+          ],
+          "deckB": [],
+          "label": "Pont Vocal Hook (8 mes)"
+        },
+        {
+          "bar": 73,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other",
+            "vocals"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Climax Contrapuntique Deux Voix (24 mes)"
+        },
+        {
+          "bar": 97,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Outro Disco en Fondu (8 mes)"
+        }
+      ]
+    }
+  },
+  {
+    "specialty": "megamix-poprock-vocal-relay",
+    "deckA": {
+      "genre": "Pop-Rock / Teen-Pop",
+      "bpm": 105.0,
+      "camelot": "11B",
+      "vocalActivity": 0.42,
+      "drumsEnergy": 0.88
+    },
+    "deckB": {
+      "genre": "Electropop / Dance-Pop",
+      "bpm": 99.0,
+      "camelot": "11A",
+      "vocalActivity": 0.76,
+      "drumsEnergy": 0.82
+    },
+    "score": {
+      "version": "1.0",
+      "title": "Hanson × Lady Gaga - Megamix Pop-Rock Vocal Relay (11B/11A)",
+      "masterBpm": 105.0,
+      "crossfader": 0.5,
+      "deckA": {
+        "role": "rhythmic-bed",
+        "startBar": 1
+      },
+      "deckB": {
+        "role": "vocal-lead",
+        "entryBar": 1,
+        "sourceStartBar": 1
+      },
+      "eq": {
+        "duckTarget": "A.other",
+        "duckFreqHz": 2050,
+        "duckGainDb": -3.0,
+        "duckQ": 1.2,
+        "hpfHz": 115
+      },
+      "timeline": [
+        {
+          "bar": 1,
+          "action": "STEMS",
+          "deckA": [],
+          "deckB": [
+            "other",
+            "vocals"
+          ],
+          "label": "Intro Atmosphérique & Monologue (8 mes)"
+        },
+        {
+          "bar": 9,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Installation Groove Pop-Rock (8 mes)"
+        },
+        {
+          "bar": 17,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other",
+            "vocals"
+          ],
+          "deckB": [],
+          "label": "Relais Vocal 1 sur Platine A (8 mes)"
+        },
+        {
+          "bar": 25,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Pré-refrain & Refrain 1 Platine B (16 mes)"
+        },
+        {
+          "bar": 41,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other",
+            "vocals"
+          ],
+          "deckB": [],
+          "label": "Relais Vocal 2 & Pont Platine A (30 mes)"
+        },
+        {
+          "bar": 71,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Break Rythmique / Scratch Chop (16 mes)"
+        },
+        {
+          "bar": 87,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other",
+            "vocals"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Climax Megamix Appel-Réponse (16 mes)"
+        },
+        {
+          "bar": 103,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Outro Groove Pop-Rock"
+        }
+      ]
+    }
+  },
+  {
+    "specialty": "hiphop90s-funk80s-call-response",
+    "deckA": {
+      "genre": "Hip-Hop / Funk-Rap 90s",
+      "bpm": 108.0,
+      "camelot": "4A",
+      "vocalActivity": 0.68,
+      "drumsEnergy": 0.90
+    },
+    "deckB": {
+      "genre": "Funk / Pop 80s",
+      "bpm": 115.5,
+      "camelot": "4A",
+      "vocalActivity": 0.78,
+      "drumsEnergy": 0.84
+    },
+    "score": {
+      "version": "1.0",
+      "title": "Will Smith × Ray Parker Jr. - Men in Black vs Ghostbusters (4A)",
+      "masterBpm": 108.0,
+      "crossfader": 0.5,
+      "deckA": {
+        "role": "rhythmic-bed",
+        "startBar": 1
+      },
+      "deckB": {
+        "role": "vocal-lead",
+        "entryBar": 9,
+        "sourceStartBar": 1
+      },
+      "eq": {
+        "duckTarget": "A.other",
+        "duckFreqHz": 2000,
+        "duckGainDb": -3.0,
+        "duckQ": 1.2,
+        "hpfHz": 115
+      },
+      "timeline": [
+        {
+          "bar": 1,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Intro Groove Funky MIB (8 mes)"
+        },
+        {
+          "bar": 9,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other",
+            "vocals"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Refrain Croisé Appel-Réponse (16 mes)"
+        },
+        {
+          "bar": 25,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other",
+            "vocals"
+          ],
+          "deckB": [],
+          "label": "Couplets Rap 1 & 2 Platine A (40 mes)"
+        },
+        {
+          "bar": 65,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other",
+            "vocals"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Pont Dialogue Vocal Croisé (8 mes)"
+        },
+        {
+          "bar": 73,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other",
+            "vocals"
+          ],
+          "deckB": [],
+          "label": "Break Chorégraphique Dance (8 mes)"
+        },
+        {
+          "bar": 81,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other",
+            "vocals"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Refrain Croisé & Coda Duel Final"
+        }
+      ]
+    }
+  },
+  {
+    "specialty": "poprock80s-funk80s-movie-duet",
+    "deckA": {
+      "genre": "Funk / Funk-Pop 80s",
+      "bpm": 115.5,
+      "camelot": "5A",
+      "vocalActivity": 0.62,
+      "drumsEnergy": 0.89
+    },
+    "deckB": {
+      "genre": "Pop-Rock / Soundtrack 80s",
+      "bpm": 119.0,
+      "camelot": "5A",
+      "vocalActivity": 0.76,
+      "drumsEnergy": 0.84
+    },
+    "score": {
+      "version": "1.0",
+      "title": "Ray Parker Jr. × Huey Lewis - Ghostbusters Power of Love (5A)",
+      "masterBpm": 120.0,
+      "crossfader": 0.5,
+      "deckA": {
+        "role": "rhythmic-bed",
+        "startBar": 1
+      },
+      "deckB": {
+        "role": "vocal-lead",
+        "entryBar": 9,
+        "sourceStartBar": 1
+      },
+      "eq": {
+        "duckTarget": "A.other",
+        "duckFreqHz": 1900,
+        "duckGainDb": -3.0,
+        "duckQ": 1.2,
+        "hpfHz": 115
+      },
+      "timeline": [
+        {
+          "bar": 1,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other",
+            "vocals"
+          ],
+          "deckB": [],
+          "label": "Intro Groove Funk-Pop + Hook Shout (8 mes)"
+        },
+        {
+          "bar": 9,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Couplet 1 Pop-Rock Isolé (16 mes)"
+        },
+        {
+          "bar": 25,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other",
+            "vocals"
+          ],
+          "deckB": [],
+          "label": "Break Hooks Vocaux Platine A (8 mes)"
+        },
+        {
+          "bar": 33,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other",
+            "vocals"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Couplet 2 & Refrains Appel-Réponse (32 mes)"
+        },
+        {
+          "bar": 65,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "other"
+          ],
+          "label": "Solo Guitare Rock × Groove Funk (16 mes)"
+        },
+        {
+          "bar": 81,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other",
+            "vocals"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Bridge & Climax Duel Final (24 mes)"
+        },
+        {
+          "bar": 105,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Outro Funk-Pop en Fondu (8 mes)"
+        }
+      ]
+    }
+  },
+  {
+    "specialty": "vocal-dialogue-call-response",
+    "deckA": {
+      "genre": "Folk / Celtic",
+      "bpm": 96.0,
+      "camelot": "8A",
+      "vocalActivity": 0.72,
+      "drumsEnergy": 0.32
+    },
+    "deckB": {
+      "genre": "Rock alternatif / Art Rock",
+      "bpm": 74.0,
+      "camelot": "11B",
+      "vocalActivity": 0.8,
+      "drumsEnergy": 0.55
+    },
+    "score": {
+      "version": "1.0",
+      "title": "Loreena McKennitt × Radiohead - Greensleeves vs Street Spirit (8A × 11B)",
+      "masterBpm": 96.0,
+      "crossfader": 0.5,
+      "deckA": {
+        "role": "instrumental",
+        "startBar": 1
+      },
+      "deckB": {
+        "role": "vocal",
+        "entryBar": 13,
+        "sourceStartBar": 1
+      },
+      "eq": {
+        "duckTarget": "A.other",
+        "duckFreqHz": 2000,
+        "duckGainDb": -3.0,
+        "duckQ": 1.2,
+        "hpfHz": 115
+      },
+      "timeline": [
+        {
+          "bar": 1,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other",
+            "vocals"
+          ],
+          "deckB": [],
+          "label": "Ouverture Greensleeves — voix A sur socle aéré (8 mes)"
+        },
+        {
+          "bar": 9,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Respiration instrumentale — aucune voix (4 mes)"
+        },
+        {
+          "bar": 13,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Premier tour de réponse — voix B sur le socle de A (8 mes)"
+        },
+        {
+          "bar": 21,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Respiration instrumentale — aucune voix (4 mes)"
+        },
+        {
+          "bar": 25,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other",
+            "vocals"
+          ],
+          "deckB": [],
+          "label": "Reprise — voix A seule (8 mes)"
+        },
+        {
+          "bar": 33,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Respiration instrumentale — aucune voix (4 mes)"
+        },
+        {
+          "bar": 37,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Second tour de réponse — voix B (8 mes)"
+        },
+        {
+          "bar": 45,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other",
+            "vocals"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Dialogue serré A + B (8 mes)"
+        },
+        {
+          "bar": 53,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other",
+            "vocals"
+          ],
+          "deckB": [],
+          "label": "Coda — voix A sur le socle (8 mes)"
+        },
+        {
+          "bar": 61,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Résolution instrumentale (4 mes)"
+        },
+        {
+          "bar": 65,
+          "action": "STEMS",
+          "deckA": [],
+          "deckB": [],
+          "label": "Sortie propre — silence (4 mes)"
+        }
       ]
     }
   }

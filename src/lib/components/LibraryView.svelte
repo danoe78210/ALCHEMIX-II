@@ -7,6 +7,8 @@
   import { open, save } from '@tauri-apps/plugin-dialog';
 import { writeTextFile } from '@tauri-apps/plugin-fs';
   import VzTip from './VzTip.svelte'; // ALC-257 WP30 : infobulles horlogères remplaçant les title natifs
+  import VzKey from './VzKey.svelte'; // ALC-290 : touche mécanique Venezia (purge groupée ghost)
+  import OracleCreativeModal from './OracleCreativeModal.svelte'; // ALC-ORACLE : grande fenêtre pop-up de l'Oracle Créatif IA
   import { mixerStore } from '$lib/stores/mixer.svelte';
   import { createPreviewObjectUrl } from '$lib/utils/audioBytes';
   import {
@@ -15,15 +17,38 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
     type LibraryTrack,
     type LibraryTrackTagPayload,
     type LibraryScanProgress,
+    type WebRadarCandidate,
+    type WishlistTrack,
+    type OracleSuggestion,
+    type OracleTrackRef,
   } from '$lib/ipc/client';
-  import { scoreMatch, isSameTrack, findLocalBridgeTracks, type LocalBridgeResult } from '$lib/utils/mashupMatcher';
+  import {
+    scoreMatch,
+    isSameTrack,
+    findLocalBridgeTracks,
+    selectOracleCandidates,
+    type LocalBridgeResult,
+    type OracleCandidate as MatcherOracleCandidate,
+  } from '$lib/utils/mashupMatcher';
+  import { resolveReferenceSide, sortLibraryRows } from '$lib/utils/libraryCompat'; // ALC-275-1
+  import {
+    chefAiState,
+    clearOracleResult,
+    loadChefAiConfig,
+    openChefAiModal,
+    oracleState,
+    runOracleSuggestions,
+    setOracleReference,
+  } from '$lib/stores/chefAi.svelte'; // ALC-ORACLE : état de l'Oracle Créatif IA
+  import { taskProgressStore } from '$lib/stores/taskProgress.svelte'; // ALC-301 : Fil de Laiton global
 
   let tracks = $state<LibraryTrack[]>([]);
   let duos = $state<Set<string>>(new Set());
   let query = $state('');
-  let filter = $state<'all' | 'compatA' | 'compatB' | 'duos'>('all');
-  let sortKey = $state<'affinity' | 'title' | 'key' | 'tempo'>('affinity');
-  let sortDir = $state<'asc' | 'desc'>('desc'); // ALC-262-2 : ▲ / ▼
+  let filter = $state<'all' | 'compatA' | 'compatB' | 'duos' | 'radar'>('all');
+  // ALC-290 : tri piloté par le STORE (source de vérité) — défaut RÉCENTS, auto AFFINITÉ dès chargement.
+  let sortKey = $derived(mixerStore.librarySort.key);
+  let sortDir = $derived(mixerStore.librarySort.dir); // ALC-262-2 : ▲ / ▼
   let importing = $state(false);
   let importingPct = $state(0);
   let error = $state('');
@@ -33,6 +58,9 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
   let previewPos = $state(0);
   let previewDur = $state(0);
   let previewVolume = $state(0.5);
+  // ALC-277 : pré-écoute casque 30 s d'un candidat RADAR WEB (flux Deezer direct).
+  let webPreviewing = $state<string | null>(null);
+  let webPreviewAudio: HTMLAudioElement | null = null;
   // ALC-166-4 : édition rapide des métadonnées (titre / genre) en double-clic.
   let editing = $state<{ id: number; field: 'title' | 'genre' } | null>(null);
   let editValue = $state('');
@@ -58,6 +86,62 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
   function cancelDelete() {
     confirmingDelete = null;
     if (_confirmTimer) window.clearTimeout(_confirmTimer);
+  }
+
+  // ── ALC-290 : filtre SOURCE (dossier d'import), mini-menu d'import & purge groupée ──
+  /** Dossier source filtré (`null` = toutes les sources). Cumulable avec recherche & puces. */
+  let sourceFilter = $state<string | null>(null);
+  let sourceMenuOpen = $state(false);
+  let importMenuOpen = $state(false);
+  /** Purge en attente de confirmation (2 temps 4 s + Escape). */
+  let purgePending = $state<{ mode: 'older_than_latest' | 'by_source'; label: string } | null>(null);
+  let _purgeTimer: number | undefined;
+  let purging = $state(false);
+
+  /** Dossiers sources distincts présents en base, avec compteur de pistes (tri alphabétique FR). */
+  const distinctSources = $derived.by<{ name: string; count: number }[]>(() => {
+    const map = new Map<string, number>();
+    for (const t of tracks) {
+      const s = (t.sourceFolder || '').trim();
+      if (s) map.set(s, (map.get(s) ?? 0) + 1);
+    }
+    return [...map.entries()]
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  });
+
+  /** Cible de la purge : source précise si filtrée (by_source), sinon l'ancienne vague (older_than_latest). */
+  const purgeMode = $derived<'older_than_latest' | 'by_source'>(sourceFilter ? 'by_source' : 'older_than_latest');
+  const purgeLabel = $derived(sourceFilter ? `PURGER « ${sourceFilter} »` : 'PURGER ANCIENS');
+
+  function askPurge() {
+    purgePending = { mode: purgeMode, label: purgeLabel };
+    if (_purgeTimer) window.clearTimeout(_purgeTimer);
+    _purgeTimer = window.setTimeout(cancelPurge, 4000);
+  }
+  function cancelPurge() {
+    purgePending = null;
+    if (_purgeTimer) window.clearTimeout(_purgeTimer);
+  }
+  /** Exécute la purge protégée (★ duos jamais supprimés côté Rust) puis rafraîchit la liste. */
+  async function runPurge() {
+    const p = purgePending;
+    cancelPurge();
+    if (!p || purging) return;
+    purging = true;
+    error = '';
+    try {
+      const duosBefore = duos.size;
+      const removed = await mixerStore.purgeLibraryTracks(p.mode, p.mode === 'by_source' ? sourceFilter : null);
+      await loadLibrary(); // liste + duos rafraîchis (les duos sont intacts)
+      const duosMsg = duosBefore > 0 ? ` — ${duosBefore} ★ DUO(S) PRÉSERVÉ(S)` : ' — aucun ★ duo à protéger';
+      if (removed > 0) showToast(`${removed} TITRE(S) RETIRÉ(S)${duosMsg}`);
+      else showToast(`AUCUN TITRE À PURGER${duosMsg}`);
+    } catch (e) {
+      error = e instanceof Error ? e.message : 'Purge groupée interrompue';
+    } finally {
+      purging = false;
+    }
   }
 
   // Table officielle des 24 clés Camelot du projet (ALC-125) — équivalents tonaux lisibles.
@@ -118,6 +202,18 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
     if (confirmingDelete === null) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') cancelDelete();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+  // ALC-290 : Escape ferme le mini-menu d'import, le sélecteur SOURCE et la purge (confirmations).
+  $effect(() => {
+    if (!importMenuOpen && !sourceMenuOpen && !purgePending) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      importMenuOpen = false;
+      sourceMenuOpen = false;
+      cancelPurge();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -185,6 +281,10 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
       : null
   );
 
+  // ALC-166-1 : états des platines pour l'action du Duo Oracle à platines vides.
+  const deckALoaded = $derived(!!mixerStore.deckA.filePath);
+  const deckBLoaded = $derived(!!mixerStore.deckB.filePath);
+
   // Platine de référence pour le calcul des lignes — suit le filtre actif (bug #1) :
   // COMPATIBLE B → Platine B ; COMPATIBLE A / TOUS → Platine A (repli si non chargée).
   const reference = $derived.by<{
@@ -195,7 +295,8 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
   } | null>(() => {
     const a = mixerStore.deckA;
     const b = mixerStore.deckB;
-    const prefer = filter === 'compatB' ? 'B' : 'A';
+    // ALC-275-1 : résolution pure et testée — COMPATIBLE B prend TOUJOURS la platine B, jamais A.
+    const prefer = resolveReferenceSide(filter, !!a.filePath, !!b.filePath);
     if (prefer === 'B' && b.filePath)
       return { side: 'B', key: b.camelotKey, bpm: mixerStore.effectiveBpmB, filePath: b.filePath };
     if (a.filePath) return { side: 'A', key: a.camelotKey, bpm: mixerStore.effectiveBpmA, filePath: a.filePath };
@@ -253,12 +354,15 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
   );
 
   const visibleRows = $derived.by<Row[]>(() => {
+    if (filter === 'radar') return []; // ALC-277 : le panneau RADAR WEB remplace la liste locale
     const q = query.trim().toLowerCase();
     return rows.filter((r) => {
       // ALC-167-2 : la piste déjà chargée sur la platine de référence est exclue (vrais partenaires uniquement).
       if (filter === 'compatA' && ((r.affA ?? 0) < 70 || r.loaded)) return false;
       if (filter === 'compatB' && ((r.affB ?? 0) < 70 || r.loaded)) return false;
       if (filter === 'duos' && !r.duo) return false;
+      // ALC-290 : filtre SOURCE (dossier d'import) — cumulable avec recherche et puces.
+      if (sourceFilter && r.track.sourceFolder !== sourceFilter) return false;
       if (q && !`${r.track.title} ${r.track.artist} ${r.track.genre}`.toLowerCase().includes(q)) return false;
       return true;
     });
@@ -271,18 +375,58 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
     const n = Math.min(12, Math.max(1, parseInt(m[1], 10) || 1));
     return (n - 1) * 2 + (m[2] === 'B' ? 1 : 0);
   };
+  // ALC-290 : ms d'un horodatage d'ajout (ISO 8601 « 2026-11-25T… » OU secondes epoch « 1234567890Z »).
+  const addedAtMs = (s: string): number => {
+    if (!s) return 0;
+    const t = s.trim();
+    const m = /^(\d{9,})Z?$/i.exec(t);
+    if (m) return parseInt(m[1], 10) * 1000;
+    const d = Date.parse(t);
+    return Number.isFinite(d) ? d : 0;
+  };
+  // Tri croissant par date d'ajout (stable : égalité → id décroissant, lot récent d'abord).
+  const cmpAddedAt = (a: string, b: string): number => addedAtMs(a) - addedAtMs(b);
+  // ALC-290 : piste « NOUVEAU » — appartient au lot `addedAt` le plus récent ou ajoutée < 24 h.
+  const isNewArrival = (t: LibraryTrack): boolean => {
+    const latest = tracks.length
+      ? tracks.reduce((max, tr) => (addedAtMs(tr.addedAt) > addedAtMs(max) ? tr.addedAt : max), tracks[0].addedAt)
+      : '';
+    if (!latest) return false;
+    const diff = addedAtMs(latest) - addedAtMs(t.addedAt);
+    return diff >= 0 && diff <= 24 * 60 * 60 * 1000;
+  };
   const sortedRows = $derived.by<Row[]>(() => {
-    const arr = [...visibleRows];
     const dirM = sortDir === 'asc' ? 1 : -1;
-    if (sortKey === 'title') {
-      arr.sort((a, b) => (a.track.title || '').localeCompare(b.track.title || '', 'fr') * dirM || b.track.id - a.track.id);
-    } else if (sortKey === 'key') {
-      arr.sort((a, b) => (cmpCamelotRank(a.track.camelotKey) - cmpCamelotRank(b.track.camelotKey)) * dirM || b.track.id - a.track.id);
-    } else if (sortKey === 'tempo') {
-      arr.sort((a, b) => (((a.track.bpm || 0) - (b.track.bpm || 0)) * dirM) || b.track.id - a.track.id);
-    } else {
-      arr.sort((a, b) => (((a.aff ?? -1) - (b.aff ?? -1)) * dirM) || b.track.id - a.track.id);
+    if (sortKey === 'affinity') {
+      // ALC-275-1 : tri d'affinité vs la platine de référence du filtre (COMPATIBLE B → affB),
+      // chargées en bas — helpers purs testés (`src/lib/utils/libraryCompat.ts`).
+      return sortLibraryRows(visibleRows, filter, deckALoaded, deckBLoaded, dirM);
     }
+    if (sortKey === 'recent') {
+      // ALC-290 : RÉCENTS — tri décroissant par addedAt puis id (les nouvelles vagues en tête),
+      // chargées (SUR PLATINE A/B) poussées en bas, comme les autres tris.
+      const arr = [...visibleRows];
+      arr.sort((a, b) => cmpAddedAt(b.track.addedAt, a.track.addedAt) || b.track.id - a.track.id);
+      const loadedRec = arr.filter((r) => r.loaded);
+      if (loadedRec.length > 0) {
+        const rest = arr.filter((r) => !r.loaded);
+        arr.length = 0;
+        arr.push(...rest, ...loadedRec);
+      }
+      return arr;
+    }
+    if (sortKey === 'title') {
+      const arr = [...visibleRows];
+      arr.sort((a, b) => (a.track.title || '').localeCompare(b.track.title || '', 'fr') * dirM || b.track.id - a.track.id);
+      return arr;
+    }
+    if (sortKey === 'key') {
+      const arr = [...visibleRows];
+      arr.sort((a, b) => (cmpCamelotRank(a.track.camelotKey) - cmpCamelotRank(b.track.camelotKey)) * dirM || b.track.id - a.track.id);
+      return arr;
+    }
+    const arr = [...visibleRows];
+    arr.sort((a, b) => (((a.track.bpm || 0) - (b.track.bpm || 0)) * dirM) || b.track.id - a.track.id);
     // ALC-167-1 : les pistes déjà chargées (SUR PLATINE A/B) passent en bas de liste,
     // quel que soit le tri, pour mettre en avant les vrais partenaires de mashup.
     const loadedRows = arr.filter((r) => r.loaded);
@@ -342,9 +486,137 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
   // Envoyer le candidat vers LA platine qui n'est PAS celle de la référence (ne pas l'écraser).
   const sendTarget = $derived<'A' | 'B'>(anchorSide === 'B' ? 'A' : 'B');
 
+  // ── ALC-ORACLE : modale « ORACLE CRÉATIF IA » (commande `suggest_creative_mashups`) ────────
+  // La colonne centrale ne porte plus de panneau repliable : la grande fenêtre pop-up
+  // `OracleCreativeModal` est montée en fin de racine et pilotée par l'état du store `chefAi`.
+  /** Modale pop-up de l'Oracle Créatif IA ouverte. */
+  let oracleModalOpen = $state(false);
+  /** Vivier pré-scoré transmis au modèle (28 max) — métadonnées BPM/clé/tempo des lignes. */
+  let oracleCandidates = $state<MatcherOracleCandidate[]>([]);
+
+  /** L'Oracle exige une ancre ET au moins une autre piste disponible en bibliothèque. */
+  const oracleAvailable = $derived.by<boolean>(() => {
+    const a = anchor;
+    return !!a && tracks.some((t) => t.id !== a.id);
+  });
+
+  /** Référence envoyée au backend — miroir exact de `OracleTrackRef` (clés camelCase). */
+  function toOracleRef(t: LibraryTrack): OracleTrackRef {
+    return {
+      id: t.id,
+      title: t.title ?? '',
+      artist: t.artist ?? '',
+      genre: t.genre ?? '',
+      camelotKey: t.camelotKey ?? '',
+      bpm: Number.isFinite(t.bpm) ? t.bpm : 0,
+      durationSec: Number.isFinite(t.durationSec) ? t.durationSec : 0,
+    };
+  }
+
+  /** Ligne du panneau : suggestion du modèle + piste locale (chargement) + métadonnées réelles. */
+  interface OracleRow {
+    suggestion: OracleSuggestion;
+    track: LibraryTrack | null;
+    candidate: MatcherOracleCandidate | null;
+  }
+
+  const oracleRows = $derived.by<OracleRow[]>(() => {
+    const res = oracleState.oracleResult;
+    if (!res) return [];
+    const trackById = new Map(tracks.map((t) => [t.id, t]));
+    const candidateById = new Map(oracleCandidates.map((c) => [c.id, c]));
+    return res.suggestions.map((suggestion) => ({
+      suggestion,
+      track: trackById.get(suggestion.trackId) ?? null,
+      candidate: candidateById.get(suggestion.trackId) ?? null,
+    }));
+  });
+
+  /** Piste de référence de la modale (en-tête « Référence (Platine A) »). */
+  const oracleModalReference = $derived.by<{
+    title: string;
+    artist: string;
+    camelotKey: string;
+    bpm: number;
+  } | null>(() => {
+    const a = anchor;
+    if (!a) return null;
+    return {
+      title: a.title || fileBase(a.filePath),
+      artist: a.artist ?? '',
+      camelotKey: a.camelotKey ?? '',
+      bpm: Number.isFinite(a.bpm) ? a.bpm : 0,
+    };
+  });
+
+  /** Suggestions affichées : Top 5 brut du store (la modale possède sa propre palette). */
+  const oracleModalSuggestions = $derived(oracleState.oracleResult?.suggestions ?? []);
+
+  /** Identités + télémétrie des candidats, résolues pour l'affichage en tête de carte. */
+  const oracleModalCandidates = $derived.by<
+    Record<number, { title: string; artist: string; bpm: number; camelotKey: string; keyLabel: string; tempoLabel: string }>
+  >(() => {
+    const out: Record<number, { title: string; artist: string; bpm: number; camelotKey: string; keyLabel: string; tempoLabel: string }> = {};
+    for (const row of oracleRows) {
+      const t = row.track;
+      const c = row.candidate;
+      out[row.suggestion.trackId] = {
+        title: t?.title || c?.title || '',
+        artist: t?.artist || c?.artist || '',
+        bpm: Number.isFinite(t?.bpm) ? Number(t?.bpm) : (c?.bpm ?? 0),
+        camelotKey: t?.camelotKey || c?.camelotKey || '',
+        keyLabel: c?.keyLabel ?? '',
+        tempoLabel: c?.tempoLabel ?? '',
+      };
+    }
+    return out;
+  });
+
+  /** Origine affichée dans l'en-tête : appel OpenRouter réel ou repli déterministe. */
+  const oracleModalSource = $derived<'openrouter' | 'deterministic-fallback'>(
+    oracleState.oracleResult?.source ?? (chefAiState.mode === 'offline' ? 'deterministic-fallback' : 'openrouter')
+  );
+
+  /**
+   * Lance l'analyse créative : construit la référence + le vivier (`selectOracleCandidates`, 28),
+   * ouvre la configuration si aucune clé n'est enregistrée, sinon interroge DeepSeek V4.1
+   * (repli déterministe côté Rust en mode hors-ligne).
+   */
+  async function runOracle(): Promise<void> {
+    const a = anchor;
+    if (!a) return;
+    const reference = toOracleRef(a);
+    setOracleReference(reference.id);
+    oracleCandidates = selectOracleCandidates(reference, tracks, duos, 28);
+    if (!chefAiState.configured && chefAiState.mode !== 'offline') {
+      openChefAiModal(); // aucune clé OpenRouter : on oriente vers la configuration
+      return;
+    }
+    oracleModalOpen = true; // la grande fenêtre pop-up prend le relais du panneau repliable
+    // ALC-301 : l'Oracle interroge un LLM distant — tâche globale indéterminée (le panneau central
+    // se ferme ou la vue change : le Fil de Laiton continue de l'afficher).
+    taskProgressStore.startTask({ id: 'oracle-ia', label: 'Oracle IA', progress: null, accent: 'gold' });
+    try {
+      await runOracleSuggestions(reference, oracleCandidates);
+    } finally {
+      taskProgressStore.endTask('oracle-ia');
+    }
+  }
+
+  /** « CHARGER CE DUO » : réutilise la logique de chargement existante (platine opposée à l'ancre). */
+  function selectOracleRow(index: number): void {
+    const row = oracleRows[index];
+    if (!row?.track) return;
+    void loadToDeck(sendTarget, row.track);
+    closeOracle();
+  }
+
+  function closeOracle(): void {
+    oracleModalOpen = false;
+    clearOracleResult();
+  }
+
   // ALC-166-1 : états des platines pour l'action du Duo Oracle à platines vides.
-  const deckALoaded = $derived(!!mixerStore.deckA.filePath);
-  const deckBLoaded = $derived(!!mixerStore.deckB.filePath);
   const bothEmpty = $derived(!deckALoaded && !deckBLoaded);
 
   // ALC-170-3 : meilleure piste PONT locale (Harmonic Bridge Finder) quand écart harmonique/rythmique A↔B.
@@ -428,6 +700,46 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
     previewing = null;
     previewPos = 0;
     previewDur = 0;
+    stopWebPreview();
+  }
+
+  // ── ALC-277 : RADAR WEB — pré-écoute des candidats & liaison Wishlist ──
+  function stopWebPreview() {
+    webPreviewAudio?.pause();
+    webPreviewAudio = null;
+    webPreviewing = null;
+  }
+  function toggleWebPreview(c: WebRadarCandidate) {
+    if (webPreviewing === c.externalId) {
+      stopWebPreview();
+      return;
+    }
+    stopWebPreview();
+    const audio = new Audio(c.previewUrl);
+    audio.volume = previewVolume;
+    audio.addEventListener('ended', () => stopWebPreview());
+    audio.addEventListener('error', () => stopWebPreview());
+    webPreviewAudio = audio;
+    webPreviewing = c.externalId;
+    void audio.play().catch(() => stopWebPreview());
+  }
+  const wishlistHas = (externalId: string) =>
+    mixerStore.webRadar.wishlist.some((w) => w.externalId === externalId);
+  async function toggleWishlistFor(c: WebRadarCandidate) {
+    await mixerStore.toggleWebRadarWishlist(c);
+  }
+  /** ALC-277 : ouvre un fichier local, l'importe+analyse et le charge sur la platine libre. */
+  async function linkLocalWishlist(w: WishlistTrack) {
+    const filePath = await audioIpc.openAudioFile();
+    if (!filePath) return;
+    stopWebPreview();
+    const linked = await mixerStore.linkWishlistToLibrary(w.id, String(filePath));
+    if (linked) {
+      const target: 'A' | 'B' = !mixerStore.deckA.filePath ? 'A' : !mixerStore.deckB.filePath ? 'B' : 'B';
+      await mixerStore.loadTrackFromPath(target, linked.filePath);
+      await loadLibrary();
+    }
+    void mixerStore.refreshWebRadarAuto();
   }
 
   async function togglePreview(track: LibraryTrack) {
@@ -499,20 +811,32 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
     }
   }
 
-  async function importFolder() {
-    const dir = await open({ directory: true, multiple: false, title: 'Importer un dossier musique' });
+  async function importFolder(replaceExisting: boolean) {
+    const dir = await open({
+      directory: true,
+      multiple: false,
+      title: replaceExisting
+        ? 'Importer une NOUVELLE SOURCE — remplace les anciens titres (★ duos conservés)'
+        : 'Importer un dossier musique',
+    });
     if (!dir) return;
+    importMenuOpen = false;
     importing = true;
     importingPct = 0;
     error = '';
+    // ALC-301 : import long (scan récursif + analyse MIR de chaque fichier). La progression
+    // `i / total` n'est pas remontée par la commande IPC (rapport unique en fin de course) :
+    // la tâche globale est donc indéterminée, avec balayage du Fil de Laiton.
+    taskProgressStore.startTask({ id: 'import-dossier', label: 'Import dossier • Analyse', progress: null, accent: 'gold' });
     try {
-      await libraryIpc.importFolder(String(dir));
+      await libraryIpc.importFolder(String(dir), replaceExisting);
       await loadLibrary();
     } catch (e) {
       error = e instanceof Error ? e.message : 'Import de dossier interrompu';
     } finally {
       importing = false;
       importingPct = 0;
+      taskProgressStore.endTask('import-dossier');
     }
   }
 
@@ -589,8 +913,8 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
       const tb = tracks.find((t) => t.id === b);
       if (ta && tb) pairs.push([ta, tb]);
     }
-    if (pairs.length === 0) {
-      error = 'Aucun duo ★ validé à exporter';
+    if (pairs.length === 0 && mixerStore.webRadar.wishlist.length === 0) {
+      error = 'Aucun duo ★ validé ni wishlist RADAR WEB à exporter';
       return;
     }
     let m3u = '#EXTM3U\n';
@@ -599,6 +923,14 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
       m3u += `#EXTINF:${ta.durationSec || 0},${ta.artist || ''} - ${ta.title || ''}\n${ta.filePath}\n`;
       m3u += `#EXTINF:${tb.durationSec || 0},${tb.artist || ''} - ${tb.title || ''}\n${tb.filePath}\n`;
       txt += `${lineTrack(ta)}\n\t↔\n${lineTrack(tb)}\n\n`;
+    }
+    // ALC-277 : section Wishlist RADAR WEB dans l'export (pré-écoute Deezer 30 s référencée).
+    if (mixerStore.webRadar.wishlist.length > 0) {
+      txt += `# WISHLIST RADAR WEB\n\n`;
+      for (const w of mixerStore.webRadar.wishlist) {
+        txt += `[WEB] ${w.artist || '—'} - ${w.title || '—'} (${w.camelotKey || '?'} • ${w.bpm ? w.bpm.toFixed(1) : '?'} BPM) · ${w.previewUrl || ''}\n`;
+        m3u += `#EXTINF:30,${w.artist || ''} - ${w.title || ''}\n${w.previewUrl || ''}\n`;
+      }
     }
     const path = await save({
       title: 'Exporter la setlist des duos validés',
@@ -639,30 +971,38 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
     }
   }
 
-  const SORT_KEYS = ['affinity', 'title', 'key', 'tempo'] as const;
-  // ALC-262-2 : clic sur un en-tête = activer le tri, second clic = inverser ▲/▼.
+  const SORT_KEYS = ['affinity', 'title', 'key', 'tempo', 'recent'] as const;
+  // ALC-262-2 / ALC-290 : clic sur un en-tête = activer le tri, second clic = inverser ▲/▼.
   function setSort(k: (typeof SORT_KEYS)[number]) {
     if (k === sortKey) {
-      sortDir = sortDir === 'asc' ? 'desc' : 'asc';
+      mixerStore.setLibrarySort(k, sortDir === 'asc' ? 'desc' : 'asc');
     } else {
-      sortKey = k;
-      sortDir = k === 'affinity' ? 'desc' : 'asc';
+      mixerStore.setLibrarySort(k, k === 'affinity' || k === 'recent' ? 'desc' : 'asc');
     }
   }
   function cycleSort() {
     const i = SORT_KEYS.indexOf(sortKey);
     const nk = SORT_KEYS[(i + 1) % SORT_KEYS.length];
-    sortKey = nk;
-    sortDir = nk === 'affinity' ? 'desc' : 'asc';
+    mixerStore.setLibrarySort(nk, nk === 'affinity' || nk === 'recent' ? 'desc' : 'asc');
   }
 
   const sortLabel = $derived(
-    sortKey === 'title' ? 'TITRE' : sortKey === 'key' ? 'CLÉ' : sortKey === 'tempo' ? 'TEMPO' : 'AFFINITÉ'
+    sortKey === 'title' ? 'TITRE' : sortKey === 'key' ? 'CLÉ' : sortKey === 'tempo' ? 'TEMPO' : sortKey === 'recent' ? 'RÉCENTS' : 'AFFINITÉ'
   );
   const sortArrow = $derived(sortDir === 'asc' ? '▲' : '▼');
 
+  // ALC-290 : auto-bascule du tri RÉCENTS ⇄ AFFINITÉ selon les platines A/B (DJ libre ensuite).
+  $effect(() => {
+    const a = mixerStore.deckA.filePath;
+    const b = mixerStore.deckB.filePath;
+    void a;
+    void b;
+    mixerStore.syncLibrarySortFromLoadedDecks();
+  });
+
   onMount(async () => {
     await loadLibrary();
+    void loadChefAiConfig(); // ALC-ORACLE : badge « DeepSeek V4.1 » / « Mode hors-ligne » dès l'ouverture
     unlistenScan = await listen<LibraryScanProgress>('library://scan', (e) => {
       if (e.payload && e.payload.total > 0) {
         importing = true;
@@ -719,7 +1059,7 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
     <div class="flex items-center gap-2 px-2.5 py-1 rounded-[3px] bg-surface-container-lowest shadow-[inset_0_2px_5px_rgba(0,0,0,0.85)] border border-outline-variant/35">
       <span class="material-symbols-outlined text-primary text-[17px]">search</span>
       <input
-        class="bg-transparent border-0 outline-none text-on-surface font-body-sm text-[12px] flex-1 placeholder:text-outline/60 focus:ring-0 p-0"
+        class="bg-transparent border-0 outline-none text-on-surface font-body-sm text-[12px] flex-1 min-w-0 placeholder:text-outline/60 focus:ring-0 p-0"
         placeholder="Rechercher un titre, artiste, genre..."
         type="text"
         bind:value={query}
@@ -727,15 +1067,48 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
       {#if importing}
         <span class="font-label-sm text-[9px] text-primary bg-surface-container px-1.5 py-0.5 rounded tracking-widest uppercase border border-primary/40 shrink-0">IMPORT {importingPct}%</span>
       {/if}
-      <button
-        type="button"
-        onclick={importFolder}
-        class="flex items-center gap-1 px-2 py-1 rounded-[2px] border border-primary/50 bg-surface-container-high/90 hover:bg-surface-container-high hover:border-primary text-primary font-label-sm text-[9px] font-semibold tracking-wider uppercase transition-colors cursor-pointer shrink-0 shadow-sm"
-        title="Importer un dossier musical complet"
-      >
-        <span class="material-symbols-outlined text-[13px]">folder_open</span>
-        <span>+ IMPORTER DOSSIER</span>
-      </button>
+      <div class="relative shrink-0">
+        <button
+          type="button"
+          onclick={() => (importMenuOpen = !importMenuOpen)}
+          aria-haspopup="menu"
+          aria-expanded={importMenuOpen}
+          class="flex items-center gap-1 px-2 py-1 rounded-[2px] border border-primary/50 bg-surface-container-high/90 hover:bg-surface-container-high hover:border-primary text-primary font-label-sm text-[9px] font-semibold tracking-wider uppercase transition-colors cursor-pointer shadow-sm"
+          title="Importer un dossier musical complet"
+        >
+          <span class="material-symbols-outlined text-[13px]">folder_open</span>
+          <span>+ IMPORTER DOSSIER</span>
+          <span class="text-[8px]">▾</span>
+        </button>
+        {#if importMenuOpen}
+          <div class="fixed inset-0 z-40" role="presentation" onpointerdown={() => (importMenuOpen = false)}></div>
+          <div role="menu" class="absolute right-0 top-full mt-1 z-50 min-w-[248px] rounded-[4px] bg-[#17120f] border border-[#665643] shadow-[0_12px_32px_rgba(0,0,0,0.85)] overflow-hidden">
+            <button
+              type="button"
+              role="menuitem"
+              onclick={() => void importFolder(false)}
+              class="w-full text-left px-3 py-2 hover:bg-[#201a17] transition-colors cursor-pointer"
+            >
+              <div class="flex items-center gap-1.5 text-[#edbf7a] font-label-sm text-[10px] font-bold tracking-widest uppercase whitespace-nowrap">
+                <span class="material-symbols-outlined text-[13px]">add</span>Ajouter au catalogue
+              </div>
+              <div class="text-[10px] text-outline font-body-sm mt-0.5">Importe le dossier sans toucher au catalogue existant</div>
+            </button>
+            <div class="mx-3 h-px bg-[#3a3027]"></div>
+            <button
+              type="button"
+              role="menuitem"
+              onclick={() => void importFolder(true)}
+              class="w-full text-left px-3 py-2 hover:bg-[#201a17] transition-colors cursor-pointer"
+            >
+              <div class="flex items-center gap-1.5 text-[#e0a860] font-label-sm text-[10px] font-bold tracking-widest uppercase whitespace-nowrap">
+                <span class="material-symbols-outlined text-[13px]">sync_alt</span>Nouvelle source (remplacer anciens)
+              </div>
+              <div class="text-[10px] text-[#c9a468] font-body-sm mt-0.5">Conserve les ★ Duos</div>
+            </button>
+          </div>
+        {/if}
+      </div>
       <button
         type="button"
         onclick={exportSetlist}
@@ -754,6 +1127,27 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
         <span class="material-symbols-outlined text-[13px]">dataset</span>
         <span>EXPORT LORA (.JSONL)</span>
       </button>
+      <span class="w-px h-[18px] bg-outline-variant/40 shrink-0" aria-hidden="true"></span>
+      <!-- ALC-290 / ALC-291 : purge groupée remontée dans la rangée d'action (VzKey ghost + confirm 2 temps) -->
+      {#if purgePending}
+        <div class="flex items-center gap-1.5 shrink-0 px-2 py-1 rounded-[2px] border border-[#f87171]/50 bg-[#f87171]/10 font-label-sm text-[9px] font-bold uppercase tracking-widest text-[#f87171] whitespace-nowrap">
+          <span class="material-symbols-outlined text-[13px]">warning</span>
+          <span>CONFIRMER PURGE ?</span>
+          <button type="button" onclick={cancelPurge} aria-label="Annuler la purge" class="w-5 h-5 flex items-center justify-center rounded border border-[#f87171]/40 text-[#f87171] hover:bg-[#f87171]/20 cursor-pointer">✕</button>
+          <button type="button" onclick={() => void runPurge()} aria-label="Confirmer la purge groupée" class="w-5 h-5 flex items-center justify-center rounded bg-[#f87171]/25 border border-[#f87171] text-[#ffb4ab] hover:bg-[#f87171]/40 cursor-pointer">✓</button>
+        </div>
+      {:else}
+        <VzKey
+          tier="ghost"
+          size="sm"
+          icon="delete_sweep"
+          ledColor={sourceFilter ? undefined : '#f87171'}
+          ariaLabel={`${purgeLabel} — les ★ Duos sont préservés`}
+          onclick={askPurge}
+        >
+          {purgeLabel}
+        </VzKey>
+      {/if}
     </div>
     {#if exportLoraMsg}
       <div class="px-2 py-1 rounded border border-[#edbf7a]/30 bg-[#edbf7a]/10 font-mono text-[9px] font-bold uppercase tracking-widest text-[#e0a860] whitespace-nowrap truncate">{exportLoraMsg}</div>
@@ -795,6 +1189,57 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
         <span>★ DUOS</span>
         <span class="bg-primary/20 text-primary px-1 rounded text-[9px] font-bold">{countDuos}</span>
       </button>
+      <!-- ALC-290 : sélecteur de dossier SOURCE (cumulable avec recherche & puces) -->
+      <div class="relative">
+        <button
+          type="button"
+          onclick={() => (sourceMenuOpen = !sourceMenuOpen)}
+          aria-haspopup="listbox"
+          aria-expanded={sourceMenuOpen}
+          title={sourceFilter ? `Filtre actif : ${sourceFilter}` : 'Filtrer par dossier source'}
+          class="px-2 py-0.5 rounded-[2px] font-label-sm text-[10px] tracking-wider uppercase flex items-center gap-1 border transition-colors {sourceFilter ? 'bg-surface-container-high text-[#e0a860] border-[#edbf7a]/50 font-bold' : 'bg-surface-container-low text-outline hover:text-primary border-transparent'}"
+        >
+          <span class="material-symbols-outlined text-[11px]">folder_copy</span>
+          <span class="whitespace-nowrap">SOURCE : {sourceFilter ?? 'TOUTES'}</span>
+          <span class="text-[8px]">▾</span>
+        </button>
+        {#if sourceMenuOpen}
+          <div class="fixed inset-0 z-40" role="presentation" onpointerdown={() => (sourceMenuOpen = false)}></div>
+          <div role="listbox" class="absolute left-0 top-full mt-1 z-50 min-w-[200px] max-w-[270px] rounded-[4px] bg-[#17120f] border border-[#665643] shadow-[0_12px_32px_rgba(0,0,0,0.85)] overflow-hidden">
+            <button
+              type="button"
+              role="option"
+              aria-selected={!sourceFilter}
+              onclick={() => { sourceFilter = null; sourceMenuOpen = false; }}
+              class="w-full text-left px-3 py-1.5 hover:bg-[#201a17] transition-colors font-label-sm text-[10px] uppercase tracking-widest flex items-center justify-between gap-2 cursor-pointer {!sourceFilter ? 'text-[#edbf7a] font-bold' : 'text-outline'}"
+            >
+              <span>TOUTES</span><span class="tabular-nums text-[9px]">{tracks.length}</span>
+            </button>
+            {#each distinctSources as s (s.name)}
+              <button
+                type="button"
+                role="option"
+                aria-selected={sourceFilter === s.name}
+                onclick={() => { sourceFilter = s.name; sourceMenuOpen = false; }}
+                class="w-full text-left px-3 py-1.5 hover:bg-[#201a17] transition-colors flex items-center justify-between gap-2 cursor-pointer {sourceFilter === s.name ? 'text-[#e0a860] font-bold' : 'text-on-surface-variant'}"
+              >
+                <span class="truncate whitespace-nowrap">{s.name}</span><span class="tabular-nums text-[9px] text-outline shrink-0">{s.count}</span>
+              </button>
+            {/each}
+          </div>
+        {/if}
+      </div>
+      <button
+        type="button"
+        onclick={() => (filter = filter === 'radar' ? 'all' : 'radar')}
+        aria-pressed={filter === 'radar'}
+        title="Découverte musicale externe (Deezer) quand l'affinité locale < 80 %"
+        class="px-2 py-0.5 rounded-[2px] font-label-sm text-[10px] tracking-wider uppercase flex items-center gap-1 transition-colors {filter === 'radar' ? 'bg-gradient-to-r from-[#2b2118] to-[#3a2a19] text-[#f0cf8d] border border-[#b87333]/50 font-bold shadow-[inset_0_1px_3px_rgba(0,0,0,0.6)]' : 'bg-surface-container-low text-[#c9a468] hover:text-[#f0cf8d]'}"
+      >
+        <span class="material-symbols-outlined text-[11px]">radar</span>
+        <span>🌐 RADAR WEB</span>
+        <span class="bg-[#b87333]/20 text-[#e0a860] px-1 rounded text-[9px] font-bold tabular-nums">{mixerStore.webRadar.candidates.length}</span>
+      </button>
       <button
         type="button"
         class="ml-auto flex items-center gap-1 text-outline font-label-sm text-[10px] cursor-pointer hover:text-primary transition-colors"
@@ -806,6 +1251,17 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
       </button>
     </div>
   </div>
+
+  <!-- ALC-277 : bandeau de renfort RADAR WEB quand aucun titre local ≥ 80 % sous un filtre COMPATIBLE -->
+  {#if (filter === 'compatA' || filter === 'compatB') && mixerStore.webRadar.autoSuggested && mixerStore.webRadar.candidates.length > 0}
+    <div class="px-3 pb-1 shrink-0">
+      <div class="flex items-center gap-2 px-2.5 py-1.5 rounded border border-[#b87333]/50 bg-[#b87333]/10">
+        <span class="material-symbols-outlined text-[14px] text-[#e0a860] shrink-0">radar</span>
+        <span class="font-label-sm text-[9px] uppercase tracking-widest text-[#f0cf8d] flex-1 min-w-0 truncate">Aucun titre local ≥ 80 % — {mixerStore.webRadar.candidates.length} candidat(s) externe(s) découverts</span>
+        <button type="button" onclick={() => (filter = 'radar')} class="shrink-0 px-2 py-0.5 rounded border border-[#b87333]/60 bg-[#2b2118] text-[#f0cf8d] font-label-sm text-[9px] font-bold uppercase tracking-widest whitespace-nowrap hover:brightness-125 transition-all">🌐 OUVRIR RADAR WEB</button>
+      </div>
+    </div>
+  {/if}
 
   <div class="px-3 flex-1 flex flex-col min-h-0">
     <div class="flex flex-col h-full rounded-[3px] bg-surface-container-lowest shadow-[inset_0_2px_8px_rgba(0,0,0,0.85)] border border-[#4f4539]/40 overflow-hidden">
@@ -829,6 +1285,7 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
           {/if}
         </div>
       </div>
+      {#if filter !== 'radar'}
       <div class="vz-lib-grid vz-lib-head" class:has-ref={reference}>
         <div class="vz-head-aff">
           <button type="button" onclick={() => setSort('affinity')} aria-label="Trier par affinité" class="inline-flex items-center gap-1 cursor-pointer {sortKey === 'affinity' ? 'text-[#edbf7a]' : 'text-[#8a7c66]'} hover:text-[#ffddb0]">
@@ -892,14 +1349,25 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
               </div>
               <!-- Titre + Artiste -->
               <div class="vz-cell-title min-w-0">
-                <div class="font-medium text-[13px] text-[#ece0da] truncate group-hover:text-[#edbf7a] transition-colors">
+                <div class="flex items-center gap-1.5 min-w-0 font-medium text-[13px] text-[#ece0da] group-hover:text-[#edbf7a] transition-colors">
                   {#if editing && editing.id === r.track.id && editing.field === 'title'}
                     <input type="text" value={editValue} oninput={(e) => (editValue = (e.currentTarget as HTMLInputElement).value)} onkeydown={(e) => { if (e.key === 'Enter') void saveEdit(r.track); else if (e.key === 'Escape') cancelEdit(); }} onblur={() => void saveEdit(r.track)} class="bg-surface-container-high rounded px-1 text-[12px] text-on-surface w-full min-w-0 outline-none border border-[#edbf7a]/60" />
                   {:else}
-                    <span class="truncate cursor-text" role="button" tabindex="0" ondblclick={() => startEdit(r.track, 'title')} onkeydown={(e) => { if (e.key === 'Enter') startEdit(r.track, 'title'); }} title="Double-clic pour éditer le titre">{r.track.title || fileBase(r.track.filePath)}</span>
+                    <span class="truncate min-w-0 cursor-text" role="button" tabindex="0" ondblclick={() => startEdit(r.track, 'title')} onkeydown={(e) => { if (e.key === 'Enter') startEdit(r.track, 'title'); }} title="Double-clic pour éditer le titre">{r.track.title || fileBase(r.track.filePath)}</span>
+                    {#if isNewArrival(r.track)}
+                      <span class="vz-new-badge shrink-0" title="Importé récemment — dernier lot d'import ou ajouté il y a moins de 24 h">NOUVEAU</span>
+                    {/if}
                   {/if}
                 </div>
-                <div class="text-[11px] text-[#9b8f80] truncate font-body-sm">{r.track.artist || '—'}</div>
+                <div class="text-[11px] text-[#9b8f80] truncate font-body-sm flex items-center gap-1 min-w-0">
+                  <span class="truncate">{r.track.artist || '—'}</span>
+                  {#if r.track.sourceFolder}
+                    <span class="text-outline/60 shrink-0">•</span>
+                    <VzTip text={`Dossier source : ${r.track.sourceFolder}`}>
+                      <span class="truncate text-[#7a6a55]">{r.track.sourceFolder}</span>
+                    </VzTip>
+                  {/if}
+                </div>
                 {#if previewing === r.track.id}
                   <span class="text-[8px] font-label-sm font-bold text-[#edbf7a] tracking-widest uppercase px-1 py-0.2 rounded bg-[#edbf7a]/10 border border-[#edbf7a]/30 shrink-0">ÉCOUTE EN COURS</span>
                 {/if}
@@ -922,21 +1390,21 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
               </div>
               <div class="vz-cell-act flex items-center justify-end gap-1.5">
                 <VzTip text={previewing === r.track.id ? 'Arrêter la pré-écoute' : 'Pré-écouter au casque'}>
-                  <button type="button" aria-pressed={previewing === r.track.id} onclick={() => togglePreview(r.track)} class="vz-act vz-act-primary {previewing === r.track.id ? 'enabled' : ''}"><span class="vz-act-led"></span><span class="vz-act-icon">{previewing === r.track.id ? '❚❚' : '▶'}</span></button>
+                  <button type="button" aria-label={previewing === r.track.id ? 'Arrêter la pré-écoute' : 'Pré-écouter au casque'} aria-pressed={previewing === r.track.id} onclick={() => togglePreview(r.track)} class="vz-act vz-act-primary {previewing === r.track.id ? 'enabled' : ''}"><span class="vz-act-led"></span><span class="vz-act-icon">{previewing === r.track.id ? '❚❚' : '▶'}</span></button>
                 </VzTip>
                 <VzTip text="Charger sur la platine A">
-                  <button type="button" aria-pressed={r.onA} onclick={() => loadToDeck('A', r.track)} class="vz-load-a {r.onA ? 'enabled' : ''}"><span class="vz-load-led"></span>→ A</button>
+                  <button type="button" aria-label={r.onA ? 'Décharger de la platine A' : 'Charger sur la platine A'} aria-pressed={r.onA} onclick={() => loadToDeck('A', r.track)} class="vz-load-a {r.onA ? 'enabled' : ''}"><span class="vz-load-led"></span>→ A</button>
                 </VzTip>
                 <VzTip text="Charger sur la platine B">
-                  <button type="button" aria-pressed={r.onB} onclick={() => loadToDeck('B', r.track)} class="vz-load-b {r.onB ? 'enabled' : ''}"><span class="vz-load-led"></span>→ B</button>
+                  <button type="button" aria-label={r.onB ? 'Décharger de la platine B' : 'Charger sur la platine B'} aria-pressed={r.onB} onclick={() => loadToDeck('B', r.track)} class="vz-load-b {r.onB ? 'enabled' : ''}"><span class="vz-load-led"></span>→ B</button>
                 </VzTip>
                 <VzTip text="Éditer les tags">
-                  <button type="button" onclick={() => openTagEditor(r.track)} class="vz-act vz-act-edit"><span class="material-symbols-outlined text-[15px]">edit</span></button>
+                  <button type="button" aria-label="Éditer les tags" onclick={() => openTagEditor(r.track)} class="vz-act vz-act-edit"><span class="material-symbols-outlined text-[15px]">edit</span></button>
                 </VzTip>
                 <div class="vz-act-sep"></div>
                 {#if confirmingDelete === r.track.id}
                   <VzTip text="Confirmer le retrait de la librairie">
-                    <button type="button" onclick={cancelDelete} class="vz-act vz-act-conf-cancel">✕</button>
+                    <button type="button" aria-label="Annuler le retrait" onclick={cancelDelete} class="vz-act vz-act-conf-cancel">✕</button>
                   </VzTip>
                   <VzTip text={`Retirer définitivement ${r.track.title || fileBase(r.track.filePath)}`}>
                     <button type="button" onclick={() => { cancelDelete(); void removeTrack(r.track); }} class="vz-act vz-act-confirm" aria-label="Confirmer le retrait">RETIRER ?</button>
@@ -956,6 +1424,71 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
           {/each}
         {/if}
       </div>
+      {:else}
+      <!-- ALC-277 : panneau RADAR WEB — remplace la liste locale quand le filtre 🌐 est actif -->
+      <div class="flex-1 min-h-0 overflow-y-auto p-3 flex flex-col gap-2">
+        <div class="flex items-center justify-between gap-2 shrink-0">
+          <span class="font-label-sm text-[10px] uppercase tracking-widest text-[#b87333] font-bold flex items-center gap-1.5 whitespace-nowrap">
+            <span class="material-symbols-outlined text-[14px]">radar</span>🌐 RADAR WEB — suggestion externe
+          </span>
+          <button type="button" onclick={() => { stopWebPreview(); void mixerStore.runWebRadarSearch(); }} disabled={mixerStore.webRadar.loading} class="shrink-0 px-2 py-0.5 rounded border border-[#b87333]/50 text-[#e0a860] font-label-sm text-[9px] font-bold uppercase tracking-wider hover:brightness-125 transition-all disabled:opacity-50">⟳ ACTUALISER</button>
+        </div>
+        {#if mixerStore.webRadar.loading}
+          <div class="text-center font-mono text-[10px] text-outline animate-pulse py-2">Recherche multi-sources en cours (Deezer • ReccoBeats • Audius • iTunes)…</div>
+        {:else if mixerStore.webRadar.candidates.length === 0}
+          <div class="flex flex-col items-center gap-1.5 text-center py-4 px-2">
+            <span class="font-label-sm text-[10px] text-[#c9a468] uppercase tracking-widest whitespace-nowrap">
+              {mixerStore.webRadar.status === 'network_error' ? 'RADAR WEB — HORS-LIGNE' : 'RADAR WEB — AUCUN CANDIDAT ≥ 60 %'}
+            </span>
+            {#if mixerStore.webRadar.diagnostic}
+              <span class="font-body-sm text-[11px] text-[#9b8f80] max-w-[620px]">{mixerStore.webRadar.diagnostic}</span>
+            {/if}
+            {#if mixerStore.webRadar.sourcesQueried.length > 0}
+              <span class="font-mono text-[9px] text-outline uppercase tracking-widest whitespace-nowrap">Sources interrogées : {mixerStore.webRadar.sourcesQueried.join(' • ')}</span>
+            {/if}
+          </div>
+        {/if}
+        {#each mixerStore.webRadar.candidates as c (c.externalId)}
+          <div class="flex items-center gap-2 rounded-lg border border-[#b87333]/40 bg-[#17120f] p-2">
+            {#if c.coverUrl}
+              <img class="w-9 h-9 rounded object-cover border border-[#4f4539]/60 shrink-0" src={c.coverUrl} alt="" />
+            {/if}
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5">
+                <span class="font-medium text-[12px] text-[#ece0da] truncate">{c.title}</span>
+                {#if wishlistHas(c.externalId)}<span class="material-symbols-outlined text-[11px] text-[#edbf7a] shrink-0" aria-hidden="true">star</span>{/if}
+              </div>
+              <div class="text-[10px] text-[#9b8f80] truncate">{c.artist}</div>
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="px-1 py-0.5 rounded border border-[#b87333]/50 bg-[#b87333]/15 text-[#e0a860] font-label-sm text-[8px] font-bold uppercase tracking-widest whitespace-nowrap">{c.source || 'WEB'}</span>
+                <span class="font-mono text-[10px] font-bold tabular-nums {c.affinityScore >= 82 ? 'text-emerald-300' : 'text-[#e0a860]'}">{Math.round(c.affinityScore)}%</span>
+                {#if c.harmonyLabel}<span class="font-mono text-[9px] text-outline whitespace-nowrap">{c.harmonyLabel}</span>{/if}
+                <span class="font-mono text-[9px] text-outline whitespace-nowrap">{c.keyEstimated ? '~' : ''}{c.camelotKey || '—'}</span>
+                {#if c.bpm > 0}<span class="font-mono text-[9px] text-outline tabular-nums whitespace-nowrap">{c.bpm.toFixed(1)} BPM</span>{:else}<span class="font-mono text-[9px] text-outline whitespace-nowrap">— BPM</span>{/if}
+                {#if c.tempoDeltaPct !== 0}<span class="font-mono text-[9px] text-outline tabular-nums whitespace-nowrap">Δ {c.tempoDeltaPct}%</span>{/if}
+              </div>
+            </div>
+            <button type="button" aria-label={webPreviewing === c.externalId ? 'Arrêter la pré-écoute 30 s' : 'Pré-écouter 30 s au casque'} aria-pressed={webPreviewing === c.externalId} onclick={() => toggleWebPreview(c)} title="Pré-écoute casque 30 s" class="shrink-0 w-7 h-7 rounded border border-[#b87333]/60 text-[#e0a860] flex items-center justify-center hover:brightness-125 transition-all {webPreviewing === c.externalId ? 'bg-[#b87333]/25' : ''}">
+              <span class="material-symbols-outlined text-[15px]">{webPreviewing === c.externalId ? 'stop' : 'play_arrow'}</span>
+            </button>
+            <button type="button" aria-pressed={wishlistHas(c.externalId)} onclick={() => void toggleWishlistFor(c)} title={wishlistHas(c.externalId) ? 'Retirer de la wishlist' : 'Ajouter à la wishlist (à acquérir)'} class="shrink-0 px-2 py-1.5 rounded border font-label-sm text-[8px] font-bold uppercase tracking-widest whitespace-nowrap transition-colors {wishlistHas(c.externalId) ? 'bg-[#edbf7a]/20 text-[#ffddb0] border-[#edbf7a]/50' : 'border-[#b87333]/60 text-[#e0a860] hover:brightness-125'}">{wishlistHas(c.externalId) ? '★ ACQUIS' : '★ À ACQUÉRIR'}</button>
+          </div>
+        {/each}
+        {#if mixerStore.webRadar.wishlist.length > 0}
+          <div class="mt-1 font-label-sm text-[9px] uppercase tracking-widest text-[#edbf7a] shrink-0">Wishlist Radar Web ({mixerStore.webRadar.wishlist.length})</div>
+          {#each mixerStore.webRadar.wishlist as w (w.id)}
+            <div class="flex items-center gap-2 rounded-lg border border-[#edbf7a]/30 bg-[#1d1611] p-2">
+              <div class="min-w-0 flex-1">
+                <span class="font-medium text-[12px] text-[#ffddb0] truncate">{w.title}</span>
+                <div class="text-[10px] text-[#9b8f80] truncate">{w.artist} • {w.camelotKey || '—'} • {w.bpm > 0 ? w.bpm.toFixed(1) + ' BPM' : '— BPM'}</div>
+              </div>
+              <button type="button" onclick={() => void linkLocalWishlist(w)} title="Choisir un fichier audio local, l'importer et le charger sur la platine libre" class="shrink-0 px-2 py-1 rounded border border-[#edbf7a]/50 bg-[#edbf7a]/10 text-[#ffddb0] font-label-sm text-[8px] font-bold uppercase tracking-widest whitespace-nowrap hover:brightness-125 transition-all">📂 LIER FICHIER</button>
+              <button type="button" aria-label="Retirer de la wishlist" onclick={() => { void toggleWishlistFor(w as unknown as WebRadarCandidate); }} title="Retirer de la wishlist" class="shrink-0 w-6 h-6 rounded border border-[#4f4539]/60 text-[#9b8f80] hover:text-[#ffb4ab] hover:border-[#ffb4ab]/50 transition-colors">×</button>
+            </div>
+          {/each}
+        {/if}
+      </div>
+      {/if}
     </div>
   </div>
 
@@ -968,7 +1501,25 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
     </div>
   {/if}
 
-  {#if oracle && anchor}
+  <!-- ALC-ORACLE : déclencheur de la modale ORACLE CRÉATIF IA (ancre + au moins une autre piste) -->
+  {#if oracleAvailable}
+    <div class="px-3 pb-1 shrink-0 flex items-center justify-end">
+      <button
+        type="button"
+        onclick={() => void runOracle()}
+        disabled={oracleState.oracleLoading}
+        aria-haspopup="dialog"
+        aria-expanded={oracleModalOpen}
+        class="px-2.5 py-1 rounded-[2px] bg-surface-container-lowest border border-primary/50 text-primary font-label-sm text-[10px] font-bold tracking-wider uppercase shadow-sm hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#edbf7a] transition-colors flex items-center gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+        title="Top 5 argumenté de duos mashup (DeepSeek V4.1 Flash)"
+      >
+        <span class="material-symbols-outlined text-[14px]" aria-hidden="true">auto_awesome</span>
+        <span class="whitespace-nowrap">ORACLE IA</span>
+      </button>
+    </div>
+  {/if}
+
+  {#if oracle && anchor && (deckALoaded || deckBLoaded)}
     <div class="px-3 pb-2 shrink-0">
       <div class="p-2.5 rounded-[3px] bg-gradient-to-r from-surface-container-high via-surface-container to-surface-container-high shadow-[0_2px_8px_rgba(0,0,0,0.7)] relative overflow-hidden flex items-center justify-between gap-3 border border-primary/40">
         <div class="absolute inset-x-0 top-0 h-[1.5px] bg-gradient-to-r from-primary/20 via-primary to-primary/20"></div>
@@ -1118,6 +1669,22 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
   {/if}
 </div>
 
+<OracleCreativeModal
+  open={oracleModalOpen}
+  reference={oracleModalReference}
+  suggestions={oracleModalSuggestions}
+  candidates={oracleModalCandidates}
+  targetDeck={sendTarget}
+  referenceDeck={anchorSide === 'B' ? 'B' : 'A'}
+  source={oracleModalSource}
+  loading={oracleState.oracleLoading}
+  error={oracleState.oracleError}
+  onClose={closeOracle}
+  onRelance={() => void runOracle()}
+  onConfigure={openChefAiModal}
+  onSelect={selectOracleRow}
+/>
+
 <style>
   /* ALC-257 WP32 : grille unifiée Librairie (en-tête + lignes) */
   .vz-lib-grid {
@@ -1135,7 +1702,8 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
   .vz-lib-head {
     height: 36px;
     padding: 0 26px 0 12px; /* ALC-261-2 : décalage droit = 12px grille + ~14px scrollbar-gutter de la liste */
-    gap: 0;
+    /* ALC-275-1 : PAS de `gap: 0` — l'en-tête doit partager l'exact `column-gap: 10px` des lignes,
+       sinon les colonnes GENRE/CLÉ/TEMPO/actions dérivent cumulativement vers la gauche. */
     font-family: var(--font-label-sm, ui-monospace, 'JetBrains Mono', monospace);
     font-size: 10px;
     letter-spacing: 0.14em;
@@ -1168,8 +1736,15 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
   .vz-lib-head:not(.has-ref) .vz-head-aff,
   .vz-lib-row:not(.has-ref) .vz-cell-aff { display: none; }
 
-  /* ALC-261-2 : gouttière de scroll stable → colonnes alignées avec l'en-tête, même sans barre */
-  .vz-lib-scroll { scrollbar-gutter: stable; }
+  /* ALC-261-2 : gouttière de scroll stable → colonnes alignées avec l'en-tête, même sans barre.
+     ALC-275-1 : la liste OCCUPE toute la hauteur restante (vide mort supprimé) — flex-basis 0 + min-height 0
+     force le scroll interne, le bandeau de recommandation reste ancré au-dessus du Crossfader. */
+  .vz-lib-scroll {
+    flex: 1 1 0%;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+  }
 
   /* ALC-261-2 : alignements des cellules de données */
   .vz-cell-key { text-align: center; }
@@ -1213,6 +1788,26 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
     cursor: text;
   }
   .vz-genre-empty { color: #7a6a55; cursor: default; }
+
+  /* ALC-290 : badge laiton compact « NOUVEAU » (ne casse jamais l'alignement de la grille) */
+  .vz-new-badge {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    padding: 1px 5px;
+    border: 1px solid rgba(237, 191, 122, 0.5);
+    border-radius: 2px;
+    background: linear-gradient(180deg, rgba(237, 191, 122, 0.16), rgba(237, 191, 122, 0.05));
+    color: #e0a860;
+    font-family: var(--font-label-sm, ui-monospace, monospace);
+    font-size: 8px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    line-height: 1.5;
+    text-transform: uppercase;
+    white-space: nowrap;
+    text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+  }
 
   /* actions cluster via .vz-key */
   .vz-act {

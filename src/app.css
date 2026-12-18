@@ -117,6 +117,12 @@
    + surfaces & brass existants (références .stitch/DESIGN.md)
    ============================================================ */
 :root {
+  /* ALC-354 : contraste des textes secondaires — `--vz-caption` (existant, décor) et
+     `--vz-caption-strong` pour tout libellé LU (en-têtes de cellule, graduations, légendes 8–9 px).
+     Rapport mesuré sur l'ébène #120d0a : 4,7:1 pour --vz-caption-strong, au-dessus du seuil WCAG AA
+     de 4,5:1 pour les textes de moins de 14 px (tests/consoleDisplay.test.ts). */
+  --vz-caption-strong: #b9a68c;
+
   /* surfaces & brass (existing — keep) */
   --vz-chassis-bg: #16110e;
   --vz-chassis-edge: #544738;
@@ -151,6 +157,22 @@
   --vz-key-h-sm: 32px;
   --vz-gap: 8px;
   --vz-radius: 6px;
+
+  /* ALC-376 : MATIÈRES DES CAPOTS (console Venezia) — trois familles, une par rôle.
+     Un capot = face bombée (hi→lo) + paroi visible (wall) ; le puits vient du composant. */
+  --vz-cap-ivory-hi: #f8eeda;
+  --vz-cap-ivory-mid: #e6d4ad;
+  --vz-cap-ivory-lo: #c9b184;
+  --vz-cap-ivory-wall: #a2874f;
+  --vz-cap-brass-hi: #ffeec4;
+  --vz-cap-brass-mid: #dcb45f;
+  --vz-cap-brass-lo: #a67c32;
+  --vz-cap-brass-wall: #6b5222;
+  --vz-cap-oxblood-hi: #8e3a36;
+  --vz-cap-oxblood-mid: #5f2125;
+  --vz-cap-oxblood-lo: #41171b;
+  --vz-cap-oxblood-wall: #2b1014;
+  --vz-cap-gap: 3px;
 
   /* motion */
   --vz-ease: cubic-bezier(0.22, 1, 0.36, 1);
@@ -266,5 +288,447 @@ input[type="range"].dj-vertical-fader {
   height: 11.5rem;
   background: transparent;
   cursor: ns-resize;
+}
+
+/* ============================================================
+   ALC-2xx — Primitives MATÉRIELLES « Venezia 1889 »
+   Platinage Deck A / B : cuve de transport, touches piano,
+   cabochons, rails de fader, trappe cassette.
+   Règle : AUCUN nouveau token --vz-* ici, aucune redéfinition de
+   .vz-key (VzKey.svelte, Beatgrid) — tout passe par var(--vz-*).
+   Variables locales préfixées --cap / --lamp (portée élément).
+   ============================================================ */
+
+/* ---- 1. Cuve encastrée de la barre de transport 6 touches ---- */
+.vz-piano-well {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+  gap: 4px;
+  padding: 5px;
+  border: 1px solid color-mix(in srgb, var(--vz-brass-lo) 62%, #120d09);
+  border-radius: calc(var(--vz-radius) + 2px);
+  background:
+    linear-gradient(180deg, #0c0907 0%, var(--vz-well) 42%, #0a0705 100%);
+  box-shadow:
+    inset 0 2px 5px rgba(0, 0, 0, 0.92),
+    inset 0 -1px 0 rgba(237, 191, 122, 0.14),
+    0 1px 0 rgba(237, 191, 122, 0.10),
+    0 4px 10px rgba(0, 0, 0, 0.55);
+}
+
+/* ---- 2. Touche piano biseautée (transport A/B) ---- */
+.vz-piano-key {
+  --cap: var(--vz-brass-mid);
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  height: var(--vz-key-h);
+  padding: 0 12px 0 14px;
+  border: 1px solid var(--vz-key-edge);
+  border-radius: var(--vz-radius);
+  background: linear-gradient(180deg, #2c241e 0%, #221b16 55%, #140f0c 100%);
+  color: var(--vz-brass-text);
+  font-family: var(--font-label-sm, ui-monospace, monospace);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  white-space: nowrap;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 221, 176, 0.28),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.55),
+    0 3px 0 #241c15,
+    0 4px 0 rgba(237, 191, 122, 0.10),
+    0 6px 10px rgba(0, 0, 0, 0.55);
+  transform: translateY(0);
+  transition:
+    transform var(--vz-t-press) var(--vz-ease),
+    box-shadow var(--vz-t-release) var(--vz-ease),
+    background var(--vz-t-release) var(--vz-ease),
+    opacity var(--vz-t-hover) var(--vz-ease);
+}
+.vz-piano-key:hover:not([aria-disabled='true']):not(:disabled) {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 221, 176, 0.42),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.55),
+    0 3px 0 #241c15,
+    0 4px 0 rgba(237, 191, 122, 0.10),
+    0 7px 12px rgba(0, 0, 0, 0.58);
+}
+.vz-piano-key:focus-visible {
+  outline: 2px solid var(--vz-brass-text);
+  outline-offset: 2px;
+}
+
+/* Cabochon intégré : éteint au repos, allumé à l'enfoncement. */
+.vz-piano-key::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  transform: translateY(-50%);
+  background:
+    radial-gradient(circle at 34% 30%, rgba(255, 255, 255, 0.38) 0 1px, rgba(255, 255, 255, 0) 2px),
+    linear-gradient(180deg, #241c16 0%, #120d0a 100%);
+  box-shadow:
+    inset 0 1px 1px rgba(0, 0, 0, 0.75),
+    0 0 0 1px rgba(0, 0, 0, 0.5);
+  transition:
+    background var(--vz-t-led) var(--vz-ease),
+    box-shadow var(--vz-t-led) var(--vz-ease);
+}
+
+/* Enfoncement : translateY(2px), ombre interne profonde, tranche supprimée. */
+.vz-piano-key:active:not([aria-disabled='true']):not(:disabled),
+.vz-piano-key[aria-pressed='true']:not([aria-disabled='true']):not(:disabled) {
+  background: linear-gradient(180deg, #191310 0%, #140f0c 100%);
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 4px 9px rgba(0, 0, 0, 0.9),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.6),
+    inset 0 1px 0 rgba(255, 221, 176, 0.10),
+    0 0 0 rgba(0, 0, 0, 0);
+  transition:
+    transform var(--vz-t-press) var(--vz-ease),
+    box-shadow var(--vz-t-press) var(--vz-ease),
+    background var(--vz-t-press) var(--vz-ease);
+}
+.vz-piano-key:active:not([aria-disabled='true']):not(:disabled)::after,
+.vz-piano-key[aria-pressed='true']:not([aria-disabled='true']):not(:disabled)::after {
+  background:
+    radial-gradient(circle at 34% 30%, rgba(255, 255, 255, 0.92) 0 1px, rgba(255, 255, 255, 0) 2px),
+    radial-gradient(circle at 50% 55%, color-mix(in srgb, var(--cap) 88%, #fff 12%) 0%, var(--cap) 68%);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.45),
+    0 0 6px 1px color-mix(in srgb, var(--cap) 55%, transparent);
+}
+
+/* Variantes de canal : cabochon émeraude (A) / bleu (B). */
+.vz-piano-key[data-channel='a'] { --cap: var(--vz-ch-a); }
+.vz-piano-key[data-channel='b'] { --cap: var(--vz-ch-b); }
+
+/* Désactivé : relief adouci, opacité réduite, cabochon éteint. */
+.vz-piano-key:disabled,
+.vz-piano-key[aria-disabled='true'] {
+  color: var(--vz-text-disabled);
+  background: var(--vz-disabled-bg);
+  border-color: var(--vz-disabled-edge);
+  cursor: not-allowed;
+  opacity: 0.62;
+  transform: none;
+  box-shadow:
+    inset 0 1px 0 rgba(237, 191, 122, 0.08),
+    0 1px 0 #0b0806,
+    0 2px 4px rgba(0, 0, 0, 0.45);
+}
+.vz-piano-key:disabled::after,
+.vz-piano-key[aria-disabled='true']::after {
+  background: linear-gradient(180deg, #1a1512 0%, #0f0b09 100%);
+  box-shadow:
+    inset 0 1px 1px rgba(0, 0, 0, 0.8),
+    0 0 0 1px rgba(0, 0, 0, 0.55);
+}
+
+/* ---- 3. Cabochon facetté (voyant) ---- */
+.vz-jewel-lamp {
+  --lamp: var(--vz-brass-mid);
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 32% 26%, rgba(255, 255, 255, 0.95) 0 1.5px, rgba(255, 255, 255, 0) 3.5px),
+    conic-gradient(
+      from -18deg,
+      rgba(255, 255, 255, 0.18) 0deg 22deg,
+      rgba(0, 0, 0, 0.22) 22deg 52deg,
+      rgba(255, 255, 255, 0.14) 52deg 96deg,
+      rgba(0, 0, 0, 0.20) 96deg 148deg,
+      rgba(255, 255, 255, 0.16) 148deg 196deg,
+      rgba(0, 0, 0, 0.24) 196deg 250deg,
+      rgba(255, 255, 255, 0.12) 250deg 300deg,
+      rgba(0, 0, 0, 0.18) 300deg 360deg
+    ),
+    radial-gradient(circle at 50% 52%, color-mix(in srgb, var(--lamp) 88%, #fff 12%) 0%, var(--lamp) 44%, color-mix(in srgb, var(--lamp) 34%, #000 66%) 100%);
+  box-shadow:
+    inset 0 -1px 2px rgba(0, 0, 0, 0.6),
+    inset 0 1px 1px rgba(255, 255, 255, 0.38),
+    0 0 7px 1px color-mix(in srgb, var(--lamp) 45%, transparent),
+    0 1px 2px rgba(0, 0, 0, 0.6);
+  transition:
+    box-shadow var(--vz-t-led) var(--vz-ease),
+    background var(--vz-t-led) var(--vz-ease),
+    opacity var(--vz-t-led) var(--vz-ease);
+}
+
+/* Variantes allumées. */
+.vz-jewel-lamp[data-tone='emerald'],
+.vz-jewel-lamp[data-tone='a'] { --lamp: var(--vz-ch-a); }
+.vz-jewel-lamp[data-tone='blue'],
+.vz-jewel-lamp[data-tone='b'] { --lamp: var(--vz-ch-b); }
+.vz-jewel-lamp[data-tone='copper'] { --lamp: var(--vz-brass-mid); }
+
+/* Variante éteinte : verre sombre facetté, plus de halo. */
+.vz-jewel-lamp[data-on='false'],
+.vz-jewel-lamp.is-off {
+  --lamp: #241c16;
+  background:
+    conic-gradient(
+      from -18deg,
+      rgba(255, 255, 255, 0.08) 0deg 22deg,
+      rgba(0, 0, 0, 0.32) 22deg 52deg,
+      rgba(255, 255, 255, 0.06) 52deg 96deg,
+      rgba(0, 0, 0, 0.30) 96deg 148deg,
+      rgba(255, 255, 255, 0.07) 148deg 196deg,
+      rgba(0, 0, 0, 0.34) 196deg 250deg,
+      rgba(255, 255, 255, 0.05) 250deg 300deg,
+      rgba(0, 0, 0, 0.28) 300deg 360deg
+    ),
+    radial-gradient(circle at 50% 52%, #2a211a 0%, #17110d 60%, #0d0907 100%);
+  box-shadow:
+    inset 0 -1px 2px rgba(0, 0, 0, 0.85),
+    inset 0 1px 1px rgba(255, 255, 255, 0.12),
+    0 1px 2px rgba(0, 0, 0, 0.7);
+  opacity: 0.9;
+}
+
+/* ALC-324 : saturation numérique — la lampe PEAK devient franchement rouge et pulse, pour distinguer
+   un dépassement de crête d'un simple témoin de niveau. */
+.vz-jewel-lamp[data-clip='true'] {
+  --lamp: #ff5252;
+  box-shadow:
+    inset 0 -1px 2px rgba(0, 0, 0, 0.6),
+    inset 0 1px 1px rgba(255, 255, 255, 0.38),
+    0 0 10px 2px rgba(255, 82, 82, 0.75),
+    0 1px 2px rgba(0, 0, 0, 0.6);
+  animation: vz-clip-pulse 620ms steps(2, end) infinite;
+}
+@keyframes vz-clip-pulse {
+  0% { opacity: 1; }
+  100% { opacity: 0.55; }
+}
+
+/* ---- 4. Fader : rail fraisé + curseur laiton usiné ---- */
+.vz-fader-slot {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--vz-slider-rail-edge);
+  border-radius: 3px;
+  background: var(--vz-slider-rail-bg);
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.88),
+    inset 0 -2px 3px rgba(0, 0, 0, 0.7),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.35),
+    0 1px 0 rgba(237, 191, 122, 0.10);
+  cursor: ns-resize;
+}
+/* Graduations gravées : rainure sombre + lèvre claire (jamais un trait continu). */
+.vz-fader-slot::before,
+.vz-fader-slot::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  width: 4px;
+  pointer-events: none;
+  background-image: repeating-linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0.65) 0 1px,
+    rgba(237, 191, 122, 0.22) 1px 2px,
+    rgba(0, 0, 0, 0) 2px 10px
+  );
+  opacity: 0.95;
+}
+.vz-fader-slot::before { left: 2px; }
+.vz-fader-slot::after { right: 2px; }
+
+.vz-fader-cap {
+  position: relative;
+  z-index: 1;
+  border: 1px solid #6d5427;
+  border-radius: 3px;
+  background: linear-gradient(
+    180deg,
+    var(--vz-brass-hi) 0%,
+    var(--vz-brass-mid) 52%,
+    var(--vz-brass-lo) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 237, 205, 0.85),
+    inset 0 -1px 0 rgba(26, 18, 9, 0.45),
+    0 2px 0 rgba(0, 0, 0, 0.6),
+    0 4px 7px rgba(0, 0, 0, 0.5);
+  cursor: ns-resize;
+  -webkit-tap-highlight-color: transparent;
+  transform: translateY(0);
+  transition:
+    transform var(--vz-t-press) var(--vz-ease),
+    box-shadow var(--vz-t-press) var(--vz-ease);
+}
+/* Stries de préhension centrales (knurling). */
+.vz-fader-cap::before {
+  content: '';
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  top: 50%;
+  height: 8px;
+  transform: translateY(-50%);
+  border-radius: 1px;
+  background-image: repeating-linear-gradient(
+    90deg,
+    rgba(26, 18, 9, 0.62) 0 1px,
+    rgba(255, 236, 200, 0.26) 1px 2px,
+    rgba(0, 0, 0, 0) 2px 3px
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+/* Repère de lecture : hairline laiton au centre du curseur. */
+.vz-fader-cap::after {
+  content: '';
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  top: 50%;
+  height: 1px;
+  transform: translateY(-50%);
+  background: rgba(255, 240, 214, 0.55);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+.vz-fader-cap:hover {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 237, 205, 0.95),
+    inset 0 -1px 0 rgba(26, 18, 9, 0.45),
+    0 2px 0 rgba(0, 0, 0, 0.6),
+    0 5px 9px rgba(0, 0, 0, 0.55);
+}
+.vz-fader-cap:focus-visible {
+  outline: 2px solid var(--vz-brass-text);
+  outline-offset: 2px;
+}
+.vz-fader-cap:active,
+.vz-fader-cap[data-dragging='true'] {
+  transform: translateY(1px);
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.55),
+    inset 0 -1px 0 rgba(26, 18, 9, 0.45),
+    0 1px 0 rgba(0, 0, 0, 0.6),
+    0 2px 4px rgba(0, 0, 0, 0.55);
+}
+
+/* ---- 5. Trappe cassette : verre fumé + enclenchement ---- */
+.vz-cassette-door {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--vz-chassis-edge) 78%, #0a0806);
+  border-radius: 4px;
+  background:
+    linear-gradient(104deg, rgba(255, 255, 255, 0.055) 0 8%, rgba(255, 255, 255, 0.015) 8% 22%, rgba(255, 255, 255, 0) 22% 100%),
+    linear-gradient(160deg, rgba(24, 19, 16, 0.92) 0%, rgba(14, 11, 9, 0.96) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.10),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.55),
+    inset 0 2px 6px rgba(0, 0, 0, 0.55),
+    inset 0 -6px 12px rgba(0, 0, 0, 0.5),
+    0 1px 0 rgba(237, 191, 122, 0.12),
+    0 4px 9px rgba(0, 0, 0, 0.5);
+  transform-origin: top center;
+  will-change: transform;
+}
+/* Biseau interne de trappe. */
+.vz-cassette-door::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-radius: 3px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.65),
+    inset 1px 0 0 rgba(255, 255, 255, 0.05),
+    inset -1px 0 0 rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+/* Reflet diagonal subtil. */
+.vz-cassette-door::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    108deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0) 34%,
+    rgba(255, 255, 255, 0.07) 46%,
+    rgba(255, 255, 255, 0.02) 52%,
+    rgba(255, 255, 255, 0) 60%
+  );
+  pointer-events: none;
+}
+
+@keyframes vz-cassette-latch {
+  0% {
+    transform: translateY(-5px) scaleY(0.985);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.10),
+      inset 0 0 0 1px rgba(0, 0, 0, 0.55),
+      inset 0 2px 6px rgba(0, 0, 0, 0.55),
+      0 -4px 12px rgba(0, 0, 0, 0.6);
+  }
+  62% {
+    transform: translateY(1px) scaleY(1);
+  }
+  100% {
+    transform: translateY(0) scaleY(1);
+  }
+}
+.vz-cassette-door.is-latching,
+.vz-cassette-door[data-state='latching'] {
+  animation: vz-cassette-latch 240ms var(--vz-ease) both;
+}
+
+/* ---- 6. prefers-reduced-motion : rouleaux + trappe figés ---- */
+@media (prefers-reduced-motion: reduce) {
+  .vz-piano-key,
+  .vz-piano-key::after,
+  .vz-jewel-lamp,
+  .vz-fader-cap,
+  .vz-cassette-door {
+    transition: none;
+  }
+  .vz-piano-key:active,
+  .vz-piano-key[aria-pressed='true'],
+  .vz-fader-cap:active,
+  .vz-fader-cap[data-dragging='true'] {
+    transition: none;
+  }
+  .vz-cassette-door.is-latching,
+  .vz-cassette-door[data-state='latching'] {
+    animation: none;
+    transform: none;
+  }
+  /* Rouleaux du compteur mécanique : pas de translation verticale. */
+  .vz-roll-drum,
+  .vz-roll-strip,
+  [data-vz-roll] {
+    animation: none;
+    transition: none;
+    transform: none;
+  }
 }
 

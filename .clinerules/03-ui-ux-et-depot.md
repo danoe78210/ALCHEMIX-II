@@ -41,4 +41,14 @@ Skills ciblées (issues de `jakubkrehel/skills`) à invoquer selon le besoin, en
 - **`.agents/skills/better-typography/SKILL.md`** : Pour les badges, titres de modules et valeurs télémétriques — empêcher toute cassure sur 2 lignes des libellés courts (`whitespace-nowrap`), imposer `tabular-nums` sur tous les chiffres (BPM, fréquences, durées, dB) et soigner le contraste sur fond sombre.
 - **`.agents/skills/build-design/SKILL.md`** : En binôme avec `.agents/skills/stitch-to-svelte/SKILL.md` lors de la conversion de maquettes Stitch (comme les vues *Rack FX* et *Mix Live*) vers Svelte 5.
 
+## Skills anthropics/skills intégrées (webapp-testing)
+- **`.agents/skills/webapp-testing/SKILL.md`** : Pour les **audits DOM et captures Playwright** sur les tickets UI critiques (refontes d'interface, corrections de layout) — démarrage `npm run dev` (Vite, `http://localhost:1420`), vérification automatique de l'absence de débordement (`scrollHeight <= innerHeight` / `scrollWidth <= innerWidth`, conteneur racine `h-screen overflow-hidden`) et captures de preuve aux résolutions `1366x768` et `1920x1080` pour les écrans *Platines*, *Beatgrid*, *Librairie*, *Rack FX* et *Mix Live*.
+
+## Manuel PDF haute définition (charte *Venezia 1889*)
+- **Source éditoriale** : `docs/MANUEL_ALCHEMIX_II.md` (« Dossier Chef de Projet », zéro ID interne, lisible en Markdown).
+- **Régénération à la demande** (format `.docx` abandonné — aucun `validate.py`, `python-docx`, Pandoc ni LibreOffice requis) :
+  `python scripts/generate_doc_diagrams.py && node scripts/build-manual-pdf.mjs`
+- **Pipeline** : `generate_doc_diagrams.py` produit les 5 schémas PNG **300 DPI** dans `docs/exports/diagrams/` ; `build-manual-pdf.mjs` (Node ESM + Playwright, `playwright` + `pdfjs-dist` en devDeps) convertit le Markdown en PDF A4 sombre `docs/exports/AlcheMix_II_Documentation.pdf` — sommaire **paginé réel** par relecture PDF (marqueurs probes), pieds « Page X / Y », protection `break-inside: avoid` sur tableaux/encadrés/figures.
+- `docs/SPECIFICATIONS.md` reste l'unique source de vérité versionnée ; le manuel est édité depuis celle-ci (sans redondance).
+
 **Clause de priorité stricte :** `.stitch/DESIGN.md` (*Venezia 1889*) et le cadrage plein écran `h-screen overflow-hidden` restent prioritaires en cas de divergence stylistique avec ces skills.

@@ -18,5 +18,11 @@ export async function resolve(specifier, context, nextResolve) {
     const target = new URL('../src/lib/' + rel, import.meta.url);
     return nextResolve(target.href, context);
   }
+  // ALC-272 : redirige le SDK Tauri vers un mock, pour que `src/lib/ipc/client.ts` soit
+  // testable sous `node --test` sans WebView2 (espionnage des arguments `invoke`).
+  if (specifier === '@tauri-apps/api/core') {
+    const mock = new URL('./mocks/tauri-core.mjs', import.meta.url);
+    return nextResolve(mock.href, context);
+  }
   return nextResolve(specifier, context);
 }

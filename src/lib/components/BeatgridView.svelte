@@ -1,8 +1,7 @@
 <script lang="ts">
   import { mixerStore, formatTime, type DeckId } from '$lib/stores/mixer.svelte';
-  // ALC-270 : IA Chef d'Orchestre (génération locale + sauvegarde des partitions en base).
-  import { chefLlmIpc, libraryIpc } from '$lib/ipc/client';
-  import { openChefAiModal } from '$lib/stores/chefAi.svelte';
+  // ALC-351 : seul le réglage IA (tune) reste dans le Beatgrid ; génération/lecture de partition → 03 • ORGUE.
+    import { openChefAiModal } from '$lib/stores/chefAi.svelte';
   import {
   vocalPhraseEnvelope,
   composeSelectedStemsEnvelope,
@@ -17,10 +16,16 @@
   import { measuresFor as gridMeasuresFor, beatsFor as gridBeatsFor } from '$lib/utils/beatgrid';
 import { getEffectiveSegmentBpm, getActiveKeyPointAtTime } from '$lib/utils/beatgridTelemetry'; // ALC-224
 import { formatMixClock } from '$lib/utils/wavEncoder'; // ALC-226 : Timer global + REC mashup
+import { untrack } from 'svelte';
+// ALC-ribbon : ruban fluide (Bézier + trame dot-matrix) des deux platines principales.
+import { sampleFluidRibbonNodes, drawFluidEnergyRibbon } from '$lib/utils/fluidRibbonRenderer';
 import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
 
   // ALC-197 : « Ruban d'Arrangement Musical » — partition visuelle 2 rubans empilés (Venezia 1889).
   const WAVE_W = 640;
+  // ALC-275-4 : position CSS (px) de la ligne médiane de référence = BPM global de la piste.
+  // La courbe TEMPO place y=23 (SVG viewBox 48) quand bpm == ref → 23 × 44px / 48 ≈ 21,1 px.
+  const TEL_BPM_REF_Y = Number(((23 / 48) * 44).toFixed(1));
   const CUES = ['INTRO', 'DROP', 'ACAP', 'OUTRO'];
   const LOOPS = [0.5, 1, 4, 8, 16];
 
@@ -47,120 +52,19 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
     window.setTimeout(() => { if (n === _flashB) alignedFlash = false; }, 1600);
   }
 
-  // ALC-269 : Mode Chef d'Orchestre — collage & exécution de partitions JSON.
-  let arrPasteOpen = $state(false);
-  let arrPasteText = $state('');
-  async function collerPartition() {
-    try {
-      const txt = await navigator.clipboard.readText();
-      if (txt && txt.trim()) {
-        mixerStore.importArrangementScoreText(txt);
-        return;
-      }
-      arrPasteOpen = true;
-    } catch {
-      arrPasteOpen = true; // repli champ texte si WebView2 refuse le presse-papiers
-    }
-  }
-  function submitPartition() {
-    if (!arrPasteText.trim()) return;
-    mixerStore.importArrangementScoreText(arrPasteText);
-    arrPasteText = '';
-    arrPasteOpen = false;
-  }
-  // ── ALC-270 : IA Chef d'Orchestre — génération & sauvegarde des partitions ──────────────────
-  let saveRating = $state(5);
-  const ostGenre = (g: string) => /ost|cinéma|cinema|soundtrack|score/i.test(g || '');
-  const popGenre = (g: string) => /pop/i.test(g || '');
-  const rockGenre = (g: string) => /rock/i.test(g || '');
-  function currentSpecialty(): string {
-    const a = mixerStore.getDeck('A');
-    const b = mixerStore.getDeck('B');
-    const aLow = (a.stemsMeta?.vocalActivityRatio ?? 0.5) < 0.12;
-    const bLow = (b.stemsMeta?.vocalActivityRatio ?? 0.5) < 0.12;
-    const ostR = ostGenre(a.genre) || ostGenre(b.genre);
-    if (aLow && bLow && ostR) return ostGenre(a.genre) && ostGenre(b.genre) ? 'ost-medley' : 'ost-crossover';
-    if (aLow !== bLow && ostR) return 'ost-vocal';
-    if ((popGenre(a.genre) && rockGenre(b.genre)) || (popGenre(b.genre) && rockGenre(a.genre))) return 'pop-rock';
-    return 'ost-vocal';
-  }
-  async function genererChef() {
-    const a = mixerStore.getDeck('A');
-    const b = mixerStore.getDeck('B');
-    if (!a.filePath || !b.filePath) return;
-    let status;
-    try {
-      status = await chefLlmIpc.getChefLlmStatus();
-    } catch {
-      openChefAiModal();
+  // ALC-299 : pupitre bas scindé en 2 onglets — Mashup & IA (défaut) | Cues & Loops.
+  let pupitreTab = $state<'mashup' | 'cues'>('mashup');
+  // ALC-299 : sous-courbes COURBE TEMPO/CLÉ repliées par défaut — les rubans A et B restent proches.
+  let courbeVisible = $state(false);
+  /** Re-cliquer l'onglet actif replie les sous-courbes ; sinon on bascule TEMPO/CLÉ et on déplie. */
+  function toggleCourbeTelemetry(mode: 'tempo' | 'key') {
+    if (courbeVisible && mixerStore.beatgridTelemetryMode === mode) {
+      courbeVisible = false;
       return;
     }
-    if (!status.modelInstalled) {
-      openChefAiModal();
-      return;
-    }
-    try {
-      const json = await chefLlmIpc.generateChefArrangementScore(
-        {
-          bpm: mixerStore.effectiveBpmA || 120,
-          camelotKey: a.camelotKey,
-          genre: a.genre,
-          vocalActivityRatio: a.stemsMeta?.vocalActivityRatio ?? null,
-        },
-        {
-          bpm: mixerStore.effectiveBpmB || 120,
-          camelotKey: b.camelotKey,
-          genre: b.genre,
-          vocalActivityRatio: b.stemsMeta?.vocalActivityRatio ?? null,
-        }
-      );
-      mixerStore.importArrangementScoreText(json);
-    } catch (err) {
-      mixerStore.arrangementError = err instanceof Error ? err.message : 'Génération IA échouée';
-    }
+    mixerStore.setBeatgridTelemetryMode(mode);
+    courbeVisible = true;
   }
-  async function sauverPartition() {
-    const score = mixerStore.activeArrangementScore;
-    if (!score) return;
-    const a = mixerStore.getDeck('A');
-    const b = mixerStore.getDeck('B');
-    try {
-      await libraryIpc.saveArrangementScore({
-        title: score.title,
-        trackAId: a.filePath ?? null,
-        trackBId: b.filePath ?? null,
-        specialty: currentSpecialty(),
-        masterBpm: (score.masterBpm ?? mixerStore.effectiveBpmA) || 120,
-        camelotA: a.camelotKey,
-        camelotB: b.camelotKey,
-        scoreJson: JSON.stringify(score),
-        rating: saveRating,
-      });
-      mixerStore.arrangementError = null;
-    } catch (err) {
-      mixerStore.arrangementError = err instanceof Error ? err.message : 'Échec de la sauvegarde';
-    }
-  }
-
-  // Répères « Chef d'Orchestre » — trait doré/ambré à la mesure cue.bar sur la waveform.
-  function arrCueSlots(id: DeckId): { key: string; x: number; bar: number; label: string | null }[] {
-    const score = mixerStore.activeArrangementScore;
-    if (!score) return [];
-    const bs = id === 'A' ? beatSecA : beatSecB;
-    const barDur = 4 * bs;
-    const downbeat = deckOf(id)?.firstDownbeatSeconds ?? 0;
-    const ph = id === 'A' ? playheadA : playheadB;
-    const stride = id === 'A' ? strideA : strideB;
-    return score.timeline
-      .map((c, i) => ({
-        key: `cdo-${i}`,
-        x: WAVE_W / 2 + (downbeat + (c.bar - 1) * barDur - ph) * stride,
-        bar: c.bar,
-        label: c.label ?? null,
-      }))
-      .filter((s) => s.x > -4 && s.x < WAVE_W + 4);
-  }
-
   const deckOf = (id: DeckId) => mixerStore.getDeck(id);
   const effBpmOf = (id: DeckId) => (id === 'A' ? mixerStore.effectiveBpmA : mixerStore.effectiveBpmB) || 120;
 
@@ -197,14 +101,16 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
     mixerStore.deckA.transport === 'playing' || mixerStore.deckB.transport === 'playing'
   );
 
-  // ALC-222 : collision vocale — les deux platines ont leurs stems prêts ET VOIX actif partout, en lecture.
+  // ALC-222 / ALC-333 : collision vocale — les deux platines portent une voix en lecture. Une piste
+  // « (vocal only) » chante sans jamais avoir `stemsStatus === 'ready'` : elle est reconnue comme voix.
   const anyVocalActive = $derived(
     anyPlaying &&
       bothVocalsActive(
         mixerStore.deckA.stemsStatus,
         mixerStore.deckB.stemsStatus,
         mixerStore.deckA.stemMutes,
-        mixerStore.deckB.stemMutes
+        mixerStore.deckB.stemMutes,
+        { aVocalOnly: mixerStore.deckIsVocalOnly('A'), bVocalOnly: mixerStore.deckIsVocalOnly('B') }
       )
   );
 
@@ -274,14 +180,10 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
     }
     return segs[segs.length - 1] || null;
   };
-  const refMeanBpm = (id: DeckId): number => {
-    const segs = segsOf(id);
-    const g = effBpmOf(id);
-    const pr = effPlaybackOf(id);
-    if (!segs.length) return g;
-    let sum = 0;
-    for (const s of segs) sum += getEffectiveSegmentBpm(s.localBpm, g, pr);
-    return sum / segs.length;
+  const refMeanBpm = (_id: DeckId): number => {
+    // ALC-275-4 : la référence de la courbe TEMPO est le BPM GLOBAL effectif de la piste
+    // (jamais la moyenne des segments, qui créait l'effet « yoyo » en dérivant avec eux).
+    return effBpmOf(_id);
   };
   const currentBpmTele = (id: DeckId): number => {
     const s = segAtTime(id, id === 'A' ? playheadA : playheadB);
@@ -332,15 +234,6 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
   };
   // ALC-228 : mode du pilote automatique AUTO-MASHUP STUDIO.
   let autoMashupMode: 'instA_vocB' | 'vocA_instB' = $state('instA_vocB');
-  // ALC-227 : libellé dynamique du bouton relais bidirectionnel.
-  const relayButtonLabel = $derived.by(() => {
-    const r = mixerStore.vocalRelayState;
-    if (r.pendingTarget != null) {
-      return `⏳ VOIX ${r.pendingTarget} À ${formatTime(r.triggerAtSeconds ?? 0)}`;
-    }
-    const aVoc = !mixerStore.deckA.stemMutes.vocals && mixerStore.deckA.stemsStatus === 'ready';
-    return aVoc ? '⇄ RELAIS → B' : '⇄ RELAIS → A';
-  });
 
   // ── ALC-230 : état du pupitre — touches, verrouillage, disabled + raisons ────────────────
   const bothLoaded = $derived(!!mixerStore.deckA.filePath && !!mixerStore.deckB.filePath);
@@ -353,15 +246,6 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
   );
   // LANCER A + B ⇄ PAUSE A + B : une seule touche à verrouillage (spec ALC-161), LED or en lecture.
   const launchPressed = $derived(anyPlaying);
-  // AUTO VOIX / INST → VOIX partagent mashupLaunchState.mode (mutuellement exclusifs) ; RELAIS est
-  // orthogonal (vocalRelayState) → touche ghost latchee quand armé.
-  const autoVoxPressed = $derived(
-    (mixerStore.mashupLaunchState.mode === 'auto-vocal-wait' ||
-      mixerStore.mashupLaunchState.mode === 'playing') &&
-      mixerStore.mashupLaunchState.vocalStartSeconds != null
-  );
-  const instVoixPressed = $derived(mixerStore.mashupLaunchState.mode === 'manual-vocal-wait');
-  const relayPressed = $derived(mixerStore.vocalRelayState.pendingTarget != null);
   // Cue « recallé / en lecture » : platine en lecture à moins de 0,5 s de la position du repère.
   const cuePlaying = (id: DeckId, i: number) => {
     const d = mixerStore.getDeck(id);
@@ -376,6 +260,22 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
   const reqAbPreparer = 'vz-req-01';
   const reqAbJouer = 'vz-req-02';
   const reqAbMashup = 'vz-req-03';
+
+  /**
+   * ALC-314 : tiroir « Outils avancés » — FERMÉ par défaut. Le parcours guidé en 3 étapes couvre le
+   * besoin du débutant ; les commandes expertes ne sont plus exposées en permanence et ne volent plus
+   * la hauteur verticale du Rouleau de Partition.
+   */
+  let arrAdvOpen = $state(false);
+
+  /** Échap referme le tiroir (puis la zone de collage) — confort clavier, jamais de piège de focus. */
+  function onWindowKeydown(e: KeyboardEvent) {
+    if (e.key !== 'Escape') return;
+    if (arrAdvOpen) {
+      arrAdvOpen = false;
+      e.preventDefault();
+    }
+  }
 
   // ALC-231 : repères visuels OST — entrée voix + climax + montée orchestrale (waveform platinne inst).
   const EMPTY_VEC = new Float32Array(0);
@@ -588,28 +488,151 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
       return composeSelectedStemsEnvelope(envs, d.stemGains || {}, d.stemMutes || {}, d.waveformPeaks || []);
     } catch (err) { console.error('[BEATGRID-ERR] audibleEnvelope', err); return null; }
   }
-  // ALC-204-2 : silhouette d'enveloppe musicale sculptée — barres rapprochées de hauteur
-  // proportionnelle à l'énergie réelle, réparties sur la largeur du ruban (respirations = creux).
-  function envelopeBars(id: DeckId): { x: number; h: number; key: string }[] {
-    const env = audibleEnvelope(id);
+  // ── ALC-ribbon : rendu Canvas 2D du ruban fluide (remplace les barres brutes) ───────────
+  // Toutes les couches de repères (aiguille dorée, MESURE, M1/M5/M9, OST, Hot Cues,
+  // télémétrie TEMPO/CLÉS) restent des overlays DOM au-dessus du canvas : rien n'est déplacé.
+  const RIBBON_H = 115;
+  const RIBBON_STEP = 4;
+  let canvasA = $state<HTMLCanvasElement | null>(null);
+  let canvasB = $state<HTMLCanvasElement | null>(null);
+  let reducedMotion = $state(false);
+
+  // Enveloppe des stems audibles : recalculée UNIQUEMENT quand stems/gains/mutes changent
+  // (jamais à chaque frame — composeSelectedStemsEnvelope alloue un Float32Array complet).
+  const envCache: Record<DeckId, { key: string; env: Float32Array | null }> = {
+    A: { key: '', env: null },
+    B: { key: '', env: null },
+  };
+  function ribbonEnvelope(id: DeckId): Float32Array | null {
     const d = deckOf(id);
-    if (!env || !env.length || !d || !(d.durationSeconds > 0)) return [];
-    const stride = id === 'A' ? strideA : strideB;
-    const ph = id === 'A' ? playheadA : playheadB;
-    const bins = env.length;
-    const dur = d.durationSeconds;
-    const maxH = 46;
-    const BAR_W = 2;
-    const out: { x: number; h: number; key: string }[] = [];
-    for (let px = 0; px < WAVE_W; px += BAR_W) {
-      const t = ph + (px - WAVE_W / 2) / (stride || 1);
-      const bi = Math.max(0, Math.min(bins - 1, Math.round((t / Math.max(1, dur)) * bins)));
-      const v = env[bi];
-      if (!(v > 0)) continue; // silence → creux de respiration
-      out.push({ x: px, h: Math.max(2, Math.round(Math.min(1, v) * maxH)), key: `${id}-${px}` });
-    }
-    return out;
+    const key = `${d.stemsStatus}|${d.durationSeconds}|${d.waveformPeaks?.length ?? 0}|${JSON.stringify(d.stemMutes || {})}|${JSON.stringify(d.stemGains || {})}`;
+    const cache = envCache[id];
+    if (cache.key === key) return cache.env;
+    const env = audibleEnvelope(id);
+    envCache[id] = { key, env };
+    return env;
   }
+
+  /** Aligne le buffer physique du canvas sur sa boîte CSS réelle × DPR (jamais à chaque frame). */
+  function canvasMetrics(canvas: HTMLCanvasElement): { dpr: number; width: number; height: number } {
+    const dpr = typeof window !== 'undefined' && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
+    const rect = canvas.getBoundingClientRect();
+    const width = rect.width > 0 ? rect.width : WAVE_W;
+    const height = rect.height > 0 ? rect.height : RIBBON_H;
+    const w = Math.max(1, Math.round(width * dpr));
+    const h = Math.max(1, Math.round(height * dpr));
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    return { dpr, width, height };
+  }
+
+  function drawRibbon(id: DeckId): void {
+    const canvas = id === 'A' ? canvasA : canvasB;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const { dpr, width, height } = canvasMetrics(canvas);
+    const centerY = height / 2;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    const d = deckOf(id);
+    const dur = d?.durationSeconds ?? 0;
+    if (!(dur > 0)) return;
+    const env = ribbonEnvelope(id);
+    if (!env || !env.length) return;
+    const ph = (id === 'A' ? playheadA : playheadB) || 0;
+    const stride = (id === 'A' ? strideA : strideB) || WAVE_W;
+    const pps = stride > 0 && Number.isFinite(stride) ? stride : WAVE_W;
+    const halfSpan = width / 2 / pps; // secondes visibles de part et d'autre de l'aiguille
+    const nodes = sampleFluidRibbonNodes(env, ph - halfSpan, ph + halfSpan, dur, width, RIBBON_STEP);
+    if (!nodes.length) return;
+    drawFluidEnergyRibbon(ctx, {
+      deck: id,
+      nodes,
+      widthPx: width,
+      heightPx: height,
+      centerY,
+      elapsedSeconds: ph,
+      beatSec: id === 'A' ? beatSecA : beatSecB,
+      reducedMotion,
+      pxPerSecond: pps,
+    });
+  }
+
+  // Preference système : mouvement réduit transmis tel quel aux appels de dessin.
+  $effect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    reducedMotion = mq.matches;
+    const onChange = (e: MediaQueryListEvent) => { reducedMotion = e.matches; };
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  });
+
+  // Boucle d'animation CONTINUE uniquement tant qu'au moins une platine joue.
+  $effect(() => {
+    if (!anyPlaying) return;
+    let raf = 0;
+    const tick = () => {
+      drawRibbon('A');
+      drawRibbon('B');
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  });
+
+  // Au repos : un seul redessin par changement (zoom, cible, stems, position figée, DPR/RO).
+  $effect(() => {
+    const playing = anyPlaying;
+    const posSig = playing ? '' : `${playheadA.toFixed(3)}|${playheadB.toFixed(3)}`;
+    const deckSig = (['A', 'B'] as const)
+      .map((id) => {
+        const d = deckOf(id);
+        return `${d.stemsStatus}|${d.durationSeconds}|${d.waveformPeaks?.length ?? 0}|${JSON.stringify(d.stemMutes || {})}|${JSON.stringify(d.stemGains || {})}`;
+      })
+      .join('~');
+    const sig = `${zoom}|${target}|${mixerStore.beatgridTelemetryMode}|${reducedMotion}|${!!canvasA}|${!!canvasB}|${posSig}|${deckSig}`;
+    void sig;
+    untrack(() => {
+      drawRibbon('A');
+      drawRibbon('B');
+    });
+  });
+
+  // Redimensionnement (fenêtre, zoom navigateur, changement d'écran DPR) via ResizeObserver.
+  $effect(() => {
+    const canvases = [canvasA, canvasB].filter((c): c is HTMLCanvasElement => !!c);
+    if (!canvases.length || typeof ResizeObserver === 'undefined') return;
+    const redraw = () => {
+      untrack(() => {
+        drawRibbon('A');
+        drawRibbon('B');
+      });
+    };
+    const ro = new ResizeObserver(redraw);
+    for (const c of canvases) ro.observe(c.parentElement ?? c);
+    // Changement de DPR sans changement de boîte CSS (déplacement d'écran, zoom navigateur).
+    let dprMq: MediaQueryList | null = null;
+    const armDpr = () => {
+      if (dprMq) dprMq.removeEventListener('change', onDprChange);
+      dprMq = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+      dprMq.addEventListener('change', onDprChange);
+    };
+    const onDprChange = () => {
+      redraw();
+      armDpr(); // ré-arme sur la nouvelle résolution
+    };
+    armDpr();
+    window.addEventListener('resize', redraw);
+    return () => {
+      ro.disconnect();
+      if (dprMq) dprMq.removeEventListener('change', onDprChange);
+      window.removeEventListener('resize', redraw);
+    };
+  });
   // Diagnostic de fusion : conflit si deux blocs de voix se chevauchent sous l'aiguille (deck cible).
   function conflictAt(tid: DeckId): 'fusion' | 'conflict' {
     const a = phraseBlocks('A');
@@ -637,10 +660,6 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
     startSaved = true;
     void mixerStore.launchSimultaneous();
   }
-  function manualHandler() {
-    if (mixerStore.mashupLaunchState.mode === 'manual-vocal-wait') void mixerStore.triggerManualVocalNow();
-    else void mixerStore.launchInstWaitManualVocal();
-  }
   function returnToCue() {
     const deckA = mixerStore.getDeck('A');
     const deckB = mixerStore.getDeck('B');
@@ -661,6 +680,8 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
   // ALC-198-1 : plus aucune boucle requestAnimationFrame à vide — les positions (playheadA/B) et les
 // briques sont pilotées par la réactivité Svelte (mise à jour de elapsedSeconds via syncPlayback).
 </script>
+<!-- ALC-314 : Échap referme le tiroir d’outils avancés. -->
+<svelte:window onkeydown={onWindowKeydown} />
 <div class="flex flex-col gap-space-xs flex-1 min-h-0 overflow-hidden">
   <!-- ALC-244-2 : bandeau statique « Mix Harmonique Optimal / Roue Verrouillée » RETIRÉ d'ici —
      il chevauchait la légende BASSES/VOIX/AIGUS sous le rail ZOOM ; le diagnostic harmonique
@@ -684,9 +705,10 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
         <button type="button" class="venezia-key h-7 w-6 text-[10px] text-outline" onclick={() => mixerStore.nudgeGrid(target, -15)}>◄</button>
         <button type="button" class="venezia-key h-7 w-6 text-[10px] text-outline" onclick={() => mixerStore.nudgeGrid(target, 15)}>►</button>
         <span class="vz-rail-caption">Courbe</span>
-        <div class="venezia-switch-rail">
-          <button type="button" class={mixerStore.beatgridTelemetryMode === 'tempo' ? 'on' : ''} onclick={() => mixerStore.setBeatgridTelemetryMode('tempo')}><span class="material-symbols-outlined vz-rail-icon" aria-hidden="true">show_chart</span>TEMPO</button>
-          <button type="button" class={mixerStore.beatgridTelemetryMode === 'key' ? 'on' : ''} onclick={() => mixerStore.setBeatgridTelemetryMode('key')}><span class="material-symbols-outlined vz-rail-icon" aria-hidden="true">music_note</span>CLÉ</button>
+        <div class="venezia-switch-rail" role="group" aria-label="Sous-courbes de télémétrie">
+          <button type="button" class={!courbeVisible ? 'on' : ''} aria-pressed={!courbeVisible} title="Sous-courbes masquées — les rubans Platine A et B restent rapprochés" onclick={() => (courbeVisible = false)}>Masquée</button>
+          <button type="button" class={courbeVisible && mixerStore.beatgridTelemetryMode === 'tempo' ? 'on' : ''} aria-pressed={courbeVisible && mixerStore.beatgridTelemetryMode === 'tempo'} title="Déplier la sous-courbe TEMPO (re-cliquer pour replier)" onclick={() => toggleCourbeTelemetry('tempo')}><span class="material-symbols-outlined vz-rail-icon" aria-hidden="true">show_chart</span>TEMPO</button>
+          <button type="button" class={courbeVisible && mixerStore.beatgridTelemetryMode === 'key' ? 'on' : ''} aria-pressed={courbeVisible && mixerStore.beatgridTelemetryMode === 'key'} title="Déplier la sous-courbe CLÉ (re-cliquer pour replier)" onclick={() => toggleCourbeTelemetry('key')}><span class="material-symbols-outlined vz-rail-icon" aria-hidden="true">music_note</span>CLÉ</button>
         </div>
       </div>
     </div>
@@ -700,7 +722,7 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
   </div>
 
   <!-- Ruban A -->
-  <div class="relative h-[115px] rounded-lg bg-[#120d0a] border border-[#10b981]/25 overflow-hidden" style="width:{WAVE_W}px;">
+  <div class="relative h-[115px] min-h-[110px] rounded-lg bg-[#120d0a] border border-[#10b981]/25 overflow-hidden" style="width:{WAVE_W}px;">
     <span class="absolute left-2 top-1 z-20 rounded border border-[#10b981]/50 bg-[#10b981]/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold tracking-widest text-[#34d399] pointer-events-none">PLATINE A • {deckVoicesLabel('A')}</span>
     {#if ostMarkersVisible('A')}
       <span class="absolute right-2 top-1 z-20 flex items-center gap-1 rounded border border-[#b87333]/60 bg-[#b87333]/20 px-1.5 py-0.5 font-mono text-[8px] font-bold tracking-widest text-[#e0a860] pointer-events-none whitespace-nowrap"><span class="material-symbols-outlined text-[10px]" aria-hidden="true">movie</span>Profil Ost • Ancrage Climax</span>
@@ -735,13 +757,13 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
         <span class="absolute top-7 -translate-x-1/2 z-10 font-mono text-[11px] font-semibold leading-none text-[#ecd9ad]" style="left:{mm.x / WAVE_W * 100}%;">{mm.m}</span>
       {/if}
     {/each}
-    {#each arrCueSlots('A') as cd (cd.key)}
-      <div class="absolute inset-y-0 w-[2px] z-20 pointer-events-none" style="left:{cd.x}px;background:linear-gradient(to bottom,#e0a860,#8c6d3f);"></div>
-      <div class="absolute top-0 -translate-x-1/2 z-20 pointer-events-none" style="left:{cd.x}px;"><span class="vz-arr-marker">M{cd.bar}{cd.label ? ` • ${cd.label}` : ''}</span></div>
-    {/each}
-    {#each envelopeBars('A') as bar (bar.key)}
-      <div class="absolute w-[2px] z-20 pointer-events-none" style="left:{bar.x}px;bottom:28px;height:{bar.h}px;background:linear-gradient(to bottom,#34d399 0%,rgba(16,185,129,0.12) 100%);border-top:1px solid rgba(52,211,153,0.85);"></div>
-    {/each}
+    <canvas
+      class="absolute inset-0 z-0 w-full h-full pointer-events-none"
+      width={WAVE_W}
+      height={RIBBON_H}
+      bind:this={canvasA}
+      aria-hidden="true"
+    ></canvas>
     <div class="absolute bottom-1 inset-x-1 h-6 z-20">
       {#each beatsFor('A') as bt (bt.key)}
         <span class="absolute rounded-full pointer-events-none {bt.beat === 1 ? 'w-2.5 h-2.5 bg-[#edbf7a] shadow-[0_0_6px_#edbf7a]' : 'w-1.5 h-1.5 bg-[#10b981]/70'}" style="left:{bt.x / WAVE_W * 100}%;bottom:{bt.beat === 1 ? '-2px' : '1px'};"></span>
@@ -749,10 +771,11 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
     </div>
     <span class="absolute bottom-0.5 left-1 font-mono text-[6px] uppercase tracking-widest text-outline/60 pointer-events-none">1 2 3 4</span>
   </div>
-<!-- ALC-224 : espace télémétrique Deck A (émeraude) -->
+<!-- ALC-224 : espace télémétrique Deck A (émeraude) — ALC-299 : replié par défaut, déplié par le rail COURBE -->
+  {#if courbeVisible}
   <div class="relative h-11 rounded-lg bg-[#120d0a] border border-[#10b981]/20 overflow-hidden" style="width:{WAVE_W}px;opacity:{bandDim('A')};" title="Télémétrie Deck A • {telModeLabel}">
     <span class="absolute left-1.5 top-0.5 z-10 font-mono text-[7px] uppercase tracking-widest text-[#34d399] whitespace-nowrap pointer-events-none select-none">{telModeLabel} • A</span>
-    <div class="absolute inset-x-1 z-0" style="top:22.5px;border-top:1px dashed rgba(150,170,180,0.25);"></div>
+    <div class="absolute inset-x-1 z-0" style="top:{TEL_BPM_REF_Y}px;border-top:1px dashed rgba(150,170,180,0.3);" title="BPM global de référence"></div>
     <svg class="absolute inset-0 w-full h-full z-10 pointer-events-none" width={WAVE_W} height="48" viewBox={`0 0 ${WAVE_W} 48`} preserveAspectRatio="none"><polyline points={telPoly('A')} fill="none" stroke="rgba(16,185,129,0.9)" stroke-width="1.5" opacity="0.9" /></svg>
     {#if mixerStore.beatgridTelemetryMode === 'tempo'}
       {#if Math.abs(currentBpmTele('A') - refMeanBpm('A')) > 0.5}
@@ -765,6 +788,7 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
     {/if}
     <div class="absolute inset-y-0 left-1/2 w-[2px] bg-[#edbf7a] shadow-[0_0_6px_#edbf7a] z-30 pointer-events-none"></div>
   </div>
+  {/if}
 <!-- Ligne centrale de détection de conflit -->
   {#if conflict === 'fusion'}
     <div class="flex items-center justify-center gap-2 px-space-sm py-0.5 rounded border border-emerald-500/30 bg-emerald-500/10 text-emerald-300">
@@ -776,11 +800,15 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
       {#if mixerStore.deckA.stemsCalibrated || mixerStore.deckB.stemsCalibrated}
         <span class="ml-1 inline-flex items-center gap-1 rounded border border-[#e0a860]/40 bg-[#e0a860]/10 px-1 py-0.5 font-label-sm text-[8px] font-bold tracking-widest text-[#f0cf8d] uppercase shrink-0 whitespace-nowrap" title="BPM (drums) & clé Camelot (other+bass) recalibrés par HTDemucs">✦ Calibré Stems</span>
       {/if}
+      <!-- ALC-299 : INVERSER intégré au bandeau central, touche secondaire (plus de ligne séparée) -->
+      <button type="button" class="venezia-key vz-key-compact shrink-0 ml-1 font-bold uppercase tracking-wider text-[#edbf7a] whitespace-nowrap" disabled={!mixerStore.deckA.filePath && !mixerStore.deckB.filePath} title="Échanger les morceaux et réglages entre la Platine A et la Platine B" onclick={() => void mixerStore.swapDecks()}>⇄ Inverser A ↔ B</button>
     </div>
   {:else}
     <div class="flex items-center justify-center gap-2 px-space-sm py-0.5 rounded border border-[#b87333]/50 bg-[#b87333]/15 text-[#e0a860] animate-pulse">
       <span class="material-symbols-outlined text-[11px]">warning</span>
       <span class="font-label-sm text-[8px] font-bold uppercase tracking-widest">⚠ Conflit Voix Détecté</span>
+      <!-- ALC-299 : INVERSER intégré au bandeau central, touche secondaire -->
+      <button type="button" class="venezia-key vz-key-compact shrink-0 font-bold uppercase tracking-wider text-[#edbf7a] whitespace-nowrap" disabled={!mixerStore.deckA.filePath && !mixerStore.deckB.filePath} title="Échanger les morceaux et réglages entre la Platine A et la Platine B" onclick={() => void mixerStore.swapDecks()}>⇄ Inverser A ↔ B</button>
     </div>
   {/if}
 
@@ -805,12 +833,11 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
     </div>
   {/if}
 
-  <div class="flex justify-center py-0.5">
-    <button type="button" onclick={() => void mixerStore.swapDecks()} disabled={!mixerStore.deckA.filePath && !mixerStore.deckB.filePath} title="Échanger les morceaux et réglages entre la Platine A et la Platine B" class="h-8 px-4 rounded bg-gradient-to-b from-[#edbf7a] to-[#9a6f2f] text-[#120d0a] text-[10px] font-bold uppercase tracking-widest whitespace-nowrap shadow-[0_2px_6px_rgba(0,0,0,0.7)] hover:brightness-110 disabled:opacity-40">⇄ INVERSER A ↔ B</button>
-  </div>
+  <!-- ALC-299 : la ligne séparée du gros bouton doré INVERSER A ↔ B est supprimée ;
+       la touche compacte vit désormais dans le bandeau central (Fusion / Conflit). -->
 
   <!-- Ruban B -->
-  <div class="relative h-[115px] rounded-lg bg-[#120d0a] border border-[#3b82f6]/25 overflow-hidden" style="width:{WAVE_W}px;">
+  <div class="relative h-[115px] min-h-[110px] rounded-lg bg-[#120d0a] border border-[#3b82f6]/25 overflow-hidden" style="width:{WAVE_W}px;">
     <span class="absolute left-2 top-1 z-20 rounded border border-[#38bdf8]/50 bg-[#38bdf8]/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold tracking-widest text-[#7dd3fc] pointer-events-none">PLATINE B • {deckVoicesLabel('B')}</span>
     {#if ostMarkersVisible('B')}
       <span class="absolute right-2 top-1 z-20 flex items-center gap-1 rounded border border-[#b87333]/60 bg-[#b87333]/20 px-1.5 py-0.5 font-mono text-[8px] font-bold tracking-widest text-[#e0a860] pointer-events-none whitespace-nowrap"><span class="material-symbols-outlined text-[10px]" aria-hidden="true">movie</span>Profil Ost • Ancrage Climax</span>
@@ -845,13 +872,13 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
         <span class="absolute top-7 -translate-x-1/2 z-10 font-mono text-[11px] font-semibold leading-none text-[#ecd9ad]" style="left:{mm.x / WAVE_W * 100}%;">{mm.m}</span>
       {/if}
     {/each}
-    {#each arrCueSlots('B') as cd (cd.key)}
-      <div class="absolute inset-y-0 w-[2px] z-20 pointer-events-none" style="left:{cd.x}px;background:linear-gradient(to bottom,#e0a860,#8c6d3f);"></div>
-      <div class="absolute top-0 -translate-x-1/2 z-20 pointer-events-none" style="left:{cd.x}px;"><span class="vz-arr-marker">M{cd.bar}{cd.label ? ` • ${cd.label}` : ''}</span></div>
-    {/each}
-    {#each envelopeBars('B') as bar (bar.key)}
-      <div class="absolute w-[2px] z-20 pointer-events-none" style="left:{bar.x}px;bottom:28px;height:{bar.h}px;background:linear-gradient(to bottom,#38bdf8 0%,rgba(56,189,248,0.12) 100%);border-top:1px solid rgba(56,189,248,0.85);"></div>
-    {/each}
+    <canvas
+      class="absolute inset-0 z-0 w-full h-full pointer-events-none"
+      width={WAVE_W}
+      height={RIBBON_H}
+      bind:this={canvasB}
+      aria-hidden="true"
+    ></canvas>
     <div class="absolute bottom-1 inset-x-1 h-6 z-20">
       {#each beatsFor('B') as bt (bt.key)}
         <span class="absolute rounded-full pointer-events-none {bt.beat === 1 ? 'w-2.5 h-2.5 bg-[#edbf7a] shadow-[0_0_6px_#edbf7a]' : 'w-1.5 h-1.5 bg-[#3b82f6]/70'}" style="left:{bt.x / WAVE_W * 100}%;bottom:{bt.beat === 1 ? '-2px' : '1px'};"></span>
@@ -859,10 +886,11 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
     </div>
     <span class="absolute bottom-0.5 left-1 font-mono text-[6px] uppercase tracking-widest text-outline/60 pointer-events-none">1 2 3 4</span>
   </div>
-<!-- ALC-224 : espace télémétrique Deck B (bleu électrique) -->
+<!-- ALC-224 : espace télémétrique Deck B (bleu électrique) — ALC-299 : replié par défaut -->
+  {#if courbeVisible}
   <div class="relative h-11 rounded-lg bg-[#120d0a] border border-[#3b82f6]/20 overflow-hidden" style="width:{WAVE_W}px;opacity:{bandDim('B')};" title="Télémétrie Deck B • {telModeLabel}">
     <span class="absolute left-1.5 top-0.5 z-10 font-mono text-[7px] uppercase tracking-widest text-[#7dd3fc] whitespace-nowrap pointer-events-none select-none">{telModeLabel} • B</span>
-    <div class="absolute inset-x-1 z-0" style="top:22.5px;border-top:1px dashed rgba(150,170,180,0.25);"></div>
+    <div class="absolute inset-x-1 z-0" style="top:{TEL_BPM_REF_Y}px;border-top:1px dashed rgba(150,170,180,0.3);" title="BPM global de référence"></div>
     <svg class="absolute inset-0 w-full h-full z-10 pointer-events-none" width={WAVE_W} height="48" viewBox={`0 0 ${WAVE_W} 48`} preserveAspectRatio="none"><polyline points={telPoly('B')} fill="none" stroke="rgba(59,130,246,0.9)" stroke-width="1.5" opacity="0.9" /></svg>
     {#if mixerStore.beatgridTelemetryMode === 'tempo'}
       {#if Math.abs(currentBpmTele('B') - refMeanBpm('B')) > 0.5}
@@ -875,210 +903,234 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
     {/if}
     <div class="absolute inset-y-0 left-1/2 w-[2px] bg-[#edbf7a] shadow-[0_0_6px_#edbf7a] z-30 pointer-events-none"></div>
   </div>
+  {/if}
 <!-- Zone basse : PUPITRE horloger Venezia 1889 — ALC-230 -->
   <div class="venezia-chassis vz-pupitre flex flex-col">
-    <!-- ROW 1 / ROW 2 : HOT CUES A|B puis LOOP A/B·TEMPS — 12 colonnes partagées + diviseur gravé -->
-    <div class="relative grid grid-cols-12 gap-x-2 gap-y-1.5 min-w-0">
-      <div class="vz-divider-v" aria-hidden="true"></div>
-
-      <!-- HOT CUES A (cols 1-6, émeraude) -->
-      <div class="col-span-6 flex flex-col gap-1 min-w-0" style="--vz-cue: var(--vz-ch-a);">
-        <span class="vz-group-caption" style="color: var(--vz-cue);">Hot Cues A</span>
-        <div class="grid grid-cols-2 gap-1 min-w-0">
-          {#each CUES as label, i (label)}
-            <div class="vz-cuepad">
-              <button
-                type="button"
-                class="vz-cue-set"
-                data-set={mixerStore.deckA.hotCues[i] >= 0 || undefined}
-                data-live={cuePlaying('A', i) || undefined}
-                aria-disabled={!mixerStore.deckA.filePath || undefined}
-                title={mixerStore.deckA.hotCues[i] >= 0 ? `Re-poser ${label} à ${cueTime('A', i)}` : `Poser ${label}`}
-                onclick={() => { if (mixerStore.deckA.filePath) mixerStore.setHotCue('A', i); }}
-              >
-                <span class="vz-led-cue" data-on={mixerStore.deckA.hotCues[i] >= 0 || undefined}></span>
-                <span class="vz-cue-name">{i + 1}-{label}</span>
-                {#if mixerStore.deckA.hotCues[i] >= 0}<span class="vz-cue-time">{cueTime('A', i)}</span>{/if}
-              </button>
-              <button
-                type="button"
-                class="vz-cue-play"
-                aria-label={`Rappeler ${label}`}
-                title={`Rappeler ${label}${mixerStore.deckA.hotCues[i] >= 0 ? ' à ' + cueTime('A', i) : ''}`}
-                aria-disabled={mixerStore.deckA.hotCues[i] < 0 || !mixerStore.deckA.filePath || undefined}
-                onclick={() => mixerStore.recallHotCue('A', i)}
-              ><span class="material-symbols-outlined vz-cue-play-ico" aria-hidden="true">play_arrow</span></button>
-            </div>
-          {/each}
-        </div>
-      </div>
-
-      <!-- HOT CUES B (cols 7-12, bleu électrique) -->
-      <div class="col-span-6 flex flex-col gap-1 min-w-0" style="--vz-cue: var(--vz-ch-b);">
-        <span class="vz-group-caption" style="color: var(--vz-cue);">Hot Cues B</span>
-        <div class="grid grid-cols-2 gap-1 min-w-0">
-          {#each CUES as label, i (label)}
-            <div class="vz-cuepad">
-              <button
-                type="button"
-                class="vz-cue-set"
-                data-set={mixerStore.deckB.hotCues[i] >= 0 || undefined}
-                data-live={cuePlaying('B', i) || undefined}
-                aria-disabled={!mixerStore.deckB.filePath || undefined}
-                title={mixerStore.deckB.hotCues[i] >= 0 ? `Re-poser ${label} à ${cueTime('B', i)}` : `Poser ${label}`}
-                onclick={() => { if (mixerStore.deckB.filePath) mixerStore.setHotCue('B', i); }}
-              >
-                <span class="vz-led-cue" data-on={mixerStore.deckB.hotCues[i] >= 0 || undefined}></span>
-                <span class="vz-cue-name">{i + 1}-{label}</span>
-                {#if mixerStore.deckB.hotCues[i] >= 0}<span class="vz-cue-time">{cueTime('B', i)}</span>{/if}
-              </button>
-              <button
-                type="button"
-                class="vz-cue-play"
-                aria-label={`Rappeler ${label}`}
-                title={`Rappeler ${label}${mixerStore.deckB.hotCues[i] >= 0 ? ' à ' + cueTime('B', i) : ''}`}
-                aria-disabled={mixerStore.deckB.hotCues[i] < 0 || !mixerStore.deckB.filePath || undefined}
-                onclick={() => mixerStore.recallHotCue('B', i)}
-              ><span class="material-symbols-outlined vz-cue-play-ico" aria-hidden="true">play_arrow</span></button>
-            </div>
-          {/each}
-        </div>
-      </div>
-
-      <!-- LOOP A · TEMPS (cols 1-6) -->
-      <div class="col-span-6 flex flex-col gap-1 min-w-0">
-        <span class="vz-group-caption">Loop A · Temps</span>
-        <div class="flex items-stretch gap-1 min-w-0">
-          {#each LOOPS as l (l)}
-            <VzKey size="sm" tier="ghost" pressed={mixerStore.deckA.loopBeats === l} ledColor="var(--vz-ch-a)" disabled={!mixerStore.deckA.filePath} reason="Charger la platine A" onclick={() => mixerStore.setLoop('A', l)}>{l === 0.5 ? '½' : l}</VzKey>
-          {/each}
-          <VzKey size="sm" tier="ghost" icon="close" ariaLabel="Sortir de la boucle" disabled={mixerStore.deckA.loopBeats === null} reason="Aucune boucle active" onclick={() => mixerStore.setLoop('A', null)}></VzKey>
-        </div>
-      </div>
-
-      <!-- LOOP B · TEMPS (cols 7-12) -->
-      <div class="col-span-6 flex flex-col gap-1 min-w-0">
-        <span class="vz-group-caption">Loop B · Temps</span>
-        <div class="flex items-stretch gap-1 min-w-0">
-          {#each LOOPS as l (l)}
-            <VzKey size="sm" tier="ghost" pressed={mixerStore.deckB.loopBeats === l} ledColor="var(--vz-ch-b)" disabled={!mixerStore.deckB.filePath} reason="Charger la platine B" onclick={() => mixerStore.setLoop('B', l)}>{l === 0.5 ? '½' : l}</VzKey>
-          {/each}
-          <VzKey size="sm" tier="ghost" icon="close" ariaLabel="Sortir de la boucle" disabled={mixerStore.deckB.loopBeats === null} reason="Aucune boucle active" onclick={() => mixerStore.setLoop('B', null)}></VzKey>
-        </div>
-      </div>
+    <!-- ALC-299 : pupitre scindé en 2 onglets compacts — Mashup & IA (défaut) | Cues & Loops.
+         Aucun handler, aucun raccourci et aucune logique ne sont supprimés : les commandes sont
+         seulement réparties par usage (workflow principal vs reglages manuels fins). -->
+    <div class="vz-tabs" role="tablist" aria-label="Pupitre Beatgrid">
+      <button type="button" role="tab" id="vz-tab-mashup" aria-selected={pupitreTab === 'mashup'} aria-controls="vz-panel-mashup" class={pupitreTab === 'mashup' ? 'on' : ''} onclick={() => (pupitreTab = 'mashup')}><span class="material-symbols-outlined vz-rail-icon" aria-hidden="true">auto_awesome</span>Mashup &amp; IA</button>
+      <button type="button" role="tab" id="vz-tab-cues" aria-selected={pupitreTab === 'cues'} aria-controls="vz-panel-cues" class={pupitreTab === 'cues' ? 'on' : ''} onclick={() => (pupitreTab = 'cues')}><span class="material-symbols-outlined vz-rail-icon" aria-hidden="true">album</span>Cues &amp; Loops</button>
     </div>
-    <!-- Règle gravée -->
-    <div class="vz-rule"></div>
 
-    <!-- 01 · PRÉPARER -->
-    <div class="flex flex-col gap-1.5 min-w-0">
-      <div class="vz-group-head">
-        <span class="vz-group-caption">01 · Préparer</span>
-        <span class="vz-rule flex-1"></span>
-        {#if needAB}<span id={reqAbPreparer} class="vz-required">Requiert A + B</span>{/if}
-      </div>
-      <div class="grid grid-cols-[2fr_0.7fr_0.7fr_1fr_1fr] gap-2 min-w-0">
-        <VzKey tier="secondary" icon="straighten" disabled={needAB} reason="Charger les platines A et B" reasonId={reqAbPreparer} onclick={() => { mixerStore.alignTempoAndPhase(); flashConfirm(); }}>Aligner Tempo &amp; Phase</VzKey>
-        <!-- ALC-253-3 : Beat Nudge ±1 temps — recalage vocal instantané sans couper le son -->
-        <VzKey tier="ghost" icon="fast_rewind" disabled={needAB} reason="Recalage vocal −1 temps (Beat Nudge)" reasonId={reqAbPreparer} onclick={() => { mixerStore.nudgeVocalPhaseBeats(-1); flashConfirm(); }}>◄ −1T</VzKey>
-        <VzKey tier="ghost" icon="fast_forward" disabled={needAB} reason="Recalage vocal +1 temps (Beat Nudge)" reasonId={reqAbPreparer} onclick={() => { mixerStore.nudgeVocalPhaseBeats(1); flashConfirm(); }}>+1T ►</VzKey>
-        <VzKey tier="ghost" icon="replay" disabled={!startSaved} reason="Lancer A + B d'abord" onclick={returnToCue}>Retour Calage</VzKey>
-        <VzKey tier="ghost" icon="restart_alt" disabled={!mixerStore.deckA.filePath && !mixerStore.deckB.filePath} reason="Charger au moins une platine" reasonId={needAB ? reqAbPreparer : undefined} onclick={() => { mixerStore.resetDeckStems('BOTH'); flashReset(); }}>Reset Stems</VzKey>
-      </div>
-      {#if alignedFlash}<span class="vz-flash">✓ Tempo &amp; phase alignés</span>{/if}
-      {#if resetFlash}<span class="vz-flash">✓ Stems réinitialisés</span>{/if}
-    </div>
-    <!-- 02 · JOUER -->
-    <div class="flex flex-col gap-1.5 min-w-0">
-      <div class="vz-group-head">
-        <span class="vz-group-caption">02 · Jouer</span>
-        <span class="vz-rule flex-1"></span>
-        {#if needAB}<span id={reqAbJouer} class="vz-required">Requiert A + B</span>{/if}
-      </div>
-      <div class="grid grid-cols-[2fr_1fr_1fr_1fr] gap-2 min-w-0">
-        <VzKey tier="secondary" icon={launchPressed ? 'pause' : 'play_arrow'} ledColor="var(--vz-brass-text)" pressed={launchPressed} disabled={needAB} reason="Charger les platines A et B" reasonId={reqAbJouer} onclick={toggleLaunchPause}>{launchPressed ? 'Pause A + B' : 'Lancer A + B'}</VzKey>
-        <VzKey tier="ghost" icon="record_voice_over" pressed={autoVoxPressed} disabled={needAB} reason="Charger les platines A et B" reasonId={reqAbJouer} onclick={() => mixerStore.launchAutoVocalSync()}>Auto Voix</VzKey>
-        <VzKey tier="ghost" icon="mic" pressed={instVoixPressed} disabled={needAB} reason="Charger les platines A et B" reasonId={reqAbJouer} onclick={manualHandler}>Inst → Voix</VzKey>
-        <VzKey tier="ghost" icon="sync_alt" pressed={relayPressed} disabled={mixerStore.deckA.stemsStatus !== 'ready' || mixerStore.deckB.stemsStatus !== 'ready'} reason="Préparer les stems (extraction IA) sur A et B" onclick={() => mixerStore.toggleVocalRelayStep()}>{relayButtonLabel.replace(/^[⇄⏳] */, '')}</VzKey>
-      </div>
-    </div>
-    <!-- 03 · MASHUP 1-CLIC -->
-    <div class="flex flex-col gap-1.5 min-w-0">
-      <div class="vz-group-head">
-        <span class="vz-group-caption">03 · Mashup 1‑Clic</span>
-        <button type="button" class="venezia-key h-7 px-2 gap-1 text-[9px] font-bold uppercase tracking-wider text-[#e0a860] whitespace-nowrap" title="Coller une partition d'arrangement JSON (Mode Chef d'Orchestre)" aria-label="Coller une partition d'arrangement JSON" onclick={() => void collerPartition()}><span class="material-symbols-outlined text-[12px]" aria-hidden="true">content_paste</span>Coller Partition</button>
-        <button type="button" class="venezia-key h-7 px-2 gap-1 text-[9px] font-bold uppercase tracking-wider text-[#e0a860] whitespace-nowrap" title="Générer une partition d'arrangement via l'IA Chef d'Orchestre (ou installer le module si absent)" aria-label="Générer une partition via l'IA Chef d'Orchestre" onclick={() => void genererChef()}><span class="material-symbols-outlined text-[12px]" aria-hidden="true">auto_awesome</span>Générer IA</button>
-        <span class="vz-rule flex-1"></span>
-        {#if needAB}<span id={reqAbMashup} class="vz-required">Requiert A + B</span>{/if}
-      </div>
-      {#if arrPasteOpen}
-        <div class="flex items-center gap-1.5 min-w-0">
-          <input bind:value={arrPasteText} placeholder="Collez le JSON de la partition…" class="min-w-0 flex-1 h-8 rounded border border-[#edbf7a]/40 bg-[#120d0a] px-2 font-mono text-[9px] text-[#edcf9a] placeholder:text-outline/50" onkeydown={(e) => { if (e.key === 'Enter') submitPartition(); }} />
-          <button type="button" class="venezia-key h-8 px-2 text-[9px] font-bold uppercase tracking-wider text-[#e0a860] whitespace-nowrap" onclick={submitPartition}><span class="material-symbols-outlined text-[12px]" aria-hidden="true">check</span>OK</button>
-          <button type="button" class="venezia-key h-8 w-8 text-[11px] text-outline" aria-label="Annuler le collage" onclick={() => { arrPasteOpen = false; arrPasteText = ''; }}>✕</button>
-        </div>
-      {/if}
-      {#if mixerStore.arrangementError}
-        <div class="flex items-center justify-between gap-2 px-2 py-1 rounded border border-red-500/40 bg-red-500/10">
-          <span class="font-mono text-[8px] font-bold uppercase tracking-widest text-[#ffb4ab] whitespace-nowrap truncate">⚠ {mixerStore.arrangementError}</span>
-          <button type="button" class="px-1 text-[10px] text-[#ffb4ab]" aria-label="Fermer l'erreur" onclick={() => { mixerStore.arrangementError = null; }}>✕</button>
-        </div>
-      {/if}
-      {#if mixerStore.activeArrangementScore}
-        <div class="flex items-center gap-2 px-2 py-1 rounded border border-[#edbf7a]/30 bg-[#edbf7a]/10 min-w-0">
-          <span class="material-symbols-outlined vz-rail-icon text-[#e0a860]" aria-hidden="true">music_note</span>
-          <span class="font-mono text-[9px] font-bold uppercase tracking-widest text-[#e0a860] whitespace-nowrap truncate">{mixerStore.activeArrangementScore.title}</span>
+    {#if pupitreTab === 'mashup'}
+      <div id="vz-panel-mashup" role="tabpanel" aria-labelledby="vz-tab-mashup" class="flex flex-col gap-1.5 min-w-0">
+        <!-- ═══ ALC-314 : PARCOURS GUIDÉ EN 3 ÉTAPES — un DJ amateur lit de haut en bas ═══ -->
+
+        <!-- ÉTAPE 1 · RYTHME : caler puis lancer les deux platines -->
+        <div class="vz-group-head">
+          <span class="vz-group-caption">Étape 1 · Rythme</span>
           <span class="vz-rule flex-1"></span>
-          <span class="font-mono text-[9px] font-bold tabular-nums text-[#edcf9a] whitespace-nowrap">{mixerStore.arrangementCurrentCueLabel ?? '—'}</span>
-          <button type="button" class="venezia-key h-7 px-2 gap-1 text-[9px] font-bold uppercase tracking-wider text-[#edbf7a] whitespace-nowrap" title="Exécuter la partition (démarrage simultané A + B)" onclick={() => void mixerStore.launchArrangementScore()}><span class="material-symbols-outlined text-[12px]" aria-hidden="true">play_arrow</span>Exécuter</button>
-          <div class="flex items-center gap-0.5" title="Noter la partition (1..5 étoiles)">
-            {#each [1, 2, 3, 4, 5] as n (n)}
-              <button type="button" class="vz-key w-4 h-5 {n <= saveRating ? 'text-[#edbf7a]' : 'text-outline/40'}" aria-label="{n} étoile(s)" onclick={() => (saveRating = n)}><span class="material-symbols-outlined text-[12px]" aria-hidden="true">{n <= saveRating ? 'star' : 'star_border'}</span></button>
-            {/each}
-          </div>
-          <button type="button" class="venezia-key h-7 px-2 gap-1 text-[9px] font-bold uppercase tracking-wider text-[#e0a860] whitespace-nowrap" title="Sauvegarder la partition dans la base d'apprentissage (arrangement_scores)" onclick={() => void sauverPartition()}><span class="material-symbols-outlined text-[12px]" aria-hidden="true">bookmark_add</span>Sauver</button>
-          {#if mixerStore.arrangementScorePlaying}
-            <button type="button" class="venezia-key h-7 px-2 gap-1 text-[9px] font-bold uppercase tracking-wider text-[#ffb4ab] whitespace-nowrap" title="Arrêter l'automatisation (sans couper l'audio)" onclick={() => mixerStore.stopArrangementScore()}><span class="material-symbols-outlined text-[12px]" aria-hidden="true">stop</span>Arrêter</button>
+          <!-- ALC-325/326 : cohérence d'octave du Deck B — BPM brut hors octave (×1,5 / ×2 / ÷2) :
+               on affiche le BPM RÉELLEMENT utilisé par le moteur. Placée DANS la ligne de titre
+               d'Étape 1 : information nouvelle, zéro hauteur verticale ajoutée (h-screen préservé). -->
+          {#if mixerStore.bpmOctaveB?.folded}
+            <span
+              class="vz-octave-chip"
+              data-severe={mixerStore.bpmOctaveB.severe ? 'true' : 'false'}
+              data-testid="deckb-octave-chip"
+              title={`Deck B : BPM brut ${mixerStore.bpmOctaveB.rawBpm.toFixed(1)} replié sur l'octave de A (facteur ${mixerStore.bpmOctaveB.octaveFactor})${mixerStore.bpmOctaveB.severe ? ` — écart natif ${mixerStore.bpmOctaveB.nativeDeltaPct} %` : ''}`}
+            >
+              <span class="material-symbols-outlined vz-octave-ico" aria-hidden="true">graphic_eq</span>
+              B {mixerStore.bpmOctaveB.note}
+              {#if mixerStore.bpmOctaveB.severe}<span class="vz-octave-warn">ÉCART {mixerStore.bpmOctaveB.nativeDeltaPct} %</span>{/if}
+            </span>
           {/if}
-          <button type="button" class="venezia-key h-7 w-7 text-[11px] text-outline" aria-label="Effacer la partition chargée" title="Effacer la partition chargée" onclick={() => mixerStore.clearArrangementScore()}><span class="material-symbols-outlined text-[12px]" aria-hidden="true">close</span></button>
+          {#if needAB}<span id={reqAbPreparer} class="vz-required">Requiert A + B</span>{/if}
         </div>
-      {/if}
-      <div class="grid grid-cols-[2fr_1fr] gap-2 min-w-0 items-stretch">
-        <div class="flex items-stretch gap-2 min-w-0">
-          <div class="flex-1 min-w-0">
-            <VzKey
-              expand
-              tier="hero"
-              icon="auto_awesome"
-              ledColor="var(--vz-brass-hi)"
-              disabled={needAB || mashRunning}
-              loading={mashRunning}
-              loadingValue={mashProgress}
-              ready={bothLoaded && !mashRunning}
-              reason={mashRunning ? 'Mashup en cours — Annuler pour reprendre la main' : 'Charger les platines A et B'}
-              reasonId={needAB ? reqAbMashup : undefined}
-              onclick={() => void mixerStore.runFullAutoMashup(autoMashupMode, false)}
-            >{mashRunning ? `Étape ${mixerStore.autoMashupPipelineState.stepIndex}/5 · Auto-Mashup 1‑Clic` : 'Auto-Mashup 1‑Clic'}</VzKey>
+        <div class="grid grid-cols-[1.3fr_1fr_0.46fr_0.46fr] gap-2 min-w-0">
+          <VzKey tier="secondary" icon="straighten" disabled={needAB} reason="Charger les platines A et B" reasonId={reqAbPreparer} onclick={() => { mixerStore.alignTempoAndPhase(); flashConfirm(); }}>Aligner Tempo &amp; Phase</VzKey>
+          <VzKey tier="secondary" icon={launchPressed ? 'pause' : 'play_arrow'} ledColor="var(--vz-brass-text)" pressed={launchPressed} disabled={needAB} reason="Charger les platines A et B" reasonId={reqAbPreparer} onclick={toggleLaunchPause}>{launchPressed ? 'Pause A + B' : '▶ Lancer A + B'}</VzKey>
+          <!-- ALC-318 : Beat Nudge de la Platine B (±1 temps = 60/BPM) — rattrape en un clic une
+               entrée vocale en levée (anacrouse) sans couper le son (seek échantillon-près). -->
+          <VzKey tier="ghost" icon="keyboard_double_arrow_left" disabled={!mixerStore.deckB.filePath} reason="Charger la platine B" onclick={() => mixerStore.nudgeDeckBPhaseBeats(-1)}>◄ -1 tps</VzKey>
+          <VzKey tier="ghost" icon="keyboard_double_arrow_right" disabled={!mixerStore.deckB.filePath} reason="Charger la platine B" onclick={() => mixerStore.nudgeDeckBPhaseBeats(1)}>+1 tps ►</VzKey>
+        </div>
+        {#if alignedFlash}<span class="vz-flash">✓ Tempo &amp; phase alignés</span>{/if}
+
+        <!-- ÉTAPE 2 · RECETTE : qui garde la musique, qui apporte la voix, et dans quel style -->
+        <div class="vz-group-head">
+          <span class="vz-group-caption">Étape 2 · Recette</span>
+          <span class="vz-rule flex-1"></span>
+          <span class="vz-recipe-hint" title={mixerStore.mashupRecipeReason || 'Recette Mashup — la télémétrie HTDemucs recommande automatiquement le meilleur contraste vocal/instrumental'}>{mixerStore.mashupRecipeManual ? 'choix manuel' : 'recommandée'}</span>
+        </div>
+        <div class="grid grid-cols-[2.1fr_1fr] gap-2 min-w-0 items-center">
+          <div class="venezia-switch-rail vz-recipe-rail min-w-0 overflow-hidden" title={mixerStore.mashupRecipeReason || 'Recette Mashup — la télémétrie HTDemucs recommande automatiquement le meilleur contraste vocal/instrumental'}>
+            <button type="button" class={autoMashupMode === 'instA_vocB' ? 'on' : ''} onclick={() => { mixerStore.mashupRecipeManual = true; autoMashupMode = 'instA_vocB'; }} title="La platine A garde la musique, la platine B apporte la voix (recette verrouillée manuellement)" aria-label="Musique A + Voix B"><span class="vz-rail-deck" aria-hidden="true">A</span><span class="material-symbols-outlined vz-rail-ico" aria-hidden="true">music_note</span><span class="vz-rail-plus" aria-hidden="true">+</span><span class="vz-rail-deck" aria-hidden="true">B</span><span class="material-symbols-outlined vz-rail-ico" aria-hidden="true">mic</span></button>
+            <button type="button" class={autoMashupMode === 'vocA_instB' ? 'on' : ''} onclick={() => { mixerStore.mashupRecipeManual = true; autoMashupMode = 'vocA_instB'; }} title="La platine A garde la voix, la platine B apporte la musique (recette verrouillée manuellement)" aria-label="Voix A + Musique B"><span class="vz-rail-deck" aria-hidden="true">A</span><span class="material-symbols-outlined vz-rail-ico" aria-hidden="true">mic</span><span class="vz-rail-plus" aria-hidden="true">+</span><span class="vz-rail-deck" aria-hidden="true">B</span><span class="material-symbols-outlined vz-rail-ico" aria-hidden="true">music_note</span></button>
           </div>
-          {#if mashRunning || mixerStore.autoMashupPipelineState.readyToSaveDuo}
-            <VzKey tier="ghost" icon={mashRunning ? 'close' : 'star'} ariaLabel={mashRunning ? 'Annuler le mashup en cours' : 'Sauvegarder le duo'} onclick={mashRunning ? () => mixerStore.cancelFullAutoMashup() : () => mixerStore.saveCurrentAutoMashupDuo()}>{mashRunning ? 'Annuler' : 'Sauvegarder Duo'}</VzKey>
-          {/if}
+          <div class="venezia-switch-rail vz-profile-rail" role="group" aria-label="Style de mashup">
+            <button type="button" class={mixerStore.mashupStyleProfile === 'standard' ? 'on' : ''} title={mixerStore.ostProfileManual ? 'Profil Club — style club standard (choix manuel)' : 'Profil Club — style club standard'} aria-label="Profil Club" onclick={() => mixerStore.setMashupStyleProfile('standard')}><span class="material-symbols-outlined vz-rail-ico" aria-hidden="true">nightlife</span></button>
+            <button type="button" class={mixerStore.mashupStyleProfile === 'ost-cinema' ? 'on' : ''} title={mixerStore.ostProfileManual ? 'Profil Cinéma / OST — ducking orchestral + ancrage de climax (choix manuel)' : 'Profil Cinéma / OST — ducking orchestral + ancrage de climax (détecté automatiquement par le genre de la piste)'} aria-label="Profil Cinéma / OST" onclick={() => mixerStore.setMashupStyleProfile('ost-cinema')}><span class="material-symbols-outlined vz-rail-ico" aria-hidden="true">movie</span></button>
+          </div>
         </div>
-        <div class="flex flex-col gap-1 min-w-0">
-          <div class="flex items-center justify-between gap-1 min-w-0">
-            <span class="vz-group-caption">Recette</span>
-            <div class="venezia-switch-rail vz-profile-rail" role="group" aria-label="Profil mashup">
-              <button type="button" class={mixerStore.mashupStyleProfile === 'standard' ? 'on' : ''} title={mixerStore.ostProfileManual ? 'Profil club standard (choix manuel)' : 'Profil club standard'} onclick={() => mixerStore.setMashupStyleProfile('standard')}>Club</button>
-              <button type="button" class={mixerStore.mashupStyleProfile === 'ost-cinema' ? 'on' : ''} title={mixerStore.ostProfileManual ? 'Profil OST / Cinéma — ducking orchestral + ancrage de climax (choix manuel)' : 'Profil OST / Cinéma — ducking orchestral + ancrage de climax (détecté automatiquement par le genre de la piste)'} onclick={() => mixerStore.setMashupStyleProfile('ost-cinema')}><span class="material-symbols-outlined vz-rail-icon" aria-hidden="true">movie</span>Ost</button>
+
+        <!-- ALC-338 : bascule directe « VOIX A + INST A (COUPER B) » — l'import/collage et l'édition
+             de partition vivent désormais dans 03 • ORGUE (ALC-351). -->
+        <div class="grid grid-cols-1 gap-2 min-w-0 items-stretch">
+          <VzKey
+            expand
+            tier="secondary"
+            icon="mic"
+            ledColor="#34d399"
+            pressed={mixerStore.isDeckAVocalSoloActive}
+            disabled={needAB || mixerStore.deckA.stemsStatus !== 'ready' || mixerStore.deckB.stemsStatus !== 'ready'}
+            reason="Préparer les stems (extraction IA) sur A et B"
+            ariaLabel={mixerStore.isDeckAVocalSoloActive ? 'Voix A + instrumentaux A actifs, voix B coupée — cliquer pour restaurer la voix B' : 'Activer la voix A avec ses instrumentaux et couper la voix B'}
+            onclick={() => mixerStore.switchToFullDeckAVocalsCutB()}
+          >VOIX A + INST A (COUPER B)</VzKey>
+        </div>
+        <!-- ═══ ALC-314 : TIROIR « OUTILS AVANCÉS » — fermé par défaut (Échap pour refermer) ═══ -->
+        <button
+          type="button"
+          class="vz-advanced-toggle {arrAdvOpen ? 'on' : ''}"
+          aria-expanded={arrAdvOpen}
+          aria-controls="vz-advanced-panel"
+          onclick={() => (arrAdvOpen = !arrAdvOpen)}
+        >
+          <span class="material-symbols-outlined text-[12px]" aria-hidden="true">settings</span>
+          Outils avancés
+          <span class="material-symbols-outlined text-[13px]" aria-hidden="true">{arrAdvOpen ? 'expand_less' : 'expand_more'}</span>
+        </button>
+        {#if arrAdvOpen}
+          <div id="vz-advanced-panel" class="vz-advanced-panel flex flex-col gap-1.5 min-w-0">
+            <div class="flex items-stretch gap-2 min-w-0">
+              <div class="flex-1 min-w-0">
+                <VzKey
+                  expand
+                  tier="secondary"
+                  icon={mashRunning ? 'progress_activity' : 'auto_awesome'}
+                  loading={mashRunning}
+                  loadingValue={mashProgress}
+                  ready={bothLoaded && !mashRunning}
+                  disabled={needAB || mashRunning}
+                  reason={mashRunning ? 'Mashup en cours — Annuler pour reprendre la main' : 'Charger les platines A et B'}
+                  reasonId={needAB ? reqAbMashup : undefined}
+                  onclick={() => void mixerStore.runFullAutoMashup(autoMashupMode, false)}
+                >{mashRunning ? `Étape ${mixerStore.autoMashupPipelineState.stepIndex}/5 · Auto-Mashup 1‑Clic` : 'Auto-Mashup 1‑Clic (pipeline complet)'}</VzKey>
+              </div>
+              {#if mashRunning || mixerStore.autoMashupPipelineState.readyToSaveDuo}
+                <VzKey tier="ghost" icon={mashRunning ? 'close' : 'star'} ariaLabel={mashRunning ? 'Annuler le mashup en cours' : 'Sauvegarder le duo'} onclick={mashRunning ? () => mixerStore.cancelFullAutoMashup() : () => mixerStore.saveCurrentAutoMashupDuo()}>{mashRunning ? 'Annuler' : 'Sauvegarder Duo'}</VzKey>
+              {/if}
+              <button type="button" class="venezia-key h-full w-8 text-[#cdbfa6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#edbf7a]" title="Configurer l'IA Chef d'Orchestre — clé OpenRouter, modèle, mode hors-ligne" aria-label="Configurer l'IA Chef d'Orchestre" onclick={openChefAiModal}><span class="material-symbols-outlined text-[12px]" aria-hidden="true">tune</span></button>
+            </div>
+            <span class="vz-advanced-hint">Commandes expertes : prompt &amp; modèle IA et pipeline Auto‑Mashup complet.</span>
+          </div>
+        {/if}
+      </div>
+    {:else}
+      <div id="vz-panel-cues" role="tabpanel" aria-labelledby="vz-tab-cues" class="flex flex-col gap-1.5 min-w-0">
+        <!-- ROW 1 / ROW 2 : HOT CUES A|B puis LOOP A/B·TEMPS — 12 colonnes partagées + diviseur gravé -->
+        <div class="relative grid grid-cols-12 gap-x-2 gap-y-1.5 min-w-0">
+          <div class="vz-divider-v" aria-hidden="true"></div>
+
+          <!-- HOT CUES A (cols 1-6, émeraude) -->
+          <div class="col-span-6 flex flex-col gap-1 min-w-0" style="--vz-cue: var(--vz-ch-a);">
+            <span class="vz-group-caption" style="color: var(--vz-cue);">Hot Cues A</span>
+            <div class="grid grid-cols-2 gap-1 min-w-0">
+              {#each CUES as label, i (label)}
+                <div class="vz-cuepad">
+                  <button
+                    type="button"
+                    class="vz-cue-set"
+                    data-set={mixerStore.deckA.hotCues[i] >= 0 || undefined}
+                    data-live={cuePlaying('A', i) || undefined}
+                    aria-disabled={!mixerStore.deckA.filePath || undefined}
+                    title={mixerStore.deckA.hotCues[i] >= 0 ? `Re-poser ${label} a ${cueTime('A', i)}` : `Poser ${label}`}
+                    onclick={() => { if (mixerStore.deckA.filePath) mixerStore.setHotCue('A', i); }}
+                  >
+                    <span class="vz-led-cue" data-on={mixerStore.deckA.hotCues[i] >= 0 || undefined}></span>
+                    <span class="vz-cue-name">{i + 1}-{label}</span>
+                    {#if mixerStore.deckA.hotCues[i] >= 0}<span class="vz-cue-time">{cueTime('A', i)}</span>{/if}
+                  </button>
+                  <button
+                    type="button"
+                    class="vz-cue-play"
+                    aria-label={`Rappeler ${label}`}
+                    title={`Rappeler ${label}${mixerStore.deckA.hotCues[i] >= 0 ? ' a ' + cueTime('A', i) : ''}`}
+                    aria-disabled={mixerStore.deckA.hotCues[i] < 0 || !mixerStore.deckA.filePath || undefined}
+                    onclick={() => mixerStore.recallHotCue('A', i)}
+                  ><span class="material-symbols-outlined vz-cue-play-ico" aria-hidden="true">play_arrow</span></button>
+                </div>
+              {/each}
             </div>
           </div>
-          <div class="venezia-switch-rail flex-1" title={mixerStore.mashupRecipeReason || 'Recette Mashup — la télémétrie HTDemucs recommande automatiquement le meilleur contraste vocal/instrumental'}>
-            <button type="button" class={autoMashupMode === 'instA_vocB' ? 'on' : ''} onclick={() => { mixerStore.mashupRecipeManual = true; autoMashupMode = 'instA_vocB'; }} title="Forcer : Instrumentale A + Voix B (recette verrouillée manuellement)">A:INST + B:VOIX</button>
-            <button type="button" class={autoMashupMode === 'vocA_instB' ? 'on' : ''} onclick={() => { mixerStore.mashupRecipeManual = true; autoMashupMode = 'vocA_instB'; }} title="Forcer : Voix A + Instrumentale B (recette verrouillée manuellement)">A:VOIX + B:INST</button>
+
+          <!-- HOT CUES B (cols 7-12, bleu électrique) -->
+          <div class="col-span-6 flex flex-col gap-1 min-w-0" style="--vz-cue: var(--vz-ch-b);">
+            <span class="vz-group-caption" style="color: var(--vz-cue);">Hot Cues B</span>
+            <div class="grid grid-cols-2 gap-1 min-w-0">
+              {#each CUES as label, i (label)}
+                <div class="vz-cuepad">
+                  <button
+                    type="button"
+                    class="vz-cue-set"
+                    data-set={mixerStore.deckB.hotCues[i] >= 0 || undefined}
+                    data-live={cuePlaying('B', i) || undefined}
+                    aria-disabled={!mixerStore.deckB.filePath || undefined}
+                    title={mixerStore.deckB.hotCues[i] >= 0 ? `Re-poser ${label} a ${cueTime('B', i)}` : `Poser ${label}`}
+                    onclick={() => { if (mixerStore.deckB.filePath) mixerStore.setHotCue('B', i); }}
+                  >
+                    <span class="vz-led-cue" data-on={mixerStore.deckB.hotCues[i] >= 0 || undefined}></span>
+                    <span class="vz-cue-name">{i + 1}-{label}</span>
+                    {#if mixerStore.deckB.hotCues[i] >= 0}<span class="vz-cue-time">{cueTime('B', i)}</span>{/if}
+                  </button>
+                  <button
+                    type="button"
+                    class="vz-cue-play"
+                    aria-label={`Rappeler ${label}`}
+                    title={`Rappeler ${label}${mixerStore.deckB.hotCues[i] >= 0 ? ' a ' + cueTime('B', i) : ''}`}
+                    aria-disabled={mixerStore.deckB.hotCues[i] < 0 || !mixerStore.deckB.filePath || undefined}
+                    onclick={() => mixerStore.recallHotCue('B', i)}
+                  ><span class="material-symbols-outlined vz-cue-play-ico" aria-hidden="true">play_arrow</span></button>
+                </div>
+              {/each}
+            </div>
+          </div>
+
+          <!-- LOOP A · TEMPS (cols 1-6) -->
+          <div class="col-span-6 flex flex-col gap-1 min-w-0">
+            <span class="vz-group-caption">Loop A · Temps</span>
+            <div class="flex items-stretch gap-1 min-w-0">
+              {#each LOOPS as l (l)}
+                <VzKey size="sm" tier="ghost" pressed={mixerStore.deckA.loopBeats === l} ledColor="var(--vz-ch-a)" disabled={!mixerStore.deckA.filePath} reason="Charger la platine A" onclick={() => mixerStore.setLoop('A', l)}>{l === 0.5 ? '½' : l}</VzKey>
+              {/each}
+              <VzKey size="sm" tier="ghost" icon="close" ariaLabel="Sortir de la boucle" disabled={mixerStore.deckA.loopBeats === null} reason="Aucune boucle active" onclick={() => mixerStore.setLoop('A', null)}></VzKey>
+            </div>
+          </div>
+
+          <!-- LOOP B · TEMPS (cols 7-12) -->
+          <div class="col-span-6 flex flex-col gap-1 min-w-0">
+            <span class="vz-group-caption">Loop B · Temps</span>
+            <div class="flex items-stretch gap-1 min-w-0">
+              {#each LOOPS as l (l)}
+                <VzKey size="sm" tier="ghost" pressed={mixerStore.deckB.loopBeats === l} ledColor="var(--vz-ch-b)" disabled={!mixerStore.deckB.filePath} reason="Charger la platine B" onclick={() => mixerStore.setLoop('B', l)}>{l === 0.5 ? '½' : l}</VzKey>
+              {/each}
+              <VzKey size="sm" tier="ghost" icon="close" ariaLabel="Sortir de la boucle" disabled={mixerStore.deckB.loopBeats === null} reason="Aucune boucle active" onclick={() => mixerStore.setLoop('B', null)}></VzKey>
+            </div>
           </div>
         </div>
+        <!-- Règle gravée -->
+        <div class="vz-rule"></div>
+
+        <!-- 03 · AJUSTEMENT MANUEL -->
+        <div class="vz-group-head">
+          <span class="vz-group-caption">03 · Ajustement manuel</span>
+          <span class="vz-rule flex-1"></span>
+          {#if needAB}<span class="vz-required">Requiert A + B</span>{/if}
+        </div>
+        <div class="grid grid-cols-[1fr_1fr_1fr_1fr] gap-2 min-w-0">
+          <VzKey tier="ghost" icon="fast_rewind" disabled={needAB} reason="Recalage vocal −1 temps (Beat Nudge)" onclick={() => { mixerStore.nudgeVocalPhaseBeats(-1); flashConfirm(); }}>◄ −1T</VzKey>
+          <VzKey tier="ghost" icon="fast_forward" disabled={needAB} reason="Recalage vocal +1 temps (Beat Nudge)" onclick={() => { mixerStore.nudgeVocalPhaseBeats(1); flashConfirm(); }}>+1T ►</VzKey>
+          <VzKey tier="ghost" icon="replay" disabled={!startSaved} reason="Lancer A + B d'abord" onclick={returnToCue}>Retour Calage</VzKey>
+          <VzKey tier="ghost" icon="restart_alt" disabled={!mixerStore.deckA.filePath && !mixerStore.deckB.filePath} reason="Charger au moins une platine" onclick={() => { mixerStore.resetDeckStems('BOTH'); flashReset(); }}>Reset Stems</VzKey>
+        </div>
+        {#if resetFlash}<span class="vz-flash">✓ Stems réinitialisés</span>{/if}
+        <!-- ALC-299 : le nudge ±1 temps vit ici — son accusé de réception doit s'afficher dans le même panneau. -->
+        {#if alignedFlash}<span class="vz-flash">✓ Tempo &amp; phase alignés</span>{/if}
       </div>
-    </div>
+    {/if}
 
     {#if !mashRunning && mixerStore.autoMashupPipelineState.stepLabel !== 'INACTIF'}
       <div class="flex items-center gap-2 px-space-sm py-1 rounded-lg border border-[#edbf7a]/30 bg-[#edbf7a]/10">
@@ -1090,7 +1142,7 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
     {#if mixerStore.vocalRelayState.pendingTarget !== null}
       <div class="flex items-center justify-between gap-2 px-space-sm py-1 rounded-lg border border-[#edbf7a]/40 bg-[#edbf7a]/10">
         <span class="font-mono text-[10px] font-bold uppercase tracking-widest text-[#e0a860] whitespace-nowrap tabular-nums">VOIX {mixerStore.vocalRelayState.pendingTarget} À {formatTime(mixerStore.vocalRelayState.triggerAtSeconds ?? 0)}</span>
-        <button type="button" onclick={() => mixerStore.toggleVocalRelayStep()} title={`Voix de ${mixerStore.vocalRelayState.pendingTarget} coupée — reprise à la prochaine strophe (re-cliquer pour forcer maintenant)`} class="px-2 py-1 rounded bg-gradient-to-b from-[#edbf7a] to-[#9a6f2f] text-[#120d0a] text-[10px] font-bold uppercase tracking-widest whitespace-nowrap animate-pulse shadow-[0_2px_6px_rgba(0,0,0,0.7)] hover:brightness-110">Forcer maintenant</button>
+        <button type="button" onclick={() => mixerStore.toggleVocalRelayStep()} title={`Voix de ${mixerStore.vocalRelayState.pendingTarget} coupée — reprise à la prochaine strophe (re-cliquer pour forcer maintenant)`} class="px-2 py-1 rounded border border-[#8c6d3f]/70 bg-[#1a1410] text-[#edbf7a] text-[10px] font-bold uppercase tracking-widest whitespace-nowrap animate-pulse hover:border-[#edbf7a]/70">Forcer maintenant</button>
       </div>
     {/if}
     <!-- ALC-219 : repère temporel vocal A → B lisible en direct (mode ⚡ Auto Voix sync BPM) -->
@@ -1103,9 +1155,41 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
       </div>
     {/if}
   </div>
+
 </div>
 
 <style>
+  /* ALC-313 : signature visuelle du démarrage de partition — pulsation dorée (jamais de rAF) +
+     rotation du glyphe de progression sur le bouton EXÉCUTER, coupées si l'utilisateur réduit
+     les animations (accessibilité clavier/vision). */
+  .vz-arr-pulse {
+    animation: vz-arr-pulse 1.1s ease-in-out infinite;
+  }
+  .vz-arr-spin {
+    animation: vz-arr-spin 1s linear infinite;
+  }
+  @keyframes vz-arr-pulse {
+    0%,
+    100% {
+      opacity: 1;
+      box-shadow: 0 0 0 rgba(237, 191, 122, 0);
+    }
+    50% {
+      opacity: 0.74;
+      box-shadow: 0 0 8px rgba(237, 191, 122, 0.75);
+    }
+  }
+  @keyframes vz-arr-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .vz-arr-pulse,
+    .vz-arr-spin {
+      animation: none;
+    }
+  }
   /* ALC-229 : primitives horlogères Venezia 1889 — zéro bouton web plat. */
   .venezia-chassis {
     position: relative;
@@ -1201,6 +1285,77 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
     box-shadow: 0 0 6px rgba(237, 191, 122, 0.45), inset 0 1px 0 rgba(255, 240, 200, 0.7);
   }
 
+  /* ═══ ALC-299 : sélecteur segmenté 2 onglets du pupitre + touche compacte secondaire ═══ */
+  /* Hauteurs explicites : la déclaration CSS n'est pas en @layer, elle doit donc fixer elle-même
+     la taille demandée (h-7 / h-6) au lieu de s'en remettre aux utilitaires Tailwind. */
+  .vz-tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    align-self: flex-start;
+    height: 1.75rem; /* h-7 */
+    background: #0f0b09;
+    border: 1px solid #4a3e31;
+    border-radius: 4px;
+    box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.85);
+  }
+  .vz-tabs button {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 100%;
+    padding: 0 10px;
+    border-radius: 3px;
+    font-family: ui-monospace, monospace;
+    font-size: 12px; /* text-xs */
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    color: #6f6452;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: all 0.12s ease;
+  }
+  .vz-tabs button:hover { color: #cdbfa6; }
+  .vz-tabs button.on {
+    color: #120d0a;
+    background: linear-gradient(180deg, #f0cc88 0%, #9a6f2f 100%);
+    border-color: #edbf7a;
+    box-shadow: 0 0 6px rgba(237, 191, 122, 0.45), inset 0 1px 0 rgba(255, 240, 200, 0.7);
+  }
+  .vz-key-compact {
+    height: 1.5rem; /* h-6 */
+    padding: 0 0.625rem; /* px-2.5 */
+    font-size: 11px;
+  }
+  /* ALC-300 : rail de recette — les deux boutons se partagent la largeur et ellipsent au lieu
+     de déborder du pupitre sur les gabarits étroits (1366×768). */
+  /* ALC-339 : recette en symboles — platine + icône Material Symbols (jamais de texte long rogné ;
+     l'`aria-label` et le `title` portent la sémantique complète). */
+  .vz-recipe-rail button {
+    flex: 1 1 0;
+    min-width: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 0 4px;
+    font-size: 8.5px;
+    letter-spacing: 0.02em;
+    overflow: hidden;
+  }
+  .vz-rail-deck {
+    font-family: var(--font-label-sm, ui-monospace, monospace);
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    font-variant-numeric: tabular-nums;
+  }
+  .vz-rail-plus { font-size: 8px; opacity: 0.7; }
+  .vz-rail-ico { font-size: 12px; line-height: 1; }
+
   /* ═══════════ ALC-230 : pupitre horloger & primitives Venezia 1889 ═══════════ */
   .vz-pupitre { padding: 10px 12px 8px; gap: 8px; }
   .vz-divider-v {
@@ -1224,6 +1379,71 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
     color: var(--vz-text-caption);
   }
   .vz-group-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+
+  /* ALC-314 : tiroir « Outils avancés » — replié par défaut, animation douce, hauteur bornée
+     pour ne jamais comprimer le Rouleau sous `h-screen overflow-hidden`. */
+  .vz-advanced-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    align-self: flex-start;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 3px;
+    border: 1px dashed rgba(205, 191, 166, 0.45);
+    background: rgba(32, 26, 23, 0.6);
+    font-family: ui-monospace, monospace;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #cdbfa6;
+    cursor: pointer;
+  }
+  .vz-advanced-toggle:hover,
+  .vz-advanced-toggle.on {
+    border-style: solid;
+    border-color: rgba(237, 191, 122, 0.6);
+    color: #edbf7a;
+  }
+  .vz-advanced-toggle:focus-visible {
+    outline: 2px solid #edbf7a;
+    outline-offset: 2px;
+  }
+  @keyframes vz-advanced-in {
+    from {
+      opacity: 0;
+      transform: translateY(-3px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  .vz-advanced-panel {
+    max-height: 118px;
+    overflow-y: auto;
+    padding: 6px;
+    border-radius: 3px;
+    border: 1px solid rgba(205, 191, 166, 0.25);
+    background: rgba(18, 13, 10, 0.75);
+    animation: vz-advanced-in 160ms ease-out;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .vz-advanced-panel {
+      animation: none;
+    }
+  }
+  .vz-advanced-hint,
+  .vz-recipe-hint {
+    font-family: ui-monospace, monospace;
+    font-size: 8px;
+    letter-spacing: 0.06em;
+    color: #8f8271;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .vz-rule { display: block; height: 1px; background: #0f0b09; box-shadow: 0 1px 0 rgba(237, 191, 122, 0.08); }
   .vz-required {
     font-family: var(--font-label-sm, ui-monospace, monospace);
@@ -1239,6 +1459,47 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
     font-weight: 700;
     letter-spacing: 0.08em;
     color: var(--vz-ch-a);
+  }
+
+  /* ALC-325 : chip de cohérence d'octave du Deck B — BPM brut → BPM utilisé par le moteur.
+     ALC-326 : hauteur bornée à la ligne de titre (12 px) pour n'ajouter AUCUNE hauteur au bandeau
+     d'Étape 1 — sans quoi la chip (13,5 px + 2 px de bordure) faisait passer la ligne de 12 à 16 px. */
+  .vz-octave-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    max-width: 100%;
+    height: 12px;
+    line-height: 10px;
+    padding: 0 5px;
+    border-radius: 2px;
+    border: 1px solid #4f4539;
+    background: #1b1512;
+    font-family: ui-monospace, monospace;
+    font-size: 9px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: #edbf7a;
+  }
+  .vz-octave-chip[data-severe='true'] {
+    color: #ffddb0;
+    border-color: #7a5a1f;
+    background: #221a10;
+  }
+  .vz-octave-ico {
+    font-size: 10px;
+    line-height: 10px;
+    color: #7d6b52;
+  }
+  .vz-octave-warn {
+    color: #ffb4ab;
+    font-weight: 700;
+    letter-spacing: 0.06em;
   }
 
   /* Rails supérieurs : captions lisibles + LED sur le segment CIBLE + icônes Material */
@@ -1267,7 +1528,17 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
 
   /* ALC-231 : micro-bascule « CLUB | OST » (profil mashup) — compacte, même ligne que la légende Recette */
   .vz-profile-rail { height: 22px; }
-  .vz-profile-rail button { height: 18px; font-size: 8px; letter-spacing: 0.08em; padding: 0 6px; }
+  .vz-profile-rail button {
+    height: 18px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 8px;
+    letter-spacing: 0.08em;
+    padding: 0 6px;
+  }
+  /* ALC-339 : profil Club / Cinéma en icône seule — zone tactile conservée. */
+  .vz-profile-rail button .vz-rail-ico { font-size: 13px; margin: 0; }
 
   /* ALC-231 : repère doré « CLIMAX OST » posé sur la waveform de la platine instrumentale */
   .vz-ost-marker {
@@ -1291,23 +1562,6 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
   .vz-ost-marker.vz-ost-entry {
     background: linear-gradient(180deg, #f0d9a8 0%, #c8a05c 100%);
     border-color: #9c7a45;
-  }
-  /* ALC-269 : cartouche dorée compacte « M{bar} • {label} » des repères Chef d'Orchestre */
-  .vz-arr-marker {
-    display: inline-flex;
-    align-items: center;
-    padding: 1px 5px;
-    font-family: var(--font-label-sm, ui-monospace, monospace);
-    font-size: 8px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    white-space: nowrap;
-    color: #120d0a;
-    background: linear-gradient(180deg, #f0d9a8 0%, #c8a05c 100%);
-    border: 1px solid #9c7a45;
-    border-radius: 3px;
-    box-shadow: 0 0 6px rgba(224, 168, 96, 0.55), inset 0 1px 0 rgba(255, 240, 200, 0.65);
   }
   /* ALC-238-2 : cartouche doré compact des strophes vocal recalées sur la grille OST 1.0x */
   .vz-stanza-chip {

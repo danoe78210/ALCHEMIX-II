@@ -56,6 +56,10 @@ pub struct LibraryTrack {
     /// Pochette d'album embarquée (Data-URL base64), ou chaîne vide.
     #[serde(default)]
     pub cover_data: String,
+    /// ALC-290 : nom du dossier source importé (ex. « Set Pop-Rock »), tiré de `file_name()`.
+    /// `None` pour une piste archivée individuellement (Platine A/B) ou une base pré-existante.
+    #[serde(default)]
+    pub source_folder: Option<String>,
 }
 
 /// Piste fournie au catalogue (archivage depuis une Platine A/B ou import de dossier).
@@ -80,6 +84,10 @@ pub struct LibraryTrackInput {
     pub duration_sec: Option<u32>,
     #[serde(default)]
     pub cover_data: Option<String>,
+    /// ALC-290 : dossier source de l'import (nom simple du dossier), `None` sinon.
+    /// Un ré-import avec `source_folder` rafraîchit aussi `added_at` (nouvelle vague).
+    #[serde(default)]
+    pub source_folder: Option<String>,
 }
 
 /// Résultat d'un import de dossier (renvoyé au frontend pour le compte rendu).
@@ -216,7 +224,8 @@ const SCHEMA_TRACKS: &str = "CREATE TABLE IF NOT EXISTS tracks (
     bpm          REAL    NOT NULL,
     duration_sec INTEGER NOT NULL,
     added_at     TEXT    NOT NULL,
-    cover_data   TEXT    NOT NULL DEFAULT ''
+    cover_data   TEXT    NOT NULL DEFAULT '',
+    source_folder TEXT
 )";
 
 const SCHEMA_DUOS: &str = "CREATE TABLE IF NOT EXISTS validated_duos (
@@ -227,6 +236,20 @@ const SCHEMA_DUOS: &str = "CREATE TABLE IF NOT EXISTS validated_duos (
     created_at  TEXT    NOT NULL,
     UNIQUE (track_a_id, track_b_id),
     CHECK (track_a_id < track_b_id)
+)";
+
+// ALC-277 : RADAR WEB — Wishlist de découverte musicale externe (candidats Deezer à acquérir).
+const SCHEMA_WISHLIST: &str = "CREATE TABLE IF NOT EXISTS wishlist_tracks (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    external_id  TEXT    UNIQUE,
+    title        TEXT    NOT NULL,
+    artist       TEXT    NOT NULL,
+    genre        TEXT,
+    camelot_key  TEXT,
+    bpm          REAL,
+    preview_url  TEXT,
+    cover_url    TEXT,
+    added_at     TEXT    NOT NULL
 )";
 
 // ALC-270 : IA Chef d'Orchestre — règles métier mashup & partitions d'arrangement notées.
@@ -285,7 +308,7 @@ struct ResourceBootstrap {
 
 /// Colonnes de `tracks` lues dans le même ordre par `list_tracks` et l'`upsert`.
 const TRACK_COLUMNS: &str =
-    "id, file_path, title, artist, genre, camelot_key, bpm, duration_sec, added_at, cover_data";
+    "id, file_path, title, artist, genre, camelot_key, bpm, duration_sec, added_at, cover_data, source_folder";
 
 fn now_iso() -> String {
     // Horodatage RFC 3339 (sans dépendance chrono) : date d'ajout de la piste au catalogue.
@@ -318,6 +341,8 @@ fn track_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<LibraryTrack> {
         added_at: row.get(8)?,
         codec: codec_from_path(Path::new(&file_path)),
         cover_data: row.get(9)?,
+        // ALC-290 : `source_folder` NULL → `None` (archive individuelle / base ancienne).
+        source_folder: row.get(10)?,
     })
 }
 
@@ -393,8 +418,13 @@ pub fn open_db(app: &tauri::AppHandle) -> Result<Connection, Error> {
     let _ = conn.execute_batch(
         "ALTER TABLE tracks ADD COLUMN user_edited INTEGER NOT NULL DEFAULT 0",
     );
+    // ALC-290 : migration idempotente — dossier source de l'import (anciennes bases sans la colonne).
+    let _ = conn.execute_batch("ALTER TABLE tracks ADD COLUMN source_folder TEXT");
     // ALC-270 : tables IA Chef d'Orchestre + migrations idempotentes (jamais d'échec si déjà créées).
     apply_chef_ai_schema(&conn)?;
+    // ALC-277 : table RADAR WEB — Wishlist de découverte musicale externe (idempotente).
+    conn.execute_batch(SCHEMA_WISHLIST)
+        .map_err(|e| Error::Library(format!("Création du schéma Wishlist RADAR WEB : {e}")))?;
     Ok(conn)
 }
 
@@ -517,8 +547,8 @@ fn upsert_conn(conn: &Connection, input: &LibraryTrackInput) -> Result<LibraryTr
     let path = canonical(&input.file_path);
     let now = now_iso();
     conn.execute(
-        "INSERT INTO tracks (file_path, title, artist, genre, camelot_key, bpm, duration_sec, added_at, cover_data)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+        "INSERT INTO tracks (file_path, title, artist, genre, camelot_key, bpm, duration_sec, added_at, cover_data, source_folder)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
          ON CONFLICT(file_path) DO UPDATE SET
              title = excluded.title,
              artist = excluded.artist,
@@ -526,7 +556,15 @@ fn upsert_conn(conn: &Connection, input: &LibraryTrackInput) -> Result<LibraryTr
              camelot_key = excluded.camelot_key,
              bpm = excluded.bpm,
              duration_sec = excluded.duration_sec,
-             cover_data = excluded.cover_data",
+             cover_data = excluded.cover_data,
+             -- ALC-290 : un ré-import (source_folder fourni) met à jour la source ET rafraîchit added_at
+             -- (nouvelle « vague » d'import) ; une archive individuelle (source_folder NULL) préserve
+             -- la source et la date d'ajout existantes (une simple ré-archive ne crée pas de nouvelle vague).
+             source_folder = COALESCE(excluded.source_folder, tracks.source_folder),
+             added_at = CASE
+                 WHEN excluded.source_folder IS NOT NULL THEN excluded.added_at
+                 ELSE tracks.added_at
+             END",
         params![
             path,
             input.title.clone().unwrap_or_default(),
@@ -537,6 +575,7 @@ fn upsert_conn(conn: &Connection, input: &LibraryTrackInput) -> Result<LibraryTr
             input.duration_sec.unwrap_or(0),
             now,
             input.cover_data.clone().unwrap_or_default(),
+            input.source_folder.clone(),
         ],
     )
     .map_err(conn_err)?;
@@ -600,12 +639,24 @@ fn library_toggle_duo_conn(conn: &Connection, track_a_id: i64, track_b_id: i64) 
 
 /// Scan + analyse + ecriture en base hors du thread IPC (async_runtime::spawn_blocking).
 /// Un fichier illisible incremente `failed` sans jamais interrompre l'import du reste.
-fn import_folder_sync(app: tauri::AppHandle, folder_path: String) -> Result<LibraryImportReport, Error> {
+/// ALC-290 : `replace_existing = Some(true)` purge d'abord les pistes hors ★ DUOS validés
+/// (option « Nouvelle source (remplacer anciens) »), puis importe le dossier demandé.
+fn import_folder_sync(
+    app: tauri::AppHandle,
+    folder_path: String,
+    replace_existing: Option<bool>,
+) -> Result<LibraryImportReport, Error> {
     let started = Instant::now();
     let root = Path::new(&folder_path).to_path_buf();
     if !root.is_dir() {
         return Err(Error::InvalidInput(format!("Dossier introuvable : {folder_path}")));
     }
+    // ALC-290 : nom du dossier source (ex. « Set Pop-Rock ») enregistré sur chaque piste importée.
+    let folder_name = root
+        .file_name()
+        .and_then(|s| s.to_str())
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| folder_path.clone());
     let files = collect_audio_files(&root);
     let total = files.len();
     let mut report = LibraryImportReport {
@@ -618,9 +669,19 @@ fn import_folder_sync(app: tauri::AppHandle, folder_path: String) -> Result<Libr
         elapsed_ms: 0,
     };
     let state: State<'_, LibraryState> = app.state();
+    // ALC-290 : remplacement de source — suppression préalable de toutes les pistes existantes qui ne
+    // sont PAS référencées dans validated_duos (les ★ DUOS validés du DJ restent intacts).
+    if replace_existing.unwrap_or(false) {
+        if let Ok(conn) = state.0.lock() {
+            if let Err(e) = purge_protected_conn(&conn, "all_except_duos", None) {
+                eprintln!("[Library] purge de remplacement interrompue (best-effort) : {e}");
+            }
+        }
+    }
     for (index, path) in files.iter().enumerate() {
         let mut input = LibraryTrackInput {
             file_path: path.to_string_lossy().to_string(),
+            source_folder: Some(folder_name.clone()),
             ..Default::default()
         };
         if enrich_input(&mut input).is_ok() {
@@ -695,11 +756,77 @@ pub fn library_upsert_track(
 }
 
 #[tauri::command]
-pub async fn library_import_folder(app_handle: tauri::AppHandle, folder_path: String) -> Result<LibraryImportReport, Error> {
-    tauri::async_runtime::spawn_blocking(move ||
-        import_folder_sync(app_handle, folder_path))
-    .await
-.map_err(|e| Error::Library(format!("Import interrompu : {e}")))?
+pub async fn library_import_folder(
+    app_handle: tauri::AppHandle,
+    folder_path: String,
+    replace_existing: Option<bool>,
+) -> Result<LibraryImportReport, Error> {
+    tauri::async_runtime::spawn_blocking(move || import_folder_sync(app_handle, folder_path, replace_existing))
+        .await
+        .map_err(|e| Error::Library(format!("Import interrompu : {e}")))?
+}
+
+// ── ALC-290 : purge groupée PROTÉGÉE (les ★ DUOS validés ne sont jamais supprimés) ────────────────
+
+/// Exécute une purge protégée sur `tracks` : toute piste référencée dans `validated_duos`
+/// (`track_a_id` ou `track_b_id`) reste **intacte** — le `ON DELETE CASCADE` des duos est donc
+/// préservé et jamais déclenché sur une paire validée.
+/// - `"older_than_latest"` : tout lot antérieur au lot le plus récent (`added_at < MAX(added_at)`) ;
+/// - `"by_source"` : les pistes du dossier source ciblé (`source_folder = ?`) ;
+/// - `"all_except_duos"` : toutes les pistes hors duos (replace « Nouvelle source »).
+/// Renvoie le nombre de pistes supprimées.
+fn purge_protected_conn(
+    conn: &Connection,
+    mode: &str,
+    source_folder: Option<&str>,
+) -> Result<usize, Error> {
+    let protected = "id NOT IN (SELECT track_a_id FROM validated_duos UNION SELECT track_b_id FROM validated_duos)";
+    let (sql, params): (String, Vec<rusqlite::types::Value>) = match mode {
+        "older_than_latest" => (
+            format!(
+                "DELETE FROM tracks WHERE added_at < (SELECT MAX(added_at) FROM tracks) AND {protected}"
+            ),
+            Vec::new(),
+        ),
+        "by_source" => (
+            format!("DELETE FROM tracks WHERE source_folder = ?1 AND {protected}"),
+            vec![rusqlite::types::Value::Text(source_folder.unwrap_or_default().to_string())],
+        ),
+        _ => (
+            format!("DELETE FROM tracks WHERE {protected}"),
+            Vec::new(),
+        ),
+    };
+    let removed = if params.is_empty() {
+        conn.execute(&sql, []).map_err(conn_err)?
+    } else {
+        conn.execute(&sql, rusqlite::params_from_iter(params.iter()))
+            .map_err(conn_err)?
+    };
+    Ok(removed)
+}
+
+/// ALC-290 : purge groupée sécurisée de la Librairie.
+/// - `mode == "older_than_latest"` : supprime toutes les pistes antérieures à la dernière vague
+///   d'import (`added_at` inférieur au lot le plus récent), **en excluant les ★ DUOS validés** ;
+/// - `mode == "by_source"` : supprime les pistes du `source_folder` ciblé, **duos toujours exclus**.
+/// Renvoie le nombre de pistes supprimées.
+#[tauri::command]
+pub fn library_purge_tracks(
+    state: State<'_, LibraryState>,
+    mode: String,
+    source_folder: Option<String>,
+) -> Result<usize, String> {
+    if mode != "older_than_latest" && mode != "by_source" {
+        return Err(format!("Mode de purge inconnu : {mode}"));
+    }
+    if mode == "by_source"
+        && source_folder.as_deref().map(str::trim).unwrap_or("").is_empty()
+    {
+        return Err("Un dossier source est requis pour la purge par source".into());
+    }
+    let conn = state.0.lock().map_err(lock_err).map_err(|e| e.to_string())?;
+    purge_protected_conn(&conn, &mode, source_folder.as_deref()).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1316,6 +1443,160 @@ pub fn export_training_dataset_jsonl(state: State<'_, LibraryState>, dest_path: 
     export_training_jsonl_conn(&conn, Path::new(&dest_path))
 }
 
+// ── ALC-277 : RADAR WEB — Wishlist de découverte musicale externe ────────────────────────────────
+
+/// Une entrée de la Wishlist RADAR WEB (`wishlist_tracks`), persistée en SQLite.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WishlistTrack {
+    pub id: i64,
+    pub external_id: String,
+    pub title: String,
+    pub artist: String,
+    pub genre: String,
+    pub camelot_key: String,
+    pub bpm: f64,
+    pub preview_url: String,
+    pub cover_url: String,
+    pub added_at: String,
+}
+
+/// Entrée fournie par le RADAR WEB (candidat Deezer) pour basculer dans la Wishlist.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WishlistTrackInput {
+    pub external_id: String,
+    pub title: String,
+    pub artist: String,
+    #[serde(default)]
+    pub genre: String,
+    #[serde(default)]
+    pub camelot_key: String,
+    #[serde(default)]
+    pub bpm: f64,
+    #[serde(default)]
+    pub preview_url: String,
+    #[serde(default)]
+    pub cover_url: String,
+}
+
+fn query_wishlist_conn(conn: &Connection) -> Result<Vec<WishlistTrack>, Error> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, external_id, title, artist, genre, camelot_key, bpm,
+                    preview_url, cover_url, added_at
+             FROM wishlist_tracks ORDER BY added_at DESC, id DESC",
+        )
+        .map_err(conn_err)?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(WishlistTrack {
+                id: r.get(0)?,
+                external_id: r.get(1)?,
+                title: r.get(2)?,
+                artist: r.get(3)?,
+                genre: r.get(4)?,
+                camelot_key: r.get(5)?,
+                bpm: r.get(6)?,
+                preview_url: r.get(7)?,
+                cover_url: r.get(8)?,
+                added_at: r.get(9)?,
+            })
+        })
+        .map_err(conn_err)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(conn_err)
+}
+
+/// Bascule un candidat dans la Wishlist (ajout si absent, retrait si déjà présent —
+/// `external_id` UNIQUE) et renvoie la liste à jour. Helper pur testable sans IPC.
+pub fn wishlist_toggle_conn(
+    conn: &Connection,
+    candidate: &WishlistTrackInput,
+) -> Result<Vec<WishlistTrack>, Error> {
+    let existing: Option<i64> = conn
+        .query_row(
+            "SELECT id FROM wishlist_tracks WHERE external_id = ?1",
+            params![candidate.external_id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(conn_err)?;
+    if existing.is_some() {
+        conn.execute(
+            "DELETE FROM wishlist_tracks WHERE external_id = ?1",
+            params![candidate.external_id],
+        )
+        .map_err(conn_err)?;
+    } else {
+        conn.execute(
+            "INSERT INTO wishlist_tracks
+                (external_id, title, artist, genre, camelot_key, bpm, preview_url, cover_url, added_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                candidate.external_id,
+                candidate.title,
+                candidate.artist,
+                candidate.genre,
+                normalize_camelot_key(&candidate.camelot_key),
+                candidate.bpm,
+                candidate.preview_url,
+                candidate.cover_url,
+                now_iso(),
+            ],
+        )
+        .map_err(conn_err)?;
+    }
+    query_wishlist_conn(conn)
+}
+
+/// Liste la Wishlist RADAR WEB.
+#[tauri::command]
+pub fn wishlist_list_tracks(state: State<'_, LibraryState>) -> Result<Vec<WishlistTrack>, Error> {
+    let conn = state.0.lock().map_err(lock_err)?;
+    query_wishlist_conn(&conn)
+}
+
+/// Ajoute (ou retire) un candidat de la Wishlist et renvoie la liste à jour.
+#[tauri::command]
+pub fn wishlist_toggle_track(
+    state: State<'_, LibraryState>,
+    candidate: WishlistTrackInput,
+) -> Result<Vec<WishlistTrack>, Error> {
+    let conn = state.0.lock().map_err(lock_err)?;
+    wishlist_toggle_conn(&conn, &candidate)
+}
+
+/// Importe et analyse un fichier audio local dans `tracks`, retire l'entrée de la Wishlist
+/// et renvoie le `LibraryTrack` prêt à être chargé sur une platine.
+#[tauri::command]
+pub fn wishlist_link_local_file(
+    state: State<'_, LibraryState>,
+    wishlist_id: i64,
+    file_path: String,
+    target_deck: Option<String>,
+) -> Result<LibraryTrack, Error> {
+    if file_path.trim().is_empty() {
+        return Err(Error::InvalidInput("Chemin de fichier local requis".into()));
+    }
+    if !Path::new(&file_path).is_file() {
+        return Err(Error::NotFound(file_path.clone()));
+    }
+    let mut input = LibraryTrackInput {
+        file_path,
+        ..Default::default()
+    };
+    enrich_input(&mut input)?;
+    let conn = state.0.lock().map_err(lock_err)?;
+    let linked = upsert_conn(&conn, &input)?;
+    conn.execute(
+        "DELETE FROM wishlist_tracks WHERE id = ?1",
+        params![wishlist_id],
+    )
+    .map_err(conn_err)?;
+    let _ = target_deck; // le choix effectif de la platine (libre) est fait côté frontend.
+    Ok(linked)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1331,6 +1612,8 @@ mod tests {
             .unwrap();
         // ALC-270 : tables IA Chef d'Orchestre (+ pré-peuplement mashup_rules) sur la base de test.
         apply_chef_ai_schema(&conn).unwrap();
+        // ALC-277 : table Wishlist RADAR WEB sur la base de test.
+        conn.execute_batch(SCHEMA_WISHLIST).unwrap();
         conn
     }
 
@@ -1344,6 +1627,7 @@ mod tests {
             bpm: Some(85.2),
             duration_sec: Some(231),
             cover_data: None,
+            source_folder: None,
         }
     }
 
@@ -1395,6 +1679,95 @@ mod tests {
             .unwrap();
         assert_eq!(duos, 0, "le duo doit disparaitre en cascade avec sa piste");
         assert_eq!(query_tracks(&conn).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn source_folder_import_tracking_and_protected_purge() {
+        let conn = open_memory_db();
+        // Lot 1 (ancien) : dossier « Old Vinyl ».
+        let a = upsert_conn(
+            &conn,
+            &LibraryTrackInput {
+                file_path: "C:\\DJ\\old\\a.mp3".into(),
+                title: Some("Old A".into()),
+                artist: Some("X".into()),
+                genre: Some("Rock".into()),
+                camelot_key: Some("5A".into()),
+                bpm: Some(118.0),
+                duration_sec: Some(200),
+                cover_data: None,
+                source_folder: Some("Old Vinyl".into()),
+            },
+        )
+        .unwrap();
+        let b = upsert_conn(
+            &conn,
+            &LibraryTrackInput {
+                source_folder: Some("Old Vinyl".into()),
+                ..sample_input("C:\\DJ\\old\\b.mp3", "Old B")
+            },
+        )
+        .unwrap();
+        // Lot 2 (recent) : dossier « Set Pop-Rock ».
+        let c = upsert_conn(
+            &conn,
+            &LibraryTrackInput {
+                source_folder: Some("Set Pop-Rock".into()),
+                ..sample_input("C:\\DJ\\new\\c.mp3", "New C")
+            },
+        )
+        .unwrap();
+        let d = upsert_conn(
+            &conn,
+            &LibraryTrackInput {
+                source_folder: Some("Set Pop-Rock".into()),
+                ..sample_input("C:\\DJ\\new\\d.mp3", "New D")
+            },
+        )
+        .unwrap();
+
+        // Persistance de `source_folder` sur chaque piste importée.
+        let all = query_tracks(&conn).unwrap();
+        let get = |id: i64| all.iter().find(|t| t.id == id).unwrap();
+        assert_eq!(get(a.id).source_folder.as_deref(), Some("Old Vinyl"));
+        assert_eq!(get(b.id).source_folder.as_deref(), Some("Old Vinyl"));
+        assert_eq!(get(c.id).source_folder.as_deref(), Some("Set Pop-Rock"));
+        assert_eq!(get(d.id).source_folder.as_deref(), Some("Set Pop-Rock"));
+
+        // Sépare les deux vagues dans le temps (lot ancien → T0 ; lot recent garde now_iso()).
+        conn.execute("UPDATE tracks SET added_at = '1700000000Z' WHERE id = ?1", params![a.id])
+            .unwrap();
+        conn.execute("UPDATE tracks SET added_at = '1700000000Z' WHERE id = ?1", params![b.id])
+            .unwrap();
+
+        // ★ Duo validé A–C : ces deux pistes doivent être PROTÉGÉES par toutes les purges.
+        library_toggle_duo_conn(&conn, a.id, c.id).unwrap();
+
+        // `older_than_latest` : seul b (ancien lot, hors ★ duo) doit disparaître.
+        let removed = purge_protected_conn(&conn, "older_than_latest", None).unwrap();
+        assert_eq!(removed, 1, "un seul titre de l'ancien lot hors duo purgeable");
+        let after1 = query_tracks(&conn).unwrap();
+        assert_eq!(after1.len(), 3);
+        assert!(after1.iter().all(|t| t.id != b.id), "b supprimé");
+        let duos: i64 = conn
+            .query_row("SELECT COUNT(*) FROM validated_duos", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(duos, 1, "le duo A–C survit à la purge");
+
+        // `by_source` « Old Vinyl » : la piste restante est protégée par le duo → 0 retrait.
+        let removed2 = purge_protected_conn(&conn, "by_source", Some("Old Vinyl")).unwrap();
+        assert_eq!(removed2, 0, "piste Old Vinyl (★ duo) protégée");
+
+        // `by_source` « Set Pop-Rock » : d retiré (hors duo), c conservé (duo).
+        let removed3 = purge_protected_conn(&conn, "by_source", Some("Set Pop-Rock")).unwrap();
+        assert_eq!(removed3, 1, "d hors duo retiré");
+        let after3 = query_tracks(&conn).unwrap();
+        assert_eq!(after3.len(), 2);
+        assert!(after3.iter().any(|t| t.id == a.id) && after3.iter().any(|t| t.id == c.id));
+        let duos2: i64 = conn
+            .query_row("SELECT COUNT(*) FROM validated_duos", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(duos2, 1, "le duo A–C reste intact après toutes les purges");
     }
 
     #[test]
@@ -1473,11 +1846,20 @@ mod tests {
     #[test]
     fn chef_ai_schema_migration_and_jsonl_export() {
         let conn = open_memory_db();
-        // 4 règles métier pré-peuplées (dérivées de .clinerules/04-07).
+        // 14 règles métier pré-peuplées (dérivées de .clinerules/04-16 + archétypes ALC-283..289 + ALC-341).
         let rules = list_rules_conn(&conn).unwrap();
-        assert_eq!(rules.len(), 4);
+        assert_eq!(rules.len(), 14);
         assert!(rules.iter().any(|r| r.specialty == "ost-vocal"));
         assert!(rules.iter().any(|r| r.specialty == "pop-rock"));
+        assert!(rules.iter().any(|r| r.specialty == "genre-flip"));
+        assert!(rules.iter().any(|r| r.specialty == "genre-flip-rock-hiphop"));
+        assert!(rules.iter().any(|r| r.specialty == "funk80s-electro-house"));
+        assert!(rules.iter().any(|r| r.specialty == "freestyle80s-progressive-house"));
+        assert!(rules.iter().any(|r| r.specialty == "indiepop-nudisco-retime"));
+        assert!(rules.iter().any(|r| r.specialty == "disco70s-vocal-counterpoint"));
+        assert!(rules.iter().any(|r| r.specialty == "megamix-poprock-vocal-relay"));
+        assert!(rules.iter().any(|r| r.specialty == "hiphop90s-funk80s-call-response"));
+        assert!(rules.iter().any(|r| r.specialty == "poprock80s-funk80s-movie-duet"));
 
         let a = ArrangementScoreInput {
             id: Some("scr-a".into()),
@@ -1511,10 +1893,10 @@ mod tests {
         // Seule la partition rating >= 4 est exportée (JSONL instruction-tuning).
         let dest = std::env::temp_dir().join(format!("alchemix_jsonl_{}.jsonl", std::process::id()));
         let n = export_training_jsonl_conn(&conn, &dest).unwrap();
-        // 1 partition utilisateur (rating 5) + 6 partitions d'amorçage (bootstrap_scores.json).
-        assert_eq!(n, 7, "1 ligne utilisateur + 6 lignes d'amorçage");
+        // 1 partition utilisateur (rating 5) + 16 partitions d'amorçage (bootstrap_scores.json).
+        assert_eq!(n, 17, "1 ligne utilisateur + 16 lignes d'amorçage");
         let text = std::fs::read_to_string(&dest).unwrap();
-        assert_eq!(text.lines().count(), 7);
+        assert_eq!(text.lines().count(), 17);
         let line: serde_json::Value = serde_json::from_str(text.lines().next().unwrap().trim()).unwrap();
         assert_eq!(line["messages"][0]["role"].as_str().unwrap(), "system");
         assert_eq!(line["messages"][1]["role"].as_str().unwrap(), "user");
@@ -1533,7 +1915,7 @@ mod tests {
         let conn = open_memory_db();
         // 4 règles canoniques à revision 1 (pré-peuplées par apply_chef_ai_schema).
         let base = list_rules_conn(&conn).unwrap();
-        assert_eq!(base.len(), 4);
+        assert_eq!(base.len(), 14); // 4 canoniques + genre-flip + 8 archétypes genre (…, movie-duet) + indiepop-nudisco-retime (ALC-341 : vocal-dialogue-call-response)
         assert!(base.iter().all(|r| r.revision >= 1 && !r.is_user_customized));
 
         // (1) Règle personnalisée : jamais ré-écrasée par la migration, même en révision périmée.
@@ -1564,7 +1946,7 @@ mod tests {
         assert_eq!(r.name, "Règle personnalisée DJ", "contenu personnalisé préservé");
         assert_eq!(r.revision, 0, "révision non remontée car is_user_customized = 1");
 
-        // (2) Montée de révision : règle canonique en retard (revision 0) → remise à 1 par la ressource.
+        // (2) Montée de révision : règle canonique en retard (revision 0) → remise à la revision de la ressource.
         conn.execute(
             "UPDATE mashup_rules SET revision = 0, is_user_customized = 0 WHERE id = 'pop-rock'",
             [],
@@ -1576,19 +1958,44 @@ mod tests {
             .into_iter()
             .find(|x| x.id == "pop-rock")
             .unwrap();
-        assert_eq!(p.revision, 1, "montée de révision appliquée (0 → 1)");
+        assert_eq!(p.revision, 2, "montée de révision appliquée (0 → revision ressource = 2)");
         assert!(!p.is_user_customized);
 
-        // (3) Export `.jsonl` d'amorçage : sans partition utilisateur, 6 lignes Bootstrap.
+        // (3) Export `.jsonl` d'amorçage : sans partition utilisateur, 16 lignes Bootstrap.
         let dest = std::env::temp_dir().join(format!("alchemix_boot_{}.jsonl", std::process::id()));
         let n = export_training_jsonl_conn(&conn, &dest).unwrap();
-        assert_eq!(n, 6, "6 partitions d'amorçage embarquées");
+        assert_eq!(n, 16, "16 partitions d'amorçage embarquées");
         let text = std::fs::read_to_string(&dest).unwrap();
-        assert_eq!(text.lines().count(), 6);
+        assert_eq!(text.lines().count(), 16);
         let last: serde_json::Value = serde_json::from_str(text.lines().last().unwrap().trim()).unwrap();
         assert_eq!(last["messages"][2]["role"].as_str().unwrap(), "assistant");
         assert!(last["messages"][2]["content"].as_str().unwrap().contains("timeline"));
         let _ = std::fs::remove_file(&dest);
+    }
+
+    #[test]
+    fn wishlist_toggle_adds_then_removes_candidate() {
+        let conn = open_memory_db();
+        let cand = WishlistTrackInput {
+            external_id: "dz-external-123".into(),
+            title: "Club Tropicana".into(),
+            artist: "Wham!".into(),
+            genre: "Pop".into(),
+            camelot_key: "8a".into(),
+            bpm: 118.0,
+            preview_url: "https://example.com/preview.mp3".into(),
+            ..Default::default()
+        };
+
+        // Premier toggle → ajout (normalisation camelot 8a → 8A).
+        let after_add = wishlist_toggle_conn(&conn, &cand).unwrap();
+        assert_eq!(after_add.len(), 1);
+        assert_eq!(after_add[0].external_id, "dz-external-123");
+        assert_eq!(after_add[0].camelot_key, "8A");
+
+        // Même external_id → retrait.
+        let after_remove = wishlist_toggle_conn(&conn, &cand).unwrap();
+        assert!(after_remove.is_empty(), "second toggle doit retirer l'entrée");
     }
 }
 

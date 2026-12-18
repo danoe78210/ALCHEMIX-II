@@ -6,6 +6,7 @@ mod commands;
 mod error;
 mod library;
 mod stems;
+mod web_radar;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -31,6 +32,7 @@ pub fn run() {
             library::library_list_tracks,
             library::library_upsert_track,
             library::library_import_folder,
+            library::library_purge_tracks,
             library::library_delete_track,
             library::library_toggle_duo,
             library::library_list_duos,
@@ -47,11 +49,15 @@ pub fn run() {
             stems::separate_stems,
             stems::export_stems_to_folder,
             stems::stems_telemetry,
-            chef_llm::get_chef_llm_status,
-            chef_llm::set_chef_llm_opt_in,
-            chef_llm::install_chef_llm_model,
-            chef_llm::uninstall_chef_llm_model,
-            chef_llm::generate_chef_arrangement_score
+            chef_llm::get_chef_ai_config,
+            chef_llm::save_chef_ai_config,
+            chef_llm::test_openrouter_connection,
+            chef_llm::generate_chef_arrangement_score,
+            chef_llm::suggest_creative_mashups,
+            web_radar::search_web_radar_matches,
+            library::wishlist_list_tracks,
+            library::wishlist_toggle_track,
+            library::wishlist_link_local_file
         ])
         .run(tauri::generate_context!())
         .expect("Erreur critique lors du lancement d'AlcheMix II");

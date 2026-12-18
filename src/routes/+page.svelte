@@ -3,8 +3,12 @@
   import DeckB from '$lib/components/DeckB.svelte';
   import MixerCenter from '$lib/components/MixerCenter.svelte';
   import VzTip from '$lib/components/VzTip.svelte'; // ALC-255 WP15
-  import ChefAiInstallModal from '$lib/components/ChefAiInstallModal.svelte'; // ALC-270
+  import ChefAiConfigModal from '$lib/components/ChefAiConfigModal.svelte'; // ALC-270 / OpenRouter
+  import GlobalTaskBar from '$lib/components/GlobalTaskBar.svelte'; // ALC-301 : Fil de Laiton & tâches longues
   import { mixerStore } from '$lib/stores/mixer.svelte';
+  // ALC-354 : état réactif unique de la console + dictionnaire de libellés (un seul texte par zone).
+  import { consoleState } from '$lib/stores/consoleState.svelte';
+  import { UI_LABELS } from '$lib/utils/uiLabels';
   import { audioIpc } from '$lib/ipc/client';
 
   // ALC-139 : interruption POWER OFF + purge du cache + fermeture propre.
@@ -62,8 +66,8 @@
     <!-- Master Chassis Container -->
     <div class="p-space-sm lg:p-space-md flex flex-col gap-space-md max-w-[1720px] mx-auto w-full h-full min-h-0">
       <!-- Top Chassis Header / Master Metrology Bar (Restauré fidèlement) -->
-      <div class="bg-surface-container-low rounded-xl p-space-md shadow-[0_8px_24px_rgba(0,0,0,0.85)] flex flex-wrap items-center justify-between gap-space-md relative overflow-hidden">
-        <div class="absolute inset-0 bg-gradient-to-r from-primary/5 via-tertiary/5 to-secondary/5 pointer-events-none"></div>
+      <div class="bg-surface-container-low rounded-xl p-space-md shadow-[0_8px_24px_rgba(0,0,0,0.85)] flex flex-wrap items-center justify-between gap-space-md relative z-40 overflow-visible">
+        <div class="absolute inset-0 rounded-xl bg-gradient-to-r from-primary/5 via-tertiary/5 to-secondary/5 pointer-events-none"></div>
         <!-- Left: Chassis Serial & Vault Info -->
         <div class="flex items-center gap-space-md min-w-0 z-10">
           <div class="w-10 h-10 rounded bg-surface-container-highest flex items-center justify-center text-primary shadow-[inset_1px_1px_3px_rgba(0,0,0,0.8)]">
@@ -107,26 +111,27 @@
           </VzTip>
           <div class="flex items-center gap-space-sm bg-surface-container-lowest px-space-md py-space-xs rounded shadow-[inset_1px_1px_4px_rgba(0,0,0,0.9)]">
             <div class="flex flex-col text-right">
-              <span class="font-label-sm text-[9px] text-outline uppercase tracking-widest">Moteur Audio</span>
-              <span class="font-label-md text-[11px] text-primary font-bold">{mixerStore.anyAnalyzing ? 'ANALYSE MIR EN COURS' : '48 KHZ • PRÊT'}</span>
+              <span class="font-label-sm text-[9px] text-[#b9a68c] uppercase tracking-widest">{UI_LABELS.headerEngine}</span>
+              <span class="font-label-md text-[11px] text-primary font-bold">{mixerStore.anyAnalyzing ? UI_LABELS.headerEngineAnalyzing : UI_LABELS.headerEngineReady}</span>
             </div>
             <div class="w-2.5 h-2.5 rounded-full bg-emerald-500 shadow-[0_0_8px_#10b981] animate-pulse"></div>
           </div>
+          <!-- ALC-304 : cartouche d'activité juste à côté de MOTEUR AUDIO (invisible au repos) —
+               le Fil de Laiton qu'il accompagne est collé au bas de ce bandeau `relative`. -->
+          <GlobalTaskBar />
           <div class="flex items-center gap-space-sm bg-surface-container-lowest px-space-md py-space-xs rounded shadow-[inset_1px_1px_4px_rgba(0,0,0,0.9)]">
             <div class="flex flex-col text-right">
-              <span class="font-label-sm text-[9px] text-outline uppercase tracking-widest">Master Clock Sync</span>
-              <span class="font-label-md text-[11px] text-primary font-bold">
+              <span class="font-label-sm text-[9px] text-[#b9a68c] uppercase tracking-widest">{UI_LABELS.headerSync}</span>
+              <span class="font-label-md text-[11px] text-primary font-bold" data-testid="header-sync">
                 {mixerStore.anyAnalyzing
-                  ? 'SYNC EN COURS…'
-                  : (mixerStore.deckA.filePath && mixerStore.deckB.filePath)
-                    ? (mixerStore.isBpmLocked
-                        ? 'TEMPOS ALIGNÉS ✓'
-                        : `Δ BPM : ${mixerStore.bpmDelta.toFixed(2)}`)
+                  ? UI_LABELS.headerSyncAnalyzing
+                  : consoleState.syncKnown
+                    ? consoleState.syncGapLabel
                     : (mixerStore.deckA.filePath || mixerStore.deckB.filePath)
                       ? (mixerStore.deckA.filePath
-                          ? `MAÎTRE : DECK A (${mixerStore.effectiveBpmA.toFixed(1)} BPM)`
-                          : `MAÎTRE : DECK B (${mixerStore.effectiveBpmB.toFixed(1)} BPM)`)
-                      : 'EN ATTENTE DE PISTE'}
+                          ? UI_LABELS.headerSyncMasterA(mixerStore.effectiveBpmA)
+                          : UI_LABELS.headerSyncMasterB(mixerStore.effectiveBpmB))
+                      : UI_LABELS.headerSyncWaitingTrack}
               </span>
             </div>
             <!-- ALC-255 WP19 : LED MASTER CLOCK avec sémantique —
@@ -144,11 +149,11 @@
             ></div>
           </div>
           <!-- ALC-139-3 : Bureau POWER OFF (style horloger Venezia) -->
-          <VzTip text="Couper l'alimentation et vider le cache">
-            <button onclick={confirmShutdown} aria-label="Couper l'alimentation et vider le cache"
+          <VzTip text={UI_LABELS.headerPowerTitle}>
+            <button onclick={confirmShutdown} aria-label={UI_LABELS.headerPowerTitle}
               class="group flex flex-col items-center gap-1 px-space-md py-space-xs rounded bg-surface-container-lowest border border-primary/40 shadow-[inset_1px_1px_4px_rgba(0,0,0,0.9)] transition-colors hover:border-[#ff9c6e]/70">
               <span class="material-symbols-outlined text-[16px] text-primary group-hover:text-[#ff9c6e] group-hover:drop-shadow-[0_0_6px_#ff9c6e]">power_settings_new</span>
-              <span class="font-label-sm text-[8px] uppercase tracking-widest text-outline group-hover:text-[#ff9c6e]">Power Off</span>
+              <span class="font-label-sm text-[8px] uppercase tracking-widest text-[#b9a68c] group-hover:text-[#ff9c6e]">{UI_LABELS.headerPower}</span>
             </button>
           </VzTip>
         </div>
@@ -171,7 +176,7 @@
   </div>
 
   <!-- ALC-270 : modale optionnelle d'installation de l'IA Chef d'Orchestre (1er lancement / GÉNÉRER IA) -->
-  <ChefAiInstallModal />
+  <ChefAiConfigModal />
 
   <!-- ALC-139-3 : Modale de confirmation POWER OFF -->
   {#if showPower}

@@ -1278,9 +1278,10 @@ test('ALC-251-2 : rejet automatique d un cache stems_meta.json biaisé ×1,25 (1
 });
 });
 // ── ALC-253-4 : calage de phase sur les downbeats percussifs + entrée OST rapide (≤ 8 mesures) ──
-test('ALC-253-4 : grilles ancrées sur firstDownbeatSeconds (0,18 vs 0,42 s) et ostEntrySeconds ≤ 8 mesures', () => {
+test('ALC-253-4/ALC-320 : grilles ancrées sur firstDownbeatSeconds (0,18 vs 0,42 s) et ostEntrySeconds ≤ 8 MESURES', () => {
   const bpm = 120;
   const bar4 = 16 * (60 / bpm); // 4 mesures = 8 s
+  const measureSec = 4 * (60 / bpm); // 1 mesure = 2 s
   const plan = computeContinuousOstMashupPlan({
     ostBpm: bpm,
     vocalBpm: bpm,
@@ -1293,8 +1294,14 @@ test('ALC-253-4 : grilles ancrées sur firstDownbeatSeconds (0,18 vs 0,42 s) et 
     ostFirstDownbeatSeconds: 0.18,
     vocalFirstDownbeatSeconds: 0.42,
   });
-  // 1) Entrée OST plafonnée à 8 mesures APRÈS le downbeat de A (0,18 s) — plus jamais M33 après 1 min.
-  assert.ok(plan.ostEntrySeconds - 0.18 <= 8 * bar4 + 1e-6, `ostEntry (${plan.ostEntrySeconds}) ≤ 8 mesures après fdbA (${plan.ostEntrySeconds - 0.18} s)`);
+  // 1) Entrée OST plafonnée à 8 MESURES APRÈS le downbeat de A (0,18 s) — plus jamais M33 après 1 min.
+  //    ALC-320 : le plafond est compté en MESURES ; ALC-253-2 l'appliquait à des BLOCS de 4 mesures
+  //    (`min(8, …)` → 32 mesures ≈ 64 s), ce qui laissait attendre la voix 30–45 s.
+  assert.ok(
+    plan.ostEntrySeconds - 0.18 <= 8 * measureSec + 1e-6,
+    `ostEntry (${plan.ostEntrySeconds}) ≤ 8 mesures après fdbA (${plan.ostEntrySeconds - 0.18} s)`
+  );
+  assert.equal(plan.entryDelayMeasures, 8, 'délai d’entrée annoncé = 8 mesures');
   // 2) (ostEntry − fdbA) = multiple entier exact de 4 mesures (calé sur le premier drop).
   const ka = (plan.ostEntrySeconds - 0.18) / bar4;
   assert.ok(Math.abs(ka - Math.round(ka)) < 1e-6, `(ostEntry − fdbA)/bar4 entier (${ka})`);

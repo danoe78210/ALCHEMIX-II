@@ -148,3 +148,136 @@ test('compareScores : duo prioritaire puis affinite decroissante', () => {
   assert.equal(sorted[1].trackId, 1); // puis 80 > 75
   assert.equal(sorted[2].trackId, 3);
 });
+
+// ------------------------------------------------------------------ Oracle Créatif (ALC-ORACLE)
+
+import { selectOracleCandidates, ORACLE_RATIO_FAMILIES, type OracleCandidate } from '$lib/utils/mashupMatcher';
+
+const oracleRef = {
+  id: 1,
+  title: 'Ref',
+  artist: 'REF',
+  genre: 'House',
+  camelotKey: '8B',
+  bpm: 120,
+  durationSec: 300,
+};
+
+/** 40 pistes « redondantes » : même clé, même tempo, même genre → meilleur score brut. */
+function redundantTracks(n = 40) {
+  return Array.from({ length: n }, (_, i) => ({
+    id: 1000 + i,
+    title: `Clone ${i}`,
+    artist: 'CLONE',
+    genre: 'House',
+    camelotKey: '8B',
+    bpm: 120,
+    durationSec: 240,
+  }));
+}
+
+/** Contraste de genre harmoniquement mixable (ENERGY JUMP 84) mais tempo incompatible → score bas. */
+const contrastTrack = {
+  id: 500,
+  title: 'Rock Contrast',
+  artist: 'BAND',
+  genre: 'Rock',
+  camelotKey: '10B',
+  bpm: 100,
+  durationSec: 210,
+};
+
+/** Ratio ×2 exact (60 → 120) sur clé éloignée : bon ratio, score technique médiocre. */
+const ratioTrack = {
+  id: 600,
+  title: 'Half Time',
+  artist: 'DUB',
+  genre: 'Ambient',
+  camelotKey: '12B',
+  bpm: 60,
+  durationSec: 480,
+};
+
+function oracleLibrary() {
+  return [...redundantTracks(), contrastTrack, ratioTrack];
+}
+
+test('Oracle : la reference est exclue (comparaison par identifiant)', () => {
+  const lib = [{ ...oracleRef, filePath: '/x/ref.mp3' }, ...oracleLibrary()];
+  const out = selectOracleCandidates(oracleRef, lib, null, 28);
+  assert.equal(out.some((c) => c.id === oracleRef.id), false);
+  assert.equal(out.length, 28);
+});
+
+test('Oracle : la limite est respectee (3 puis 28)', () => {
+  const short = selectOracleCandidates(oracleRef, oracleLibrary(), null, 3);
+  assert.equal(short.length, 3);
+
+  const full = selectOracleCandidates(oracleRef, oracleLibrary(), null, 28);
+  assert.equal(full.length, 28);
+
+  // Plafond plus large que le vivier disponible -> tout le monde, sans doublon.
+  const all = selectOracleCandidates(oracleRef, oracleLibrary(), null, 999);
+  assert.equal(all.length, oracleLibrary().length);
+  assert.equal(new Set(all.map((c) => c.id)).size, all.length);
+});
+
+test('Oracle : contraste de genre et ratio x2 presents, scores redondants ecartes du petit vivier', () => {
+  const out = selectOracleCandidates(oracleRef, oracleLibrary(), null, 3);
+  const ids = out.map((c) => c.id);
+
+  assert.equal(ids.length, 3);
+  assert.equal(new Set(ids).size, 3, 'aucun doublon');
+  assert.ok(ids.includes(contrastTrack.id), 'le contraste de genre doit figurer dans le vivier');
+  assert.ok(ids.includes(ratioTrack.id), 'le candidat à ratio ×2 doit figurer dans le vivier');
+
+  // Un seul « clone » à haut score uniforme : la diversité prime sur le top score redondant.
+  assert.equal(ids.filter((id) => id >= 1000).length, 1);
+
+  const contrast = out.find((c) => c.id === contrastTrack.id)!;
+  assert.equal(contrast.keyLabel, 'ENERGY JUMP');
+  assert.equal(contrast.genre, 'Rock');
+
+  const ratio = out.find((c) => c.id === ratioTrack.id)!;
+  assert.equal(ratio.tempoLabel, 'x2 (+0.0%)');
+  assert.equal(ratio.bpm, 60);
+  assert.ok(ORACLE_RATIO_FAMILIES.includes(2));
+});
+
+test('Oracle : sortie alignee sur OracleCandidate (champs, labels de scoreMatch)', () => {
+  const lib = oracleLibrary();
+  const byId = new Map(lib.map((t) => [t.id, t]));
+  const out = selectOracleCandidates(oracleRef, lib, null, 28);
+
+  for (const c of out as OracleCandidate[]) {
+    const src = byId.get(c.id)!;
+    assert.equal(c.title, src.title);
+    assert.equal(c.artist, src.artist);
+    assert.equal(c.genre, src.genre);
+    assert.equal(c.camelotKey, src.camelotKey);
+    assert.equal(c.bpm, src.bpm);
+    assert.equal(c.durationSec, src.durationSec);
+    assert.equal(typeof c.technicalScore, 'number');
+    assert.ok(c.technicalScore >= 0 && c.technicalScore <= 100);
+    assert.equal(typeof c.keyLabel, 'string');
+    assert.equal(typeof c.tempoLabel, 'string');
+    assert.equal(typeof c.isValidatedDuo, 'boolean');
+  }
+});
+
+test('Oracle : isValidatedDuo reflete validatedDuoIds (paire non ordonnee)', () => {
+  const duos = new Set(['1|600', '500|1']);
+  const out = selectOracleCandidates(oracleRef, oracleLibrary(), duos, 28);
+  const flagged = out.filter((c) => c.isValidatedDuo).map((c) => c.id).sort((a, b) => a - b);
+  assert.deepEqual(flagged, [500, 600]);
+  assert.equal(out.find((c) => c.id === 1000)!.isValidatedDuo, false);
+
+  // Sans jeu de duos : aucun drapeau.
+  assert.equal(selectOracleCandidates(oracleRef, oracleLibrary(), null, 28).some((c) => c.isValidatedDuo), false);
+});
+
+test('Oracle : deterministe (memes entrees, meme ordre -> meme sortie)', () => {
+  const a = selectOracleCandidates(oracleRef, oracleLibrary(), new Set(['1|600']), 28);
+  const b = selectOracleCandidates(oracleRef, oracleLibrary(), new Set(['1|600']), 28);
+  assert.deepEqual(a, b);
+});

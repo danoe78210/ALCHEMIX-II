@@ -12,6 +12,15 @@
 
   let {
     tier = 'secondary',
+    /**
+     * ALC-376 — matière du CAPOT (console Venezia) :
+     * `ivory` = fonctions (ivoire laqué), `brass` = performance (laiton massif),
+     * `oxblood` = action destructive (cuir sang-de-bœuf). `undefined` = plaque peinte
+     * d'origine (aucun changement de rendu : rétrocompatible).
+     */
+    cap = undefined as 'ivory' | 'brass' | 'oxblood' | undefined,
+    /** Forme du capot : `round` = touche de performance (cercle parfait). */
+    capShape = undefined as 'round' | undefined,
     pressed = undefined,
     disabled = false,
     reason = '',
@@ -22,12 +31,18 @@
     expand = false,
     size = 'md',
     loading = false,
+    title = undefined,
     loadingValue = 0,
+    sweep = false,
     ready = false,
     onclick = undefined,
     children,
   }: {
     tier?: 'hero' | 'secondary' | 'ghost';
+    /** ALC-376 — matière du capot : ivoire (fonction), laiton (performance), cuir (destructif). */
+    cap?: 'ivory' | 'brass' | 'oxblood';
+    /** ALC-376 — `round` : capot circulaire (touche de performance). */
+    capShape?: 'round';
     /** Cible d'un verrouillage (undefined = touche momentanée). */
     pressed?: boolean;
     /** Désactivée (aria-disabled, jamais l'attribut disabled : focus + infobulle conservés). */
@@ -48,8 +63,13 @@
     size?: 'md' | 'sm';
     /** État chargement (aspect enclenché + barre de progression 3 px). */
     loading?: boolean;
+    /** ALC-315 : infobulle explicite — utile quand la touche reste CLIQUABLE pendant le chargement
+     *  (ex. « Démarrage… — cliquer pour annuler »), cas que `disabled` + `reason` ne couvre pas. */
+    title?: string;
     /** Progression 0..1 de la barre (transform: scaleX uniquement). */
     loadingValue?: number;
+    /** ALC-306 : progression INDÉTERMINÉE — la barre de 3 px balaie au lieu de se remplir. */
+    sweep?: boolean;
     /** Pulse LED « prêt » (hero prêt : A+B chargées, pipeline inactif). */
     ready?: boolean;
     onclick?: (e: MouseEvent) => void;
@@ -61,13 +81,16 @@
   type="button"
   class="vz-key"
   data-tier={tier}
+  data-cap={cap}
+  data-cap-shape={capShape}
   data-size={size}
   data-loading={loading || undefined}
+  data-spin={loading && sweep ? true : undefined}
   data-ready={ready || undefined}
   aria-pressed={pressed}
   aria-disabled={disabled || undefined}
   aria-describedby={disabled && reasonId ? reasonId : undefined}
-  title={disabled && reason ? reason : undefined}
+  title={title ?? (disabled && reason ? reason : undefined)}
   aria-label={ariaLabel}
   style={ledColor || expand ? `${ledColor ? `--vz-led:${ledColor}` : ''}${expand ? 'width:100%;' : ''}` : undefined}
   onclick={(e) => {
@@ -81,11 +104,15 @@
     <span class="vz-icon material-symbols-outlined" aria-hidden="true">{icon}</span>
   {/if}
   <span class="vz-label">{@render children?.()}</span>
-  {#if loading}
-    <span
-      class="vz-progress"
-      style="transform: scaleX({Math.max(0, Math.min(1, loadingValue))});"
-    ></span>
+{#if loading}
+    {#if sweep}
+      <span class="vz-progress vz-progress-sweep"><span class="vz-progress-beam"></span></span>
+    {:else}
+      <span
+        class="vz-progress"
+        style="transform: scaleX({Math.max(0, Math.min(1, loadingValue))});"
+      ></span>
+    {/if}
   {/if}
 </button>
 
@@ -115,6 +142,8 @@
     -webkit-tap-highlight-color: transparent;
     transition: transform var(--vz-t-press) var(--vz-ease), filter var(--vz-t-hover) var(--vz-ease);
   }
+  /* ALC-376 : z-index -1 DANS le contexte isolé de la touche — le capot se pose SOUS la légende.
+     (à z-index 0, le pseudo-élément peint par-dessus le texte inline et tous les libellés disparaissent) */
   .vz-key > * { position: relative; z-index: 1; }
   .vz-key:hover { filter: brightness(1.08); }
 
@@ -266,6 +295,39 @@
     transform: scaleX(0);
     transition: transform 180ms var(--vz-ease);
     z-index: 2;
+    /* ALC-306 : lueur dorée demandée sur la barre de progression du bouton. */
+    box-shadow: 0 0 8px rgba(237, 191, 122, 0.75);
+  }
+
+  /* ALC-306 : mode INDÉTERMINÉ — la barre de 3 px balaie au lieu de se remplir (aucun rAF). */
+  .vz-progress-sweep {
+    transform: none;
+    transition: none;
+    background: rgba(15, 11, 9, 0.55);
+    overflow: hidden;
+  }
+  .vz-progress-beam {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 35%;
+    background: linear-gradient(90deg, transparent, var(--vz-brass-hi), transparent);
+    animation: vz-progress-beam 1.3s linear infinite;
+  }
+  @keyframes vz-progress-beam {
+    from { transform: translateX(-110%); }
+    to { transform: translateX(320%); }
+  }
+
+  /* Rotation douce de l'icône pendant une progression indéterminée (progress_activity). */
+  .vz-key[data-spin] .vz-icon { animation: vz-icon-spin 1.6s linear infinite; }
+  @keyframes vz-icon-spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .vz-key[data-spin] .vz-icon { animation: none; }
+    .vz-progress-beam { animation: none; width: 100%; opacity: 0.4; }
   }
 
   /* Icône Material Symbols unifiée : 16 px, currentColor */
@@ -276,4 +338,79 @@
   @media (max-width: 1440px) {
     .vz-key[data-tier='ghost'] .vz-icon { display: none; }
   }
+
+  /* ══ ALC-376 — CAPOT MATÉRIEL (console Venezia) ═══════════════════════════════════════════════
+     Quatre pièces : le puits (la touche), le jeu de 3 px, le capot (::before), la LED (verre).
+     `::after` reste le relief enfoncé : son opacité est déjà croisée avec ::before à l'appui. */
+  .vz-key[data-cap] {
+    border-color: var(--cap-wall);
+    background: linear-gradient(180deg, #0a0705, #171009);
+    box-shadow:
+      inset 0 2px 5px rgba(0, 0, 0, 0.92),
+      inset 0 -1px 0 rgba(233, 200, 119, 0.13),
+      0 1px 0 rgba(0, 0, 0, 0.55);
+  }
+  .vz-key[data-cap]::before,
+  .vz-key[data-cap]::after {
+    inset: var(--vz-cap-gap);
+    border-radius: calc(var(--vz-radius) - 2px);
+  }
+  .vz-key[data-cap]::before {
+    background:
+      radial-gradient(130% 100% at 32% 14%, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0) 46%),
+      linear-gradient(180deg, var(--cap-hi) 0%, var(--cap-mid) 52%, var(--cap-lo) 100%);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.85),
+      inset 0 -2px 3px rgba(0, 0, 0, 0.42),
+      0 2px 0 var(--cap-wall),
+      0 3px 6px rgba(0, 0, 0, 0.6);
+  }
+  .vz-key[data-cap]::after {
+    box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  }
+  /* l'appui fait DESCENDRE le capot de 2 px dans son puits : c'est ce qui se sent */
+  .vz-key[data-cap]:active::before { transform: translateY(2px); }
+
+  .vz-key[data-cap='ivory'] {
+    --cap-hi: var(--vz-cap-ivory-hi);
+    --cap-mid: var(--vz-cap-ivory-mid);
+    --cap-lo: var(--vz-cap-ivory-lo);
+    --cap-wall: var(--vz-cap-ivory-wall);
+    color: #2a1d10;
+  }
+  .vz-key[data-cap='brass'] {
+    --cap-hi: var(--vz-cap-brass-hi);
+    --cap-mid: var(--vz-cap-brass-mid);
+    --cap-lo: var(--vz-cap-brass-lo);
+    --cap-wall: var(--vz-cap-brass-wall);
+    color: #241a10;
+  }
+  .vz-key[data-cap='oxblood'] {
+    --cap-hi: var(--vz-cap-oxblood-hi);
+    --cap-mid: var(--vz-cap-oxblood-mid);
+    --cap-lo: var(--vz-cap-oxblood-lo);
+    --cap-wall: var(--vz-cap-oxblood-wall);
+    color: #f2ddca;
+  }
+  /* légende GRAVÉE : arête claire sous le trait sur les capots clairs */
+  .vz-key[data-cap='ivory'] .vz-label,
+  .vz-key[data-cap='ivory'] .vz-icon,
+  .vz-key[data-cap='brass'] .vz-label,
+  .vz-key[data-cap='brass'] .vz-icon {
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.34), 0 -1px 0 rgba(0, 0, 0, 0.35);
+  }
+  .vz-key[data-cap='oxblood'] .vz-label,
+  .vz-key[data-cap='oxblood'] .vz-icon {
+    text-shadow: 0 1px 0 rgba(0, 0, 0, 0.7), 0 -1px 0 rgba(255, 220, 190, 0.16);
+  }
+  /* capot rond (touche de performance) */
+  .vz-key[data-cap][data-cap-shape='round'] {
+    border-radius: 50%;
+    padding: 0;
+  }
+  .vz-key[data-cap][data-cap-shape='round']::before,
+  .vz-key[data-cap][data-cap-shape='round']::after {
+    border-radius: 50%;
+  }
+
 </style>

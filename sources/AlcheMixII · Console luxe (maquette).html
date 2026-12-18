@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>AlcheMix II · Console Venezia (maquette luxe)</title>
+<style>
+/* ══════════════════════════════════════════════════════════════════════════════════════════════
+   ALC-376 — CONSOLE VENEZIA : maquette de validation avant écriture dans src/.
+   Matériaux : noyer fumé, laiton brossé, ivoire, cuir oxblood, verre de Murano.
+   Trois règles de lumière (doctrine ERGO) :
+     1. une seule source, en haut → liseré clair en haut, ombre en bas ;
+     2. tout creux est ombré vers le haut (inset), tout relief vers le bas ;
+     3. aucune arête vive sans biseau de 1 px.
+   Gabarit de référence : 1366 × 768, h-screen overflow-hidden.
+   ══════════════════════════════════════════════════════════════════════════════════════════════ */
+:root{
+  --wood-deep:#120c08; --wood:#241811; --wood-hi:#33241a;
+  --brass:#c9a24a; --brass-hi:#e9c877; --brass-deep:#8c6a2f; --brass-shadow:#5d4520;
+  --ivory:#eadbb8; --ivory-ink:#2a1d10;
+  --oxblood:#5a1f22; --oxblood-hi:#8a3a34;
+  --glass:#2f6f6a; --glass-deep:#12302e;
+  --a:#3fb58a; --b:#3e8fc4; --off:#6b6152; --ember:#b5483a;
+  --ink:#ece0da; --muted:#9c8c70; --paper:#241d16;
+  --bevel-up:inset 0 1px 0 rgba(233,200,119,.22);
+  --bevel-down:inset 0 -1px 0 rgba(0,0,0,.62);
+  --groove:inset 0 2px 5px rgba(0,0,0,.9), inset 0 -1px 0 rgba(233,200,119,.09);
+  --raise:0 6px 14px rgba(0,0,0,.58), 0 1px 0 rgba(0,0,0,.5);
+  --mono:ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,monospace;
+  --sans:'Instrument Sans',Inter,'Segoe UI',system-ui,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  background:radial-gradient(120% 90% at 50% -10%, #241a12 0%, #0b0806 60%, #050403 100%);
+  font-family:var(--sans); color:var(--ink); display:grid; place-items:center; overflow:hidden;
+}
+.console{
+  width:1366px; height:768px; position:relative; overflow:hidden;
+  display:grid; grid-template-rows:46px 1fr 104px;
+  background:
+    repeating-linear-gradient(90deg, rgba(255,255,255,.016) 0 2px, transparent 2px 7px),
+    linear-gradient(180deg,#2a1c12 0%,#1a110b 38%,#150e09 100%);
+  border:1px solid #3a2a1b; border-radius:14px;
+  box-shadow:0 30px 80px rgba(0,0,0,.8), inset 0 1px 0 rgba(233,200,119,.14), inset 0 -2px 0 rgba(0,0,0,.7);
+}
+/* ── plaque gravée générique ───────────────────────────────────────────────────── */
+.plate{
+  background:linear-gradient(180deg,#2b1d13 0%,#1d130d 55%,#170f0a 100%);
+  border:1px solid #3d2c1c; border-radius:9px;
+  box-shadow:var(--bevel-up), var(--bevel-down), var(--raise);
+}
+.brass-rule{height:1px;background:linear-gradient(90deg,transparent,var(--brass-deep) 12%,var(--brass) 50%,var(--brass-deep) 88%,transparent);opacity:.55}
+.engraved{
+  font-size:10px; text-transform:uppercase; letter-spacing:.14em; color:var(--brass);
+  text-shadow:0 1px 0 rgba(0,0,0,.8), 0 -1px 0 rgba(233,200,119,.12);
+}
+/* ── EN-TÊTE ──────────────────────────────────────────────────────────────────── */
+header{display:flex;align-items:center;gap:12px;padding:0 18px 0 14px;border-bottom:1px solid #3a2a1b;
+  background:linear-gradient(180deg,#2e2015 0%,#1b120c 100%);box-shadow:var(--bevel-up),0 2px 8px rgba(0,0,0,.5)}
+.brand{display:flex;align-items:baseline;gap:8px}
+.brand b{font-size:13px;letter-spacing:.22em;color:var(--brass-hi);text-shadow:0 1px 0 #000,0 0 12px rgba(201,162,74,.35)}
+.brand i{font-style:normal;font-size:9px;letter-spacing:.2em;color:var(--muted)}
+.hpill{display:flex;align-items:center;gap:8px;padding:3px 10px;border-radius:5px;
+  background:linear-gradient(180deg,#0e0b08,#161009);box-shadow:var(--groove);border:1px solid #2a1d12}
+.hpill span{font-family:var(--mono);font-size:10px;color:var(--ivory);font-variant-numeric:tabular-nums;white-space:nowrap}
+.hpill label{font-size:9px;letter-spacing:.1em;color:var(--muted);text-transform:uppercase}
+.spacer{flex:1}
+.led{width:7px;height:7px;border-radius:50%;display:inline-block;
+  background:radial-gradient(circle at 35% 30%, #fff8, transparent 62%), var(--off);
+  box-shadow:inset 0 -1px 1px #0009, 0 0 0 1px #0006}
+.led.on{background:radial-gradient(circle at 35% 30%, #fff9, transparent 60%), var(--a);box-shadow:inset 0 -1px 1px #0009, 0 0 8px rgba(63,181,138,.85), 0 0 2px #fff5}
+.led.on.amber{background:radial-gradient(circle at 35% 30%, #fff9, transparent 60%), var(--brass);box-shadow:inset 0 -1px 1px #0009, 0 0 8px rgba(201,162,74,.8)}
+.power{width:34px;height:26px;border-radius:6px;border:1px solid #6a2a24;cursor:pointer;
+  background:radial-gradient(circle at 40% 30%, #a8433a, #5a1f22 70%);
+  box-shadow:inset 0 1px 0 rgba(255,180,160,.25), 0 2px 4px #000a}
+/* ── CORPS : 2 platines + centre ──────────────────────────────────────────────── */
+main{display:grid;grid-template-columns:296px 1fr 296px;gap:10px;padding:10px;min-height:0}
+.deck{display:flex;flex-direction:column;gap:7px;min-height:0;padding:9px}
+.deck header{background:none;border:0;box-shadow:none;padding:0;height:auto;display:flex;align-items:center;justify-content:space-between}
+.deck .name{font-size:11px;letter-spacing:.2em;color:var(--brass-hi);text-transform:uppercase;text-shadow:0 1px 0 #000}
+.deck .tempo{font-family:var(--mono);font-size:10px;color:var(--ivory);padding:2px 6px;border-radius:4px;
+  background:#0d0a07;box-shadow:var(--groove);white-space:nowrap}
+/* pochette + métadonnées */
+.sleeve{display:flex;gap:8px;align-items:center}
+.art{width:74px;height:74px;border-radius:5px;position:relative;flex:0 0 auto;
+  background:radial-gradient(circle at 50% 45%, #4a3b2a 0 18%, #1d150f 19% 100%);
+  border:1px solid #3d2c1c; box-shadow:inset 0 0 18px #000a, 0 3px 8px #0008}
+.art::after{content:'';position:absolute;inset:31%;border-radius:50%;border:1px solid #0006;
+  background:radial-gradient(circle at 40% 35%, #c9a24a, #7a5c28 70%);opacity:.8}
+.meta{min-width:0;display:flex;flex-direction:column;gap:3px}
+.meta .t{font-size:11px;color:var(--ivory);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meta .s{font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meta .k{display:flex;gap:5px;align-items:center}
+/* VU-mètre verre */
+.vu{border-radius:7px;padding:5px 7px;background:linear-gradient(180deg,var(--glass-deep),#0a1a19);
+  box-shadow:var(--groove), inset 0 0 22px rgba(47,111,106,.35);border:1px solid #2b4a47}
+.vu .cap{display:flex;justify-content:space-between;align-items:center;margin-bottom:3px}
+.vu .cap b{font-size:9px;letter-spacing:.14em;color:#8fb7b2;font-weight:600}
+.vu .cap span{font-family:var(--mono);font-size:10px;color:var(--a);font-variant-numeric:tabular-nums;
+  white-space:nowrap;padding-left:6px}
+.vu .row{display:flex;gap:2.5px;align-items:center;height:7px}
+.vu .cell{flex:1;height:6px;border-radius:1.5px;background:#0d2220;box-shadow:inset 0 1px 2px #0009}
+.vu .cell.on{background:var(--a);box-shadow:0 0 5px rgba(63,181,138,.7)}
+.vu .cell.on.warm{background:var(--brass);box-shadow:0 0 5px rgba(201,162,74,.7)}
+.vu .cell.on.hot{background:var(--ember);box-shadow:0 0 6px rgba(181,72,58,.85)}
+/* EQ 2×2 knobs */
+.eq{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:7px;border-radius:7px;
+  background:linear-gradient(180deg,#1c130d,#140e09);box-shadow:inset 0 1px 0 rgba(233,200,119,.10)}
+.knob{display:flex;flex-direction:column;align-items:center;gap:3px}
+.knob i{width:30px;height:30px;border-radius:50%;display:block;position:relative;
+  background:radial-gradient(circle at 34% 28%, #f4dda4, #c9a24a 42%, #8c6a2f 78%, #4b3718 100%);
+  box-shadow:0 3px 6px #000a, inset 0 -2px 4px rgba(0,0,0,.5), inset 0 2px 3px rgba(255,240,200,.4)}
+.knob i::after{content:'';position:absolute;left:50%;top:4px;width:2px;height:9px;border-radius:1px;
+  background:#2a1d10;transform:translateX(-50%) rotate(-38deg);transform-origin:50% 11px;box-shadow:0 0 0 .5px #0006}
+.knob b{font-size:8.5px;letter-spacing:.1em;color:var(--muted);text-transform:uppercase;font-weight:600}
+.knob span{font-family:var(--mono);font-size:9px;color:var(--ivory);font-variant-numeric:tabular-nums}
+/* faders verticaux */
+.faders{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:7px 5px 5px;border-radius:7px;flex:1;min-height:0;
+  background:linear-gradient(180deg,#1b120c,#130d09);box-shadow:inset 0 1px 0 rgba(233,200,119,.10)}
+.fader{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;height:100%}
+.fader .lab{font-size:8.5px;letter-spacing:.12em;color:var(--brass);text-transform:uppercase}
+.fader .val{font-family:var(--mono);font-size:10px;color:var(--ivory);font-variant-numeric:tabular-nums}
+.fader .slot{position:relative;width:26px;flex:1;min-height:96px;border-radius:5px;
+  background:linear-gradient(180deg,#0a0705,#171009);box-shadow:var(--groove);border:1px solid #241a11}
+.fader .slot::before{content:'';position:absolute;left:50%;top:8px;bottom:8px;width:3px;border-radius:2px;
+  transform:translateX(-50%);background:linear-gradient(180deg,#000,#2a1d12);box-shadow:inset 0 0 0 1px #000a}
+.fader .cap{position:absolute;left:50%;width:24px;height:15px;border-radius:3px;transform:translate(-50%,50%);
+  background:linear-gradient(180deg,#f0d79a,#c9a24a 45%,#8c6a2f 100%);
+  box-shadow:0 3px 6px #000b, inset 0 1px 0 rgba(255,246,214,.7), inset 0 -2px 3px rgba(0,0,0,.45)}
+.fader .cap::after{content:'';position:absolute;inset:4px 6px;border-radius:1px;
+  background:repeating-linear-gradient(90deg,rgba(0,0,0,.42) 0 1px,transparent 1px 3px)}
+.fader .scale{position:absolute;right:-15px;top:8px;bottom:8px;width:12px}
+.fader .scale i{position:absolute;right:0;width:5px;height:1px;background:#5d4520}
+.fader .scale i.big{width:8px;background:var(--brass-deep)}
+/* transport */
+.transport{display:flex;gap:9px;align-items:center;justify-content:center;padding:6px 0 2px;margin-top:auto}
+.key{border-radius:6px;cursor:pointer;position:relative;border:1px solid #8c6a2f;display:grid;place-items:center;
+  background:linear-gradient(180deg,#f6ead0 0%,#e4d1a8 55%,#cbb387 100%);
+  box-shadow:0 3px 0 #6b5222, 0 5px 10px rgba(0,0,0,.55), inset 0 1px 0 #fff8;
+  color:var(--ivory-ink);transition:transform .05s, box-shadow .05s}
+.key:hover{filter:brightness(1.06)}
+.key:active{transform:translateY(2px);box-shadow:0 1px 0 #6b5222, inset 0 2px 5px rgba(0,0,0,.45)}
+.key b{font-size:8.5px;letter-spacing:.1em;text-transform:uppercase;font-weight:700}
+.key.play{width:56px;height:56px;flex:0 0 auto;border-radius:50%;border:2px solid #8c6a2f;
+  background:radial-gradient(circle at 34% 26%, #ffeebd, #d9b45f 40%, #a67c32 72%, #6b5222 100%);
+  box-shadow:0 4px 0 #5d4520, 0 8px 16px rgba(0,0,0,.6), inset 0 2px 3px rgba(255,246,214,.55)}
+
+.key.play .led{position:absolute;top:6px;right:8px}
+.key.stop{width:44px;height:44px;flex:0 0 auto;border-color:#8a3a34;color:var(--ivory);
+  background:linear-gradient(180deg,#7a2b2b,#5a1f22 60%,#40161a 100%);
+  box-shadow:0 3px 0 #33121a, 0 5px 10px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,190,170,.28)}
+/* pictogramme gravé de l'ARRÊT : un carré d'ivoire posé sur le capot oxblood */
+.key.stop::after{content:'';position:absolute;width:11px;height:11px;border-radius:2px;z-index:2;
+  background:linear-gradient(180deg,#fff2e2,#e0c4b4);box-shadow:inset 0 -1px 1px rgba(0,0,0,.35), 0 1px 0 rgba(0,0,0,.4)}
+.key.cue{width:46px;height:34px;flex:0 0 auto;border-color:#3d2c1c;
+  background:linear-gradient(180deg,#2a1d13,#1a110c);color:var(--ivory);border-color:#3d2c1c;
+  box-shadow:var(--groove)}
+.key.cue:hover{filter:brightness(1.15)}
+.key.cue b{font-size:9px;color:#d9c9a8}
+.key.cue .g{display:flex;align-items:center;gap:4px}
+/* actions de session, hors du cluster */
+.session{position:absolute;top:34px;right:10px;display:flex;gap:5px}
+.skey{padding:3px 7px;border-radius:4px;font-size:8px;letter-spacing:.1em;text-transform:uppercase;
+  color:#c9b79a;background:linear-gradient(180deg,#241811,#160f0a);border:1px solid #3d2c1c;
+  box-shadow:var(--bevel-up), 0 2px 4px #0007;cursor:pointer}
+.skey:hover{color:var(--ivory);border-color:var(--brass-deep)}
+/* ── CENTRE : l'Orgue ─────────────────────────────────────────────────────────── */
+.center{display:flex;flex-direction:column;gap:7px;min-height:0;padding:9px}
+.tabs{display:flex;align-items:center;gap:8px}
+.tabs b{font-size:10px;letter-spacing:.2em;color:var(--brass-hi);text-transform:uppercase}
+.tabs .t{font-size:9px;letter-spacing:.12em;color:var(--muted);text-transform:uppercase}
+.rail{display:flex;align-items:center;gap:6px;padding:5px 7px;border-radius:7px;flex-wrap:nowrap;
+  background:linear-gradient(180deg,#241811,#170f0a);box-shadow:var(--bevel-up), var(--bevel-down)}
+.rkey{display:flex;align-items:center;gap:5px;height:26px;padding:0 9px;border-radius:5px;font-size:9.5px;
+  letter-spacing:.1em;text-transform:uppercase;color:#d9c9a8;background:linear-gradient(180deg,#2c1f14,#1a120c);
+  border:1px solid #3d2c1c;box-shadow:var(--bevel-up), 0 2px 4px #0007;cursor:pointer;white-space:nowrap}
+.rkey:hover{color:var(--ivory);border-color:var(--brass-deep)}
+.rkey.gold{color:var(--ivory-ink);border-color:var(--brass);background:linear-gradient(180deg,#f0d79a,#c9a24a 55%,#a07c34);
+  box-shadow:0 2px 0 #6b5222, 0 4px 10px #000a, inset 0 1px 0 #fff7}
+.rkey.gold:hover{filter:brightness(1.07)}
+.counter{font-family:var(--mono);font-size:11px;color:var(--ivory);font-variant-numeric:tabular-nums;
+  padding:4px 8px;border-radius:4px;background:#0d0a07;box-shadow:var(--groove);white-space:nowrap}
+.anchor{font-family:var(--mono);font-size:10px;color:var(--brass);font-variant-numeric:tabular-nums;
+  padding:3px 6px;border-radius:4px;border:1px solid rgba(140,106,47,.5);background:rgba(18,13,10,.55);white-space:nowrap}
+.hint{font-size:9px;color:var(--muted);white-space:nowrap;margin-left:auto;display:flex;gap:8px;align-items:center;flex:0 1 auto;min-width:0;overflow:hidden}
+kbd{font-family:var(--mono);font-size:8.5px;padding:1px 4px;border-radius:3px;color:#c9b79a;
+  background:#1b120c;border:1px solid #3d2c1c;box-shadow:0 1px 0 #00000080}
+/* rouleau */
+.roll{flex:1;min-height:0;display:flex;flex-direction:column;border-radius:9px;overflow:hidden;
+  border:1px solid var(--brass-deep);background:var(--paper);box-shadow:inset 0 0 60px #000, var(--raise)}
+.ruler{height:22px;display:flex;align-items:center;gap:0;position:relative;padding-left:124px;
+  background:linear-gradient(180deg,#1a1510,#130f0b);border-bottom:1px solid var(--brass-deep)}
+.ruler span{font-family:var(--mono);font-size:10px;color:#9c8c70;padding-left:4px;border-left:1px solid #3d2c1c;
+  position:absolute;top:0;line-height:22px;font-variant-numeric:tabular-nums}
+.lanes{flex:1;min-height:0;display:flex;flex-direction:column;position:relative;overflow:hidden}
+.shade{position:absolute;inset:0;pointer-events:none;z-index:5;
+  background:linear-gradient(90deg,rgba(0,0,0,.55),transparent 5%,transparent 95%,rgba(0,0,0,.55))}
+.lane{flex:1;display:grid;grid-template-columns:124px 1fr;border-bottom:1px solid #2a2219;min-height:0}
+.lane:last-child{border-bottom:0}
+.reg{display:flex;flex-direction:column;justify-content:center;gap:2px;padding:0 5px;position:relative;
+  border-right:1px solid rgba(140,106,47,.42);background:linear-gradient(180deg,#241d18,#16110e)}
+.reg .l1{display:flex;align-items:center;gap:2.5px;min-width:0}
+.dot{width:7px;height:7px;border-radius:50%;flex:0 0 auto;background:var(--a);box-shadow:0 0 5px rgba(63,181,138,.55)}
+.dot.b{background:var(--b);box-shadow:0 0 5px rgba(62,143,196,.55)}
+.badge{flex:0 0 auto;min-width:10px;padding:0 2px;border:1px solid rgba(140,106,47,.7);border-radius:2px;
+  background:rgba(14,11,9,.7);font-family:var(--mono);font-size:8px;color:var(--ivory);text-align:center}
+.reg .ico{font-size:11px;color:var(--brass);flex:0 0 auto}
+/* ALC-376 : le nom d'un registre ne se coupe JAMAIS (un identifiant tronqué est un défaut majeur). */
+.reg .nm{font-family:var(--mono);font-size:10px;font-weight:700;letter-spacing:.02em;color:#93c5fd;
+  white-space:nowrap;flex:0 0 auto}
+.reg .nm.a{color:#6ee7b7}
+.reg .cutico{font-size:10px;color:var(--ember);margin-left:auto}
+.reg .l2{display:flex;align-items:center;gap:3px}
+.ms{font-family:var(--sans);font-size:9px;font-weight:800;line-height:1;padding:2px 4.5px;border-radius:3px;
+  border:1px solid rgba(140,106,47,.7);background:linear-gradient(180deg,#241d18,#120d0a);color:#c9b79a;cursor:pointer}
+.ms.on{background:var(--brass-deep);color:#0e0b09;border-color:var(--brass)}
+.mini{flex:1;min-width:0;height:9px;appearance:none;background:transparent;cursor:ew-resize}
+.mini::-webkit-slider-runnable-track{height:3px;border-radius:2px;background:#0d0a07;box-shadow:inset 0 1px 2px #000a}
+.mini::-webkit-slider-thumb{appearance:none;width:10px;height:10px;margin-top:-3.5px;border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,#f0d79a,#c9a24a 60%,#8c6a2f);box-shadow:0 1px 3px #000a}
+.db{font-family:var(--mono);font-size:8.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;flex:0 0 auto}
+.track{position:relative;background:
+  linear-gradient(180deg,rgba(255,255,255,.03),transparent 45%,rgba(0,0,0,.18));}
+.perf{position:absolute;top:50%;transform:translateY(-50%);height:56%;border-radius:14px;overflow:hidden;
+  --p:0%;background:linear-gradient(90deg,rgba(14,11,9,.62) var(--p),transparent var(--p)),
+    linear-gradient(180deg,rgba(255,255,255,.35),transparent 45%,rgba(0,0,0,.35)),var(--c);
+  box-shadow:inset 0 0 0 1px rgba(0,0,0,.4), 0 2px 6px rgba(0,0,0,.6)}
+.perf.a{--c:var(--a)} .perf.b{--c:var(--b)}
+/* ALC-376 : un registre coupé ne dessine pas une capsule vide — il ne reste qu'un filet de 1 px. */
+.perf.cut{height:1px;border-radius:0;background:rgba(181,72,58,.42);box-shadow:none;transform:translateY(-50%)}
+.perf svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:.72}
+.perf svg path{stroke:rgba(255,255,255,.8);stroke-width:1.5;fill:none;shape-rendering:crispEdges}
+.perf.cut svg{display:none}
+.head{position:absolute;top:0;bottom:0;width:2px;background:var(--brass);left:calc(124px + (100% - 124px) * 0.35);
+  box-shadow:0 0 12px var(--brass), 0 0 3px #fff;z-index:6}
+.head::before{content:'';position:absolute;top:-3px;left:-3px;width:8px;height:8px;border-radius:50%;
+  background:var(--brass);box-shadow:0 0 10px var(--brass)}
+/* pied du rouleau */
+.rollfoot{display:flex;align-items:center;gap:8px;padding:5px 7px;border-top:1px solid #3d2c1c;
+  background:linear-gradient(180deg,#221a13,#171009)}
+.zoomkey{padding:2px 7px;border-radius:4px;font-family:var(--mono);font-size:9px;color:#c9b79a;
+  background:#1b120c;border:1px solid #3d2c1c;box-shadow:0 1px 0 #00000070}
+.zoomkey.on{color:#0e0b09;background:linear-gradient(180deg,#e9c877,#c9a24a);border-color:var(--brass)}
+.savebar{margin-left:auto;display:flex;align-items:center;gap:8px}
+.filet{width:1.5px;height:16px;background:var(--brass-deep);margin:0 4px}
+/* ── BANDEAU BAS : crossfader maître ──────────────────────────────────────────── */
+footer{display:grid;grid-template-columns:200px 1fr 200px;align-items:center;gap:14px;padding:0 14px;
+  border-top:1px solid #3a2a1b;background:linear-gradient(180deg,#241a12,#160f0a);
+  box-shadow:inset 0 1px 0 rgba(233,200,119,.14)}
+.fblock{display:flex;flex-direction:column;gap:2px}
+.fblock.right{align-items:flex-end;padding-right:6px}
+.fblock .nm{font-size:10px;letter-spacing:.16em;color:var(--brass);text-transform:uppercase}
+.fblock .vl{font-family:var(--mono);font-size:12px;color:var(--a);font-variant-numeric:tabular-nums;white-space:nowrap}
+.fblock.right .vl{color:var(--b)}
+.fblock .tr{font-size:9px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:190px}
+.xf{display:flex;flex-direction:column;gap:4px;align-items:center}
+.xf .top{display:flex;justify-content:space-between;width:100%;font-family:var(--mono);font-size:9px;
+  letter-spacing:.1em;color:var(--muted);text-transform:uppercase;align-items:center}
+.xf .top b{color:var(--brass);font-size:10px}
+.slotx{position:relative;width:100%;max-width:520px;height:34px;border-radius:7px;
+  background:linear-gradient(180deg,#0a0705,#171009);box-shadow:var(--groove);border:1px solid #241a11;
+  display:flex;align-items:center;padding:0 16px;cursor:ew-resize}
+.slotx .rail2{position:relative;width:100%;height:4px;border-radius:2px;background:#080605;
+  box-shadow:inset 0 1px 3px #000, 0 1px 0 rgba(233,200,119,.12)}
+.slotx .detent{position:absolute;left:50%;top:-4px;width:2px;height:12px;border-radius:1px;transform:translateX(-50%);
+  background:var(--brass-deep);box-shadow:0 0 4px rgba(201,162,74,.5)}
+.slotx .eng{position:absolute;font-family:var(--mono);font-size:9px;color:var(--brass-deep);letter-spacing:.1em}
+.slotx .eng.l{left:4px} .slotx .eng.r{right:4px}
+.capx{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:38px;height:22px;border-radius:4px;
+  background:linear-gradient(180deg,#f6e2ae,#c9a24a 46%,#8c6a2f 100%);
+  box-shadow:0 4px 10px #000c, inset 0 1px 0 rgba(255,248,220,.75), inset 0 -3px 5px rgba(0,0,0,.45)}
+.capx::after{content:'';position:absolute;left:50%;top:3px;bottom:3px;width:2px;transform:translateX(-50%);
+  border-radius:1px;background:var(--ivory);box-shadow:0 0 6px rgba(234,219,184,.8)}
+.verdicts{display:flex;gap:14px;justify-content:center;font-family:var(--mono);font-size:9.5px;
+  color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.verdicts b{color:var(--a)} .verdicts i{font-style:normal;color:var(--brass)}
+
+/* ══════════════════════════════════════════════════════════════════════════════════════════════
+   ALC-376 — SYSTÈME DE TOUCHES « CONSOLE VENEZIA »
+   Une vraie touche de console, c'est QUATRE pièces, pas un rectangle :
+     1. le PUITS creusé dans la plaque (ombre en haut, liseré de laiton en bas) ;
+     2. le JEU de 3 px entre le puits et le capot — c'est lui qui « sent » la mécanique ;
+     3. le CAPOT : face bombée, arête claire, paroi sombre, épaisseur visible, porte-à-faux ;
+     4. le VERRE de la LED, bombé, avec sa coulure de lumière sur le capot.
+   La légende est GRAVÉE (double ombre) : clair dessus, sombre dessous.
+   ══════════════════════════════════════════════════════════════════════════════════════════════ */
+
+/* — vis de fixation aux quatre coins des plaques (laiton fendu) — */
+.plate{
+  background-image:
+    radial-gradient(circle at 9px 9px, #e9c877 0 1.6px, #8c6a2f 1.7px, #3a2a1b 2.6px, transparent 2.8px),
+    radial-gradient(circle at calc(100% - 9px) 9px, #e9c877 0 1.6px, #8c6a2f 1.7px, #3a2a1b 2.6px, transparent 2.8px),
+    radial-gradient(circle at 9px calc(100% - 9px), #e9c877 0 1.6px, #8c6a2f 1.7px, #3a2a1b 2.6px, transparent 2.8px),
+    radial-gradient(circle at calc(100% - 9px) calc(100% - 9px), #e9c877 0 1.6px, #8c6a2f 1.7px, #3a2a1b 2.6px, transparent 2.8px),
+    linear-gradient(180deg,#2b1d13 0%,#1d130d 55%,#170f0a 100%);
+}
+
+/* — socle commun : le puits — */
+.key,.skey,.rkey,.zoomkey,.ms{
+  position:relative; isolation:isolate;
+  background:
+    radial-gradient(120% 60% at 50% 0%, rgba(0,0,0,.55), transparent 70%),
+    linear-gradient(180deg,#0a0705 0%,#171009 100%);
+  border:1px solid #2a1d12;
+  box-shadow:
+    inset 0 2px 5px rgba(0,0,0,.92),
+    inset 0 -1px 0 rgba(233,200,119,.13),
+    0 1px 0 rgba(0,0,0,.55);
+  transition:box-shadow .08s ease, filter .08s ease;
+}
+/* — capot : posé dans le puits, 3 px de jeu — */
+.key::before,.skey::before,.rkey::before,.zoomkey::before,.ms::before{
+  /* ALC-376 : z-index -1 DANS le contexte isolé de la touche — le capot se pose sous la légende
+     (z-index 0 la peignait par-dessus : tous les libellés disparaissaient). */
+  content:''; position:absolute; inset:3px; border-radius:inherit; z-index:-1;
+  background:
+    radial-gradient(130% 100% at 32% 14%, rgba(255,255,255,.42), rgba(255,255,255,0) 46%),
+    linear-gradient(180deg, var(--cap-hi,#f7ecd4) 0%, var(--cap-mid,#e4d1a8) 52%, var(--cap-lo,#c9b184) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.85),
+    inset 0 -2px 3px rgba(0,0,0,.42),
+    0 2px 0 var(--cap-wall,#a98d5c),
+    0 3px 6px rgba(0,0,0,.6);
+  transition:transform .06s ease, box-shadow .06s ease, filter .12s ease;
+}
+/* — textes et LED au-dessus du capot — */
+.key>*,.skey>*,.rkey>*,.zoomkey>*,.ms>*{position:relative;z-index:2}
+.key,.skey,.rkey,.zoomkey,.ms{font-weight:700}
+.key b,.skey,.rkey,.zoomkey,.ms{
+  text-shadow:0 1px 0 rgba(0,0,0,.8), 0 -1px 0 rgba(255,246,214,.22);
+}
+/* — survol : la lumière monte d'un demi-ton, le capot n'affleure pas — */
+.key:hover::before,.skey:hover::before,.rkey:hover::before,.zoomkey:hover::before,.ms:hover::before{filter:brightness(1.07)}
+/* — enfoncement : le capot descend de 2 px DANS le puits, l'ombre s'inverse — */
+.key:active::before,.skey:active::before,.rkey:active::before,.zoomkey:active::before,.ms:active::before{
+  transform:translateY(2px);
+  box-shadow:inset 0 2px 5px rgba(0,0,0,.62), inset 0 1px 0 rgba(255,255,255,.35), 0 0 0 rgba(0,0,0,0);
+}
+.key:active,.skey:active,.rkey:active,.zoomkey:active,.ms:active{
+  box-shadow:inset 0 3px 7px rgba(0,0,0,.95), inset 0 -1px 0 rgba(233,200,119,.07);
+}
+.key:focus-visible,.skey:focus-visible,.rkey:focus-visible,.zoomkey:focus-visible,.ms:focus-visible{
+  outline:2px solid #edbf7a; outline-offset:2px;
+}
+
+/* — capot IVOIRE laqué (fonctions) — */
+.key,.skey,.zoomkey,.ms{--cap-hi:#f8eeda;--cap-mid:#e6d4ad;--cap-lo:#c9b184;--cap-wall:#a2874f;color:var(--ivory-ink)}
+/* — capot LAITON massif (touche de performance) — */
+.rkey{--cap-hi:#f6dfa6;--cap-mid:#caa251;--cap-lo:#8f6d31;--cap-wall:#6b5222;color:#2a1d10}
+/* — capot OXBLOOD (actions destructives : arrêt, éjection) — */
+.key.stop{--cap-hi:#8e3a36;--cap-mid:#5f2125;--cap-lo:#41171b;--cap-wall:#2b1014;color:#f2ddca;border-color:#3a1a1c}
+
+/* — LED : verre bombé posé sur le capot, avec sa coulure — */
+.led{
+  width:8px;height:8px;border-radius:50%;
+  background:radial-gradient(circle at 34% 28%, rgba(255,255,255,.85), transparent 55%), #3a3027;
+  box-shadow:inset 0 -1px 1px rgba(0,0,0,.7), 0 0 0 1px rgba(0,0,0,.55), 0 1px 1px rgba(255,255,255,.15);
+}
+.led.on{
+  background:radial-gradient(circle at 34% 28%, #fff 0 12%, transparent 55%), var(--a);
+  box-shadow:inset 0 -1px 1px rgba(0,0,0,.5), 0 0 0 1px rgba(0,0,0,.5), 0 0 10px rgba(63,181,138,.95), 0 0 3px #fff9;
+}
+.led.on.amber{background:radial-gradient(circle at 34% 28%, #fff 0 12%, transparent 55%), var(--brass);
+  box-shadow:inset 0 -1px 1px rgba(0,0,0,.5), 0 0 0 1px rgba(0,0,0,.5), 0 0 10px rgba(201,162,74,.9)}
+/* coulure de la LED verte sur le capot laiton du PLAY */
+/* Allumée : la LED elle-même porte le halo (verre + coulure), le capot n'est jamais repeint. */
+.key.play[aria-pressed="true"] .led{box-shadow:inset 0 -1px 1px rgba(0,0,0,.45), 0 0 0 1px rgba(0,0,0,.5),
+  0 0 12px rgba(63,181,138,1), 0 0 4px #fff, 0 0 22px rgba(63,181,138,.55)}
+
+/* — PLAY : capsule LAITON ronde, cuvette centrale, triangle gravé — */
+.key.play{
+  width:56px;height:56px;border-radius:50%;border:2px solid #6b5222;
+  background:radial-gradient(120% 90% at 50% 0%, rgba(0,0,0,.5), transparent 68%), linear-gradient(180deg,#0a0705,#171009);
+  box-shadow:inset 0 3px 7px rgba(0,0,0,.95), inset 0 -1px 0 rgba(233,200,119,.14), 0 2px 0 rgba(0,0,0,.5);
+}
+.key.play::before{
+  inset:3px;border-radius:50%;
+  background:
+    radial-gradient(150% 120% at 32% 12%, rgba(255,255,255,.55), rgba(255,255,255,0) 44%),
+    radial-gradient(circle at 50% 58%, #b98f3f 0 42%, transparent 44%),
+    linear-gradient(180deg,#f8e3ab 0%,#cfa851 55%,#8f6d31 100%);
+  box-shadow:inset 0 1px 0 rgba(255,252,235,.9), inset 0 -3px 6px rgba(0,0,0,.5), 0 3px 0 #5d4520, 0 5px 12px rgba(0,0,0,.65);
+}
+.key.play::after{
+  content:''; position:absolute; inset:3px; border-radius:50%; z-index:1; pointer-events:none;
+  background:radial-gradient(120% 90% at 50% 118%, rgba(0,0,0,.35), transparent 62%);
+}
+.key.play:active::before{transform:translateY(2px) scale(.985)}
+
+/* triangle de LECTURE, gravé dans le laiton : sombre, avec son arête claire dessous */
+.key.play .tri{
+  position:absolute;z-index:2;width:0;height:0;margin-left:4px;
+  border-left:16px solid #3a2a12;border-top:10.5px solid transparent;border-bottom:10.5px solid transparent;
+  filter:drop-shadow(0 1.5px 0 rgba(255,246,214,.45));
+}
+/* — ARRÊT : carré OXBLOOD, capot légèrement bombé, pictogramme gravé — */
+.key.stop{width:44px;height:44px;border-radius:6px}
+.key.stop::before{border-radius:4px;box-shadow:inset 0 1px 0 rgba(255,205,190,.5), inset 0 -3px 5px rgba(0,0,0,.55), 0 3px 0 var(--cap-wall), 0 4px 9px rgba(0,0,0,.6)}
+
+/* — RECUL / AVANCE : capot en creux (action moins fréquente) — */
+.key.cue{
+  width:46px;height:34px;border-radius:5px;border-color:#2a1d12;
+  background:linear-gradient(180deg,#120d09,#1c140d);
+  box-shadow:inset 0 3px 6px rgba(0,0,0,.95), inset 0 -1px 0 rgba(233,200,119,.10);
+}
+.key.cue::before{
+  inset:2px;border-radius:4px;
+  background:linear-gradient(180deg,#2f231805,#20160f 60%,#191009);
+  box-shadow:inset 0 2px 4px rgba(0,0,0,.8), inset 0 -1px 0 rgba(233,200,119,.10), 0 1px 0 rgba(0,0,0,.5);
+}
+.key.cue b{font-size:8.5px;color:#c9b79a;text-shadow:0 1px 0 #000}
+
+/* — touches de session (charger / éjecter) : petites, discrètes, capot ivoire — */
+.skey{padding:4px 8px;border-radius:4px;font-size:8px}
+.skey::before{inset:2px;border-radius:3px}
+
+/* — touches des rails de l'Orgue : capot LAITON, légende gravée — */
+/* ALC-376 : une touche de rail ne se comprime JAMAIS — la place cède côté aide clavier. */
+.rkey{height:28px;padding:0 10px;border-radius:5px;border-color:#6b5222;letter-spacing:.11em;flex:0 0 auto;white-space:nowrap}
+.rkey::before{inset:2px;border-radius:4px}
+.rkey.gold{
+  color:#241a10;border-color:#8c6a2f;
+  --cap-hi:#ffeec4;--cap-mid:#dcb45f;--cap-lo:#a67c32;--cap-wall:#6b5222;
+}
+.rkey.gold::before{box-shadow:inset 0 1px 0 rgba(255,255,255,.9), inset 0 -3px 5px rgba(0,0,0,.35), 0 3px 0 #5d4520, 0 4px 9px rgba(0,0,0,.6)}
+
+/* — pastilles M / S : micro-capots, laiton quand actives — */
+.ms{padding:2px 4.5px;border-radius:3px;border-color:#6b5222}
+.ms::before{inset:2px;border-radius:2px}
+.ms.on{background:linear-gradient(180deg,#0a0705,#171009);color:var(--ivory-ink);
+  --cap-hi:#ffeec4;--cap-mid:#d9b25e;--cap-lo:#9d782f;--cap-wall:#6b5222}
+
+/* — zoom : capot ivoire, actif laiton — */
+.zoomkey{padding:3px 7px;border-radius:4px}
+.zoomkey::before{inset:2px;border-radius:3px}
+.zoomkey.on{color:#241a10;border-color:#8c6a2f;
+  --cap-hi:#ffeec4;--cap-mid:#dcb45f;--cap-lo:#a67c32;--cap-wall:#5d4520}
+
+/* — bouton d'alimentation : cabochon OXBLOOD bombé, anneau laiton — */
+.power{
+  width:36px;height:28px;border-radius:7px;border:1px solid #6b5222;
+  background:radial-gradient(circle at 40% 26%, #b04a40 0%, #7a2b2b 48%, #4a191c 100%);
+  box-shadow:inset 0 1px 0 rgba(255,210,190,.45), inset 0 -3px 5px rgba(0,0,0,.6), 0 3px 0 #5d221f, 0 4px 9px rgba(0,0,0,.6);
+}
+.power:active{transform:translateY(2px);box-shadow:inset 0 3px 6px rgba(0,0,0,.7), 0 1px 0 #5d221f}
+
+</style>
+</head>
+<body>
+<div class="console">
+
+  <!-- ═══ EN-TÊTE ═══ -->
+  <header>
+    <div class="brand"><b>ALCHEMIX II</b><i>VENEZIA · CONSOLE</i></div>
+    <div class="hpill"><label>Horloge</label><span>07:47:19</span></div>
+    <div class="hpill"><label>Durée mashup</label><span>4:48</span></div>
+    <div class="hpill"><span>96,2 BPM MASTER</span></div>
+    <div class="spacer"></div>
+    <div class="hpill"><span class="led on"></span><span>A 96,2 ↔ B 96,2 · TEMPOS ALIGNÉS</span></div>
+    <div class="hpill"><label>Sync</label><span>MASTER 0,0 %</span></div>
+    <button class="power" title="Quitter AlcheMix II" aria-label="Quitter AlcheMix II"></button>
+  </header>
+
+  <!-- ═══ CORPS ═══ -->
+  <main>
+
+    <!-- ─────────── PLATINE A ─────────── -->
+    <section class="deck plate" style="position:relative">
+      <div class="session">
+        <button class="skey">Charger</button>
+        <button class="skey">Éjecter</button>
+      </div>
+      <header>
+        <span class="name">Platine A</span>
+        <span class="tempo">96,2 BPM · 8A</span>
+      </header>
+
+      <div class="sleeve">
+        <div class="art"></div>
+        <div class="meta">
+          <span class="t">Greensleeves</span>
+          <span class="s">Loreena McKennitt</span>
+          <span class="k"><span class="led on"></span><span class="s" style="color:#6ee7b7">PARTITION · SOCLE</span></span>
+        </div>
+      </div>
+
+      <div class="vu">
+        <div class="cap"><b>GALVANOMÉTRIQUE</b><span>−6,0 dB</span></div>
+        <div class="row">
+          <span class="cell on"></span><span class="cell on"></span><span class="cell on"></span><span class="cell on"></span>
+          <span class="cell on"></span><span class="cell on"></span><span class="cell on warm"></span><span class="cell"></span>
+          <span class="cell"></span><span class="cell"></span><span class="cell"></span><span class="cell"></span>
+        </div>
+      </div>
+
+      <div class="eq">
+        <div class="knob"><i></i><b>Grave</b><span>+0,0</span></div>
+        <div class="knob"><i></i><b>Médium</b><span>−0,5</span></div>
+        <div class="knob"><i></i><b>Aigu</b><span>+0,5</span></div>
+        <div class="knob"><i></i><b>Filtre</b><span>OFF</span></div>
+      </div>
+
+      <div class="faders">
+        <div class="fader">
+          <span class="lab">Canal</span>
+          <div class="slot"><span class="cap" style="bottom:54%"></span>
+            <div class="scale"><i class="big" style="top:0"></i><i style="top:25%"></i><i class="big" style="top:50%"></i><i style="top:75%"></i><i class="big" style="bottom:0"></i></div>
+          </div>
+          <span class="val">+0,0 dB</span>
+        </div>
+        <div class="fader">
+          <span class="lab">Cadence</span>
+          <div class="slot"><span class="cap" style="bottom:46%"></span>
+            <div class="scale"><i class="big" style="top:0"></i><i style="top:25%"></i><i class="big" style="top:50%"></i><i style="top:75%"></i><i class="big" style="bottom:0"></i></div>
+          </div>
+          <span class="val">0,0 %</span>
+        </div>
+      </div>
+
+      <!-- Cluster de GAUCHE : recul/avance en creux, puis lecture (56) et arrêt (44) sous le pouce. -->
+      <div class="transport">
+        <button class="key cue" aria-label="Recul"><b>Recul</b></button>
+        <button class="key cue" aria-label="Avance"><b>Avance</b></button>
+        <button class="key play" aria-label="Lecture" aria-pressed="true"><span class="led on"></span><i class="tri" aria-hidden="true"></i></button>
+        <button class="key stop" aria-label="Arrêt"></button>
+      </div>
+    </section>
+
+    <!-- ─────────── CENTRE : L'ORGUE ─────────── -->
+    <section class="center plate">
+      <div class="tabs"><b>03 • Orgue</b><span class="t">Mémoriser</span><span class="t">Orgue</span></div>
+
+      <div class="rail">
+        <button class="rkey gold"><span class="led amber"></span>Pause</button>
+        <button class="rkey">Arrêt M1</button>
+        <span class="counter">M12 / M80</span>
+        <span class="anchor" title="Calage M1 → 00:04">M1 @ 00:04</span>
+        <button class="rkey">Suivi</button>
+        <button class="rkey">Zoom éditeur</button>
+        <div class="hint"><kbd>␣</kbd> lecture <kbd>← →</kbd> saut <kbd>⇧</kbd> aimantation</div>
+      </div>
+
+      <div class="rail">
+        <button class="rkey">Cylindre ▾</button>
+        <button class="rkey">Importer</button>
+        <button class="rkey">Coller</button>
+        <button class="rkey" style="border-color:var(--brass);color:var(--ivory)">Éditer / Zoom</button>
+        <span class="spacer"></span>
+        <button class="rkey">✦ Générer partition</button>
+      </div>
+
+      <div class="roll">
+        <div class="ruler">
+          <span style="left:124px">M1</span><span style="left:calc(124px + (100% - 124px) * 0.12)">M9</span><span style="left:calc(124px + (100% - 124px) * 0.24)">M17</span>
+          <span style="left:calc(124px + (100% - 124px) * 0.36)">M25</span><span style="left:calc(124px + (100% - 124px) * 0.48)">M33</span><span style="left:calc(124px + (100% - 124px) * 0.6)">M41</span>
+          <span style="left:calc(124px + (100% - 124px) * 0.72)">M49</span><span style="left:calc(124px + (100% - 124px) * 0.84)">M57</span><span style="left:96%;border-right:1px solid #3d2c1c">M65</span>
+        </div>
+        <div class="lanes">
+          <div class="shade"></div>
+
+          <!-- VOIX A -->
+          <div class="lane">
+            <div class="reg">
+              <div class="l1"><span class="dot"></span><span class="badge">A</span><span class="ico">mic</span><span class="nm a">VOIX</span></div>
+              <div class="l2"><button class="ms">M</button><button class="ms">S</button><input class="mini" type="range" min="-24" max="6" value="0"><span class="db">+0,0 dB</span></div>
+            </div>
+            <div class="track"></div>
+          </div>
+
+          <!-- BATT A -->
+          <div class="lane">
+            <div class="reg">
+              <div class="l1"><span class="dot"></span><span class="badge">A</span><span class="ico">graphic_eq</span><span class="nm a">BATT</span></div>
+              <div class="l2"><button class="ms">M</button><button class="ms">S</button><input class="mini" type="range" min="-24" max="6" value="0"><span class="db">+0,0 dB</span></div>
+            </div>
+            <div class="track"></div>
+          </div>
+
+          <!-- BASSE A -->
+          <div class="lane">
+            <div class="reg">
+              <div class="l1"><span class="dot"></span><span class="badge">A</span><span class="ico">waves</span><span class="nm a">BASSE</span></div>
+              <div class="l2"><button class="ms">M</button><button class="ms">S</button><input class="mini" type="range" min="-24" max="6" value="0"><span class="db">+0,0 dB</span></div>
+            </div>
+            <div class="track"></div>
+          </div>
+
+          <!-- INSTRU A : bloc réel avec courbe -->
+          <div class="lane">
+            <div class="reg">
+              <div class="l1"><span class="dot"></span><span class="badge">A</span><span class="ico">piano</span><span class="nm a">INSTRU</span></div>
+              <div class="l2"><button class="ms">M</button><button class="ms">S</button><input class="mini" type="range" min="-24" max="6" value="0"><span class="db">+0,0 dB</span></div>
+            </div>
+            <div class="track">
+              <span class="perf a" style="left:0%;width:26%;--p:38%"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><path id="w1"/></svg></span>
+              <span class="perf a" style="left:26%;width:22%;--p:0%"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><path id="w2"/></svg></span>
+              <span class="perf a" style="left:48%;width:30%;--p:0%"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><path id="w3"/></svg></span>
+            </div>
+          </div>
+
+          <!-- VOIX B : coupée par la partition → filet oxblood seul -->
+          <div class="lane">
+            <div class="reg">
+              <div class="l1"><span class="dot b"></span><span class="badge">B</span><span class="ico">mic</span><span class="nm">VOIX</span><span class="cutico">✕</span></div>
+              <div class="l2"><button class="ms on" aria-pressed="true">M</button><button class="ms">S</button><input class="mini" type="range" min="-24" max="6" value="0"><span class="db">+0,0 dB</span></div>
+            </div>
+            <div class="track">
+              <span class="perf b cut" style="left:0%;width:26%"></span>
+              <span class="perf b" style="left:26%;width:40%;--p:0%"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><path id="w4"/></svg></span>
+            </div>
+          </div>
+
+          <!-- BATT B / BASSE B / INSTRU B : coupés -->
+          <div class="lane">
+            <div class="reg">
+              <div class="l1"><span class="dot b"></span><span class="badge">B</span><span class="ico">graphic_eq</span><span class="nm">BATT</span><span class="cutico">✕</span></div>
+              <div class="l2"><button class="ms on" aria-pressed="true">M</button><button class="ms">S</button><input class="mini" type="range" min="-24" max="6" value="0"><span class="db">+0,0 dB</span></div>
+            </div>
+            <div class="track"><span class="perf b cut" style="left:0%;width:66%"></span></div>
+          </div>
+          <div class="lane">
+            <div class="reg">
+              <div class="l1"><span class="dot b"></span><span class="badge">B</span><span class="ico">waves</span><span class="nm">BASSE</span><span class="cutico">✕</span></div>
+              <div class="l2"><button class="ms on" aria-pressed="true">M</button><button class="ms">S</button><input class="mini" type="range" min="-24" max="6" value="0"><span class="db">+0,0 dB</span></div>
+            </div>
+            <div class="track"><span class="perf b cut" style="left:0%;width:66%"></span></div>
+          </div>
+          <div class="lane">
+            <div class="reg">
+              <div class="l1"><span class="dot b"></span><span class="badge">B</span><span class="ico">piano</span><span class="nm">INSTRU</span><span class="cutico">✕</span></div>
+              <div class="l2"><button class="ms on" aria-pressed="true">M</button><button class="ms">S</button><input class="mini" type="range" min="-24" max="6" value="0"><span class="db">+0,0 dB</span></div>
+            </div>
+            <div class="track"><span class="perf b cut" style="left:0%;width:66%"></span></div>
+          </div>
+
+          <span class="head"></span>
+        </div>
+
+        <div class="rollfoot">
+          <span class="zoomkey">4 mes</span><span class="zoomkey">8 mes</span><span class="zoomkey on">16 mes</span><span class="zoomkey">global</span>
+          <span class="db" style="margin-left:8px">RUBAN M1 – M65</span>
+          <div class="savebar">
+            <button class="rkey">Sauver</button>
+            <span class="filet"></span>
+            <button class="rkey" title="Effacer la partition">✕ Effacer</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─────────── PLATINE B ─────────── -->
+    <section class="deck plate" style="position:relative">
+      <div class="session">
+        <button class="skey">Charger</button>
+        <button class="skey">Éjecter</button>
+      </div>
+      <header>
+        <span class="name">Platine B</span>
+        <span class="tempo">96,2 BPM · 1A</span>
+      </header>
+
+      <div class="sleeve">
+        <div class="art"></div>
+        <div class="meta">
+          <span class="t">Creep</span>
+          <span class="s">Thom Yorke</span>
+          <span class="k"><span class="led" style="background:var(--b)"></span><span class="s" style="color:#93c5fd">PARTITION · COUPÉE</span></span>
+        </div>
+      </div>
+
+      <div class="vu">
+        <div class="cap"><b>GALVANOMÉTRIQUE</b><span style="color:var(--off)">−∞ dB</span></div>
+        <div class="row">
+          <span class="cell"></span><span class="cell"></span><span class="cell"></span><span class="cell"></span>
+          <span class="cell"></span><span class="cell"></span><span class="cell"></span><span class="cell"></span>
+          <span class="cell"></span><span class="cell"></span><span class="cell"></span><span class="cell"></span>
+        </div>
+      </div>
+
+      <div class="eq">
+        <div class="knob"><i></i><b>Grave</b><span>+0,0</span></div>
+        <div class="knob"><i></i><b>Médium</b><span>+0,0</span></div>
+        <div class="knob"><i></i><b>Aigu</b><span>+0,0</span></div>
+        <div class="knob"><i></i><b>Filtre</b><span>OFF</span></div>
+      </div>
+
+      <div class="faders">
+        <div class="fader">
+          <span class="lab">Canal</span>
+          <div class="slot"><span class="cap" style="bottom:54%"></span>
+            <div class="scale"><i class="big" style="top:0"></i><i style="top:25%"></i><i class="big" style="top:50%"></i><i style="top:75%"></i><i class="big" style="bottom:0"></i></div>
+          </div>
+          <span class="val">+0,0 dB</span>
+        </div>
+        <div class="fader">
+          <span class="lab">Cadence</span>
+          <div class="slot"><span class="cap" style="bottom:46%"></span>
+            <div class="scale"><i class="big" style="top:0"></i><i style="top:25%"></i><i class="big" style="top:50%"></i><i style="top:75%"></i><i class="big" style="bottom:0"></i></div>
+          </div>
+          <span class="val">0,0 %</span>
+        </div>
+      </div>
+
+      <!-- Platine B : cluster en MIROIR (arrêt à gauche, lecture à droite, sous le pouce droit). -->
+      <div class="transport">
+        <button class="key cue" aria-label="Recul"><b>Recul</b></button>
+        <button class="key cue" aria-label="Avance"><b>Avance</b></button>
+        <button class="key stop" aria-label="Arrêt"></button>
+        <button class="key play" aria-label="Lecture" aria-pressed="false"><span class="led"></span><i class="tri" aria-hidden="true"></i></button>
+      </div>
+    </section>
+  </main>
+
+  <!-- ═══ BANDEAU BAS ═══════════════════════════════════════════════════════════ -->
+  <footer>
+    <div class="fblock">
+      <span class="nm">Platine A</span>
+      <span class="vl">+0,0 dB</span>
+      <span class="tr">Greensleeves — 8A</span>
+    </div>
+
+    <div class="xf">
+      <div class="top">
+        <span>◄ <b>PLATINE A</b></span>
+        <b>BALANCE · A 50 / B 50</b>
+        <span><b>PLATINE B</b> ►</span>
+      </div>
+      <div class="slotx" id="xf">
+        <span class="eng l">A</span>
+        <div class="rail2"><span class="detent"></span></div>
+        <span class="eng r">B</span>
+        <span class="capx" id="capx"></span>
+      </div>
+      <div class="verdicts">
+        <span><i>TEMPO</i> ✓ alignés (0,0 %)</span>
+        <span><i>HARMONIE</i> ⚠ 8A ↔ 1A · un demi-ton</span>
+      </div>
+    </div>
+
+    <div class="fblock right">
+      <span class="nm">Platine B</span>
+      <span class="vl">−∞ dB</span>
+      <span class="tr">Creep — 1A</span>
+    </div>
+  </footer>
+</div>
+
+<script>
+/* Courbes : barres verticales d'un seul <path> par bloc (doctrine ALC-374) — 0,70 d'amplitude max. */
+function bars(seed, n, amp){
+  let d = '';
+  for (let i = 0; i < n; i++){
+    const x = ((i + 0.5) / n) * 100;
+    const r = Math.abs(Math.sin((i + seed) * 1.7) * Math.cos((i + seed) * 0.37));
+    const h = Math.min(amp, 0.18 + r * amp) * 50;
+    if (h < 0.35) continue;
+    d += `M${x.toFixed(1)} ${(50 - h).toFixed(1)}V${(50 + h).toFixed(1)}`;
+  }
+  return d;
+}
+addEventListener('DOMContentLoaded', () => {
+  const spec = [['w1',2,26,0.62],['w2',9,22,0.70],['w3',17,30,0.55],['w4',31,40,0.48]];
+  for (const [id, seed, n, amp] of spec){
+    const el = document.getElementById(id);
+    if (el) el.setAttribute('d', bars(seed, n, amp));
+  }
+  /* Crossfader : glissement réel, détente au centre (double-clic = 50). */
+  const xf = document.getElementById('xf'), cap = document.getElementById('capx');
+  let dragging = false;
+  const setFrom = (clientX) => {
+    const r = xf.getBoundingClientRect();
+    const v = Math.max(0, Math.min(1, (clientX - r.left) / r.width));
+    cap.style.left = (v * 100) + '%';
+    const top = document.querySelector('.xf .top b');
+    if (top) top.textContent = `BALANCE · A ${Math.round((1-v)*100)} / B ${Math.round(v*100)}`;
+  };
+  xf.addEventListener('pointerdown', e => { dragging = true; xf.setPointerCapture(e.pointerId); setFrom(e.clientX); });
+  xf.addEventListener('pointermove', e => { if (dragging) setFrom(e.clientX); });
+  xf.addEventListener('pointerup', () => { dragging = false; });
+  xf.addEventListener('dblclick', () => { cap.style.left = '50%'; });
+  /* Lecture : la LED du play bascule (maquette). */
+  document.querySelectorAll('.key.play').forEach(b => b.addEventListener('click', () => {
+    const l = b.querySelector('.led'); if (l) l.classList.toggle('on');
+  }));
+});
+</script>
+</body>
+</html>

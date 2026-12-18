@@ -3,7 +3,10 @@
   // mixerStore.deckA/deckB (source unique de vérité). Sync latérale ⟷ centrale par construction.
   import { mixerStore, formatTime } from '$lib/stores/mixer.svelte';
   import type { DeckId } from '$lib/stores/mixer.svelte';
+  import { taskProgressStore } from '$lib/stores/taskProgress.svelte'; // ALC-301 : Fil de Laiton global
   import type { StemName } from '$lib/audio/player';
+  // ALC-332 : loi PURE de sélection des bandes affichées (piste « (vocal only) » → VOIX seule).
+  import { stemKeysToDisplay } from '$lib/utils/trackTags';
 
   const STRIPS: [StemName, string][] = [
     ['vocals', 'VOIX'],
@@ -13,6 +16,39 @@
   ];
 
   let drag: { id: DeckId; stem: StemName; el: HTMLElement } | null = $state(null);
+
+  /**
+   * ALC-332 : bandes affichées pour une platine — une piste marquée « (vocal only) » n'a AUCUN stem
+   * séparé : on n'affiche que la bande VOIX (ni BATT, ni BASSE, ni INST.), et aucun bouton
+   * d'extraction (voir le bandeau de la baie).
+   */
+  const stripsFor = (id: DeckId): [StemName, string][] => {
+    const d = id === 'A' ? mixerStore.deckA : mixerStore.deckB;
+    // ALC-332 : la LISTE des bandes vient de la loi pure `stemKeysToDisplay` (piste « (vocal only) »
+    // → VOIX seule) ; on la re-projette sur les libellés/icônes déclarés ici.
+    const keys = stemKeysToDisplay(
+      { title: d.trackTitle, album: d.album, genre: d.genre, filePath: d.filePath },
+      STRIPS.map(([s]) => s)
+    );
+    return STRIPS.filter(([s]) => keys.includes(s));
+  };
+
+  /** ALC-301 : export WAV des 4 stems (dialogue de dossier natif + copie) — tâche globale
+   *  indéterminée, `try/finally` pour ne jamais laisser un cartouche fantôme si l'export échoue. */
+  async function exportStems(id: DeckId) {
+    const taskId = `export-stems-${id}`;
+    taskProgressStore.startTask({
+      id: taskId,
+      label: `Export stems WAV • Platine ${id}`,
+      progress: null,
+      accent: id === 'A' ? 'deckA' : 'deckB',
+    });
+    try {
+      await mixerStore.exportDeckStems(id);
+    } finally {
+      taskProgressStore.endTask(taskId);
+    }
+  }
 
   function setVol(id: DeckId, stem: StemName, el: HTMLElement, clientY: number) {
     const r = el.getBoundingClientRect();
@@ -40,6 +76,8 @@
   }
   function statusInfo(id: DeckId) {
     const d = id === 'A' ? mixerStore.deckA : mixerStore.deckB;
+    // ALC-332 : piste « (vocal only) » → badge dédié (jamais « en attente d'extraction »).
+    if (mixerStore.deckIsVocalOnly(id)) return 'text-[#e0a860] border-[#edbf7a]/40 bg-[#edbf7a]/10';
     if (d.stemsStatus === 'ready')
       return id === 'A' ? 'text-[#10b981] border-[#10b981]/40 bg-[#10b981]/10' : 'text-[#3b82f6] border-[#3b82f6]/40 bg-[#3b82f6]/10';
     if (d.stemsStatus === 'separating') return 'text-[#edbf7a] border-[#edbf7a]/40 bg-[#edbf7a]/10';
@@ -48,6 +86,8 @@
   }
   function statusTxt(id: DeckId) {
     const d = id === 'A' ? mixerStore.deckA : mixerStore.deckB;
+    // ALC-332 : aucune séparation ne sera lancée sur une piste (vocal only) — on l'annonce.
+    if (mixerStore.deckIsVocalOnly(id)) return 'VOIX seule';
     if (d.stemsStatus === 'ready') return 'Stems prêts';
     if (d.stemsStatus === 'separating') return `Extraction ${d.stemsProgress}%`;
     if (d.stemsStatus === 'error') return 'Échec extraction';
@@ -108,23 +148,30 @@
           </div>
         {:else}
           <div class="flex flex-1 justify-end gap-1 min-w-0">
+            {#if mixerStore.deckIsVocalOnly('A')}
+              <!-- ALC-332 : piste (vocal only) — AUCUN bouton d'extraction, l'indication VOIX seule suffit -->
+              <span class="px-1.5 py-0.5 rounded border border-[#edbf7a]/40 bg-[#edbf7a]/10 text-[#e0a860] font-label-sm text-[8px] font-bold uppercase tracking-wider flex items-center gap-1 whitespace-nowrap" title="Piste (vocal only) : le fichier EST la voix — aucune séparation de stems n’est lancée">
+                <span class="material-symbols-outlined text-[10px]">mic</span><span>VOIX seule</span>
+              </span>
+            {:else}
             <button type="button" onclick={() => mixerStore.extractDeckStems('A')} disabled={mixerStore.deckA.stemsStatus === 'separating' || mixerStore.deckA.stemsStatus === 'ready'}
               class="px-1.5 py-0.5 rounded border border-[#4a3b2c]/70 bg-gradient-to-b from-[#3a2f24] to-[#201a12] text-[#edbf7a] font-label-sm text-[8px] font-bold uppercase tracking-wider hover:brightness-125 disabled:opacity-40 flex items-center gap-1">
               <span class="material-symbols-outlined text-[10px]">bolt</span><span>Extraire stems</span></button>
             {#if ready('A')}
-            <button type="button" onclick={() => mixerStore.exportDeckStems('A')}
+            <button type="button" onclick={() => void exportStems('A')}
               class="px-1.5 py-0.5 rounded border border-[#4a3b2c]/70 bg-gradient-to-b from-[#3a2f24] to-[#201a12] text-[#edbf7a] font-label-sm text-[8px] font-bold uppercase tracking-wider hover:brightness-125 flex items-center gap-1">
               <span class="material-symbols-outlined text-[10px]">{mixerStore.deckA.stemsExported ? 'check' : 'download'}</span><span>{mixerStore.deckA.stemsExported ? 'Exportés' : '↓ Export WAV'}</span></button>
+            {/if}
             {/if}
           </div>
         {/if}
         {/if}
       </div>
 <div class="flex flex-1 items-stretch gap-1.5 min-h-0">
-        {#each STRIPS as [stem, label] (stem)}
-          <div class="flex-1 min-w-0 flex flex-col items-center gap-0.5 bg-[#17120f] rounded-lg p-1 border border-[#4f4539]/30">
-            <span class="material-symbols-outlined text-[13px] leading-none {active('A', stem) ? 'text-[#10b981]' : 'text-[#7a6449]'}">{SYMBOL[stem]}</span>
-            <span class="font-label-sm text-[7px] font-bold uppercase tracking-wider {active('A', stem) ? 'text-[#10b981]' : 'text-outline/50'}">{label}</span>
+        {#each stripsFor('A') as [stem, label] (stem)}
+          <div class="flex-1 min-w-0 flex flex-col items-center gap-0.5 rounded-lg p-1 border transition-colors {muted('A', stem) ? 'bg-[#0c0908] border-[#3d3328]' : active('A', stem) ? 'bg-[#10b981]/5 border-[#10b981]/50 shadow-[inset_0_1px_3px_rgba(0,0,0,0.65),0_0_6px_rgba(16,185,129,0.15)]' : 'bg-[#17120f] border-[#4f4539]/30'}">
+            <span class="material-symbols-outlined text-[13px] leading-none {active('A', stem) ? 'text-[#10b981] drop-shadow-[0_0_5px_rgba(16,185,129,0.8)]' : 'text-[#6b5a45]'}">{SYMBOL[stem]}</span>
+            <span class="font-label-sm text-[7px] font-bold uppercase tracking-wider {active('A', stem) ? 'text-[#10b981]' : muted('A', stem) ? 'text-[#7a6449]' : 'text-outline/50'}">{label}</span>
             <div class="relative flex flex-1 w-full gap-1 items-stretch min-h-[150px]">
               <div class="flex flex-col justify-end gap-[2px] w-[7px] h-full">
                 {#each LEDS as i (i)}
@@ -151,9 +198,9 @@
             </div>
             <div class="flex items-center gap-1">
               <button type="button" onclick={() => mixerStore.toggleStemMute('A', stem)}
-                class="w-5 h-5 rounded text-[8px] font-bold border transition-colors {muted('A', stem) ? 'bg-[#3a2f24] text-outline border-[#4f4539]/60' : 'bg-[#10b981]/15 text-[#10b981] border-[#10b981]/40'}" title="Mute">M</button>
+                class="w-5 h-5 rounded text-[8px] font-bold border transition-all {muted('A', stem) ? 'bg-[#10b981] text-[#120d0a] border-[#10b981] shadow-[inset_0_1px_2px_rgba(0,0,0,0.65),0_0_6px_rgba(16,185,129,0.5)]' : 'bg-[#3a2f24] text-outline border-[#4f4539]/60 hover:brightness-115'}" title="Couper le stem (Mute)">M</button>
               <button type="button" onclick={() => mixerStore.soloStem('A', stem)}
-                class="w-5 h-5 rounded text-[8px] font-bold border transition-colors {muted('A', stem) ? 'bg-[#10b981]/15 text-[#10b981] border-[#10b981]/40' : 'bg-[#3a2f24] text-outline border-[#4f4539]/60'}" title="Solo">S</button>
+                class="w-5 h-5 rounded text-[8px] font-bold border transition-colors {muted('A', stem) ? 'bg-[#10b981]/15 text-[#10b981] border-[#10b981]/40' : 'bg-[#3a2f24] text-outline border-[#4f4539]/60'}" title="Solo — ne garder que ce stem">S</button>
             </div>
             <span class="font-mono text-[7px] text-outline tabular-nums">{Math.round(vol('A', stem) * 100)}%</span>
           </div>
@@ -194,23 +241,30 @@
           </div>
         {:else}
           <div class="flex flex-1 justify-end gap-1 min-w-0">
+            {#if mixerStore.deckIsVocalOnly('B')}
+              <!-- ALC-332 : piste (vocal only) — AUCUN bouton d'extraction, l'indication VOIX seule suffit -->
+              <span class="px-1.5 py-0.5 rounded border border-[#edbf7a]/40 bg-[#edbf7a]/10 text-[#e0a860] font-label-sm text-[8px] font-bold uppercase tracking-wider flex items-center gap-1 whitespace-nowrap" title="Piste (vocal only) : le fichier EST la voix — aucune séparation de stems n’est lancée">
+                <span class="material-symbols-outlined text-[10px]">mic</span><span>VOIX seule</span>
+              </span>
+            {:else}
             <button type="button" onclick={() => mixerStore.extractDeckStems('B')} disabled={mixerStore.deckB.stemsStatus === 'separating' || mixerStore.deckB.stemsStatus === 'ready'}
               class="px-1.5 py-0.5 rounded border border-[#4a3b2c]/70 bg-gradient-to-b from-[#3a2f24] to-[#201a12] text-[#edbf7a] font-label-sm text-[8px] font-bold uppercase tracking-wider hover:brightness-125 disabled:opacity-40 flex items-center gap-1">
               <span class="material-symbols-outlined text-[10px]">bolt</span><span>Extraire stems</span></button>
             {#if ready('B')}
-            <button type="button" onclick={() => mixerStore.exportDeckStems('B')}
+            <button type="button" onclick={() => void exportStems('B')}
               class="px-1.5 py-0.5 rounded border border-[#4a3b2c]/70 bg-gradient-to-b from-[#3a2f24] to-[#201a12] text-[#edbf7a] font-label-sm text-[8px] font-bold uppercase tracking-wider hover:brightness-125 flex items-center gap-1">
               <span class="material-symbols-outlined text-[10px]">{mixerStore.deckB.stemsExported ? 'check' : 'download'}</span><span>{mixerStore.deckB.stemsExported ? 'Exportés' : '↓ Export WAV'}</span></button>
+            {/if}
             {/if}
           </div>
         {/if}
         {/if}
       </div>
 <div class="flex flex-1 items-stretch gap-1.5 min-h-0">
-        {#each STRIPS as [stem, label] (stem)}
-          <div class="flex-1 min-w-0 flex flex-col items-center gap-0.5 bg-[#17120f] rounded-lg p-1 border border-[#4f4539]/30">
-            <span class="material-symbols-outlined text-[13px] leading-none {active('B', stem) ? 'text-[#3b82f6]' : 'text-[#7a6449]'}">{SYMBOL[stem]}</span>
-            <span class="font-label-sm text-[7px] font-bold uppercase tracking-wider {active('B', stem) ? 'text-[#3b82f6]' : 'text-outline/50'}">{label}</span>
+        {#each stripsFor('B') as [stem, label] (stem)}
+          <div class="flex-1 min-w-0 flex flex-col items-center gap-0.5 rounded-lg p-1 border transition-colors {muted('B', stem) ? 'bg-[#0c0908] border-[#3d3328]' : active('B', stem) ? 'bg-[#3b82f6]/5 border-[#3b82f6]/50 shadow-[inset_0_1px_3px_rgba(0,0,0,0.65),0_0_6px_rgba(59,130,246,0.15)]' : 'bg-[#17120f] border-[#4f4539]/30'}">
+            <span class="material-symbols-outlined text-[13px] leading-none {active('B', stem) ? 'text-[#3b82f6] drop-shadow-[0_0_5px_rgba(59,130,246,0.8)]' : 'text-[#6b5a45]'}">{SYMBOL[stem]}</span>
+            <span class="font-label-sm text-[7px] font-bold uppercase tracking-wider {active('B', stem) ? 'text-[#3b82f6]' : muted('B', stem) ? 'text-[#7a6449]' : 'text-outline/50'}">{label}</span>
             <div class="relative flex flex-1 w-full gap-1 items-stretch min-h-[150px]">
               <div class="flex flex-col justify-end gap-[2px] w-[7px] h-full">
                 {#each LEDS as i (i)}
@@ -237,9 +291,9 @@
             </div>
             <div class="flex items-center gap-1">
               <button type="button" onclick={() => mixerStore.toggleStemMute('B', stem)}
-                class="w-5 h-5 rounded text-[8px] font-bold border transition-colors {muted('B', stem) ? 'bg-[#3a2f24] text-outline border-[#4f4539]/60' : 'bg-[#3b82f6]/15 text-[#3b82f6] border-[#3b82f6]/40'}" title="Mute">M</button>
+                class="w-5 h-5 rounded text-[8px] font-bold border transition-all {muted('B', stem) ? 'bg-[#3b82f6] text-[#0b1220] border-[#3b82f6] shadow-[inset_0_1px_2px_rgba(0,0,0,0.65),0_0_6px_rgba(59,130,246,0.5)]' : 'bg-[#3a2f24] text-outline border-[#4f4539]/60 hover:brightness-115'}" title="Couper le stem (Mute)">M</button>
               <button type="button" onclick={() => mixerStore.soloStem('B', stem)}
-                class="w-5 h-5 rounded text-[8px] font-bold border transition-colors {muted('B', stem) ? 'bg-[#3b82f6]/15 text-[#3b82f6] border-[#3b82f6]/40' : 'bg-[#3a2f24] text-outline border-[#4f4539]/60'}" title="Solo">S</button>
+                class="w-5 h-5 rounded text-[8px] font-bold border transition-colors {muted('B', stem) ? 'bg-[#3b82f6]/15 text-[#3b82f6] border-[#3b82f6]/40' : 'bg-[#3a2f24] text-outline border-[#4f4539]/60'}" title="Solo — ne garder que ce stem">S</button>
             </div>
             <span class="font-mono text-[7px] text-outline tabular-nums">{Math.round(vol('B', stem) * 100)}%</span>
           </div>

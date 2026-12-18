@@ -66,5 +66,13 @@ result.txt
 build-*.log
 tests_out.txt
 
+# --- Livrables de documentation compilés (skill docx, ALC-278) ---
+# Les .docx/.pdf générés depuis docs/SPECIFICATIONS.md ne sont JAMAIS versionnés :
+# seul docs/SPECIFICATIONS.md reste la source de vérité en Markdown.
+docs/exports/
+
 # --- CodeGraph (graphe de code local, index SQLite) ---
 .codegraph/
+
+# ALC-380 : rendus audio de travail (jamais livrés dans le dépôt)
+renders/

@@ -12,6 +12,8 @@
     ticks = undefined,
     boost = false,
     dragging = false,
+    /** ALC-377 : `vertical` pose les repères à DROITE et la rampe de LEDs en COLONNE (0 en bas). */
+    orientation = 'horizontal' as 'horizontal' | 'vertical',
   }: {
     value?: number;
     ledCount?: number;
@@ -19,7 +21,10 @@
     ticks?: { at: number; label: string; lum?: boolean }[];
     boost?: boolean;
     dragging?: boolean;
+    orientation?: 'horizontal' | 'vertical';
   } = $props();
+
+  const isVertical = $derived(orientation === 'vertical');
 
   // `ledCount` est un prop : on le référence dans une closure et un $derived pour éviter la capture initiale.
   const CENTER = $derived(Math.floor(ledCount / 2));
@@ -52,11 +57,11 @@
   }
 </script>
 
-<div class="vz-rail" class:dz={dragging} aria-hidden="true">
+<div class="vz-rail" class:dz={dragging} data-orientation={orientation} aria-hidden="true">
   {#if ticks}
     <div class="vz-scal">
       {#each ticks as t (t.at.toFixed(3) + t.label)}
-        <div class="vz-tick" style="left:{t.at * 100}%;">
+        <div class="vz-tick" style={isVertical ? `bottom:${t.at * 100}%;` : `left:${t.at * 100}%;`}>
           <span class="vz-tick-mark" class:lum={!!t.lum}></span>
           <span class="vz-tick-label" class:lum={!!t.lum}>{t.label}</span>
         </div>
@@ -95,10 +100,16 @@
     position: absolute;
     top: 0;
     transform: translateX(-50%);
+    /* ALC-375 : les graduations des BORDS s'alignent à l'intérieur — à `left: 0` la moitié du
+       libellé sortait du rail et le « − » de « −8 % » était rogné (on lisait « 8 % »). */
     display: flex;
     flex-direction: column;
     align-items: center;
   }
+  .vz-tick:first-child { transform: translateX(0); }
+  .vz-tick:last-child { transform: translateX(-100%); }
+  .vz-tick:first-child .vz-tick-label { text-align: left; }
+  .vz-tick:last-child .vz-tick-label { text-align: right; }
   .vz-tick-mark {
     width: 1px;
     height: 4px;
@@ -111,7 +122,8 @@
   }
   .vz-tick-label {
     margin-top: 1px;
-    font-size: 9px;
+    /* ALC-375 : 9 px → 10 px, plancher de lisibilité du projet (le rail fait 12 px de haut, il tient). */
+    font-size: 10px;
     line-height: 1;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
@@ -150,5 +162,55 @@
     .vz-led {
       transition: none;
     }
+  }
+
+  /* ══ ALC-377 — RAIL VERTICAL ══════════════════════════════════════════════════════════════════
+     Le rail fait 26 px de large : les repères sortent À DROITE (ils ne peuvent pas tenir dedans) et
+     la rampe de LEDs passe en COLONNE, index 0 en bas — le sens physique du potentiomètre. */
+  .vz-rail[data-orientation='vertical'] .vz-scal {
+    /* le repère du HAUT se décale de sa propre hauteur vers le haut : sans cette marge, « +6 »
+       venait s'écrire par-dessus le libellé « VOLUME » de la colonne (mesuré sur harnais). */
+    top: 14px;
+    bottom: 14px;
+    left: auto;
+    right: -30px;
+    width: 34px;
+    height: auto;
+    padding: 0;
+  }
+  .vz-rail[data-orientation='vertical'] .vz-tick {
+    top: auto;
+    left: 0;
+    right: 0;
+    transform: translateY(50%);
+    flex-direction: row;
+    justify-content: flex-start;
+    align-items: center;
+    gap: 3px;
+  }
+  /* aux extrémités, le libellé ne sort plus du rail : il rentre dans la colonne */
+  .vz-rail[data-orientation='vertical'] .vz-tick:first-child {
+    transform: translateY(0);
+    align-items: flex-end;
+  }
+  .vz-rail[data-orientation='vertical'] .vz-tick:last-child {
+    transform: translateY(-100%);
+    align-items: flex-end;
+  }
+  .vz-rail[data-orientation='vertical'] .vz-tick-label {
+    margin-top: 0;
+    text-align: left;
+  }
+  .vz-rail[data-orientation='vertical'] .vz-leds {
+    top: 6px;
+    bottom: 6px;
+    left: 3px;
+    right: auto;
+    flex-direction: column-reverse;
+    padding: 0;
+  }
+  .vz-rail[data-orientation='vertical'] .vz-led {
+    width: 2px;
+    height: 3px;
   }
 </style>

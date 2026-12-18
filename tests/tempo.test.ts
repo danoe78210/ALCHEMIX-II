@@ -43,11 +43,16 @@ test('ALC-211 : cas Julia/Crying — playbackRate cible ≈ +3.9 % (et non -48 %
   expectRate(playbackRate, 1.0391);
 });
 
-test('ALC-211 : bornes des intervalles', () => {
-  assert.equal(normalizeOctaveBpm(100, 100 * OCTAVE_HALF_MIN), (100 * OCTAVE_HALF_MIN) / 2, 'borne basse 1.75 → /2');
-  assert.equal(normalizeOctaveBpm(100, 100 * OCTAVE_HALF_MAX), (100 * OCTAVE_HALF_MAX) / 2, 'borne haute 2.25 → /2');
-  assert.equal(normalizeOctaveBpm(100, 100 * OCTAVE_DOUBLE_MIN), (100 * OCTAVE_DOUBLE_MIN) * 2, 'borne basse 0.44 → ×2');
-  assert.equal(normalizeOctaveBpm(100, 100 * OCTAVE_DOUBLE_MAX), (100 * OCTAVE_DOUBLE_MAX) * 2, 'borne haute 0.57 → ×2');
+test('ALC-211/ALC-325 : bornes des intervalles (politique d’octave UNIFIÉE, bandes √2)', () => {
+  // ALC-325 : `normalizeOctaveBpm` délègue désormais à la politique √2 d'ALC-212 — les bornes
+  // historiques [1,75 ; 2,25] / [0,44 ; 0,57] se replient donc aussi, et la valeur est arrondie au
+  // centième par le helper unique (114 au lieu de 113,999…).
+  assert.equal(normalizeOctaveBpm(100, 100 * OCTAVE_HALF_MIN), 87.5, 'candidat ×1,75 (175) → replié ÷2 → 87,5');
+  assert.equal(normalizeOctaveBpm(100, 100 * OCTAVE_HALF_MAX), 112.5, 'borne haute 2.25 → replié');
+  assert.equal(normalizeOctaveBpm(100, 100 * OCTAVE_DOUBLE_MIN), 88, 'borne basse 0.44 → replié');
+  assert.equal(normalizeOctaveBpm(100, 100 * OCTAVE_DOUBLE_MAX), 114, 'borne haute 0.57 → replié');
+  // Et — apport d'ALC-325 — la bande intermédiaire ×1,5 se replie elle aussi une seule fois :
+  assert.equal(normalizeOctaveBpm(96.2, 163), 81.5, '163 vs 96,2 (×1,694) → 81,5 (÷2), jamais 163');
 });
 
 test('ALC-212 : computeNormalizedTempoRatio(166.1, 86.3) → effectiveSourceBpm 83.05, ratio ≈ 1.039 (jamais 0.519)', () => {

@@ -1,0 +1,219 @@
+{
+  "version": "1.0",
+  "title": "Greensleeves × Street Spirit — socle instrumental A, voix B au premier plan",
+  "masterBpm": 91.3,
+  "crossfader": 0.4,
+  "archetype": "socle instrumental + acapella (bed & vocal, avec réponses du thème)",
+  "creativeConcept": "Le socle instrumental (Greensleeves, 8A) reste sous la voix de Street Spirit (Radiohead, 1A) au lieu de l'alterner : le tempo maître est celui de la VOIX (91,3 BPM, mesuré sur l'acapella) pour qu'elle ne soit jamais étirée, le socle absorbant seul le léger écart de tempo. Le socle est filtré (LPF 900 Hz) et ducké dans la bande de présence de la voix (1,8 kHz, −4,5 dB) ; aux cinq respirations réellement mesurées dans l'acapella (silences de 2,1 à 2,4 mesures), le socle s'ouvre au clair et répond au thème pendant une mesure.",
+  "deckA": {
+    "role": "theme",
+    "startBar": 1
+  },
+  "deckB": {
+    "role": "vocal",
+    "startBar": 1,
+    "entryBar": 6,
+    "sourceStartBar": 1
+  },
+  "eq": {
+    "duckTarget": "A.other",
+    "duckFreqHz": 1800,
+    "duckGainDb": -4.5,
+    "duckQ": 1,
+    "hpfHz": {
+      "A": 90,
+      "B": 140
+    }
+  },
+  "timeline": [
+    {
+      "bar": 1,
+      "deckA": [
+        "other"
+      ],
+      "deckB": [],
+      "crossfader": 0.3,
+      "label": "Intro — thème A au clair (l'acapella chante à partir de M6,4 : 14,18 s mesurées)"
+    },
+    {
+      "bar": 6,
+      "deckA": [
+        "other"
+      ],
+      "deckB": [
+        "vocals"
+      ],
+      "crossfader": 0.55,
+      "filterA": {
+        "type": "lpf",
+        "freqHz": 900.0,
+        "rampBeats": 2
+      },
+      "label": "Vers 1 — entrée de la voix B · socle A filtré 900 Hz + ducking (LPF 900, −4,5 dB @1,8k)"
+    },
+    {
+      "bar": 15,
+      "deckA": [
+        "other"
+      ],
+      "deckB": [],
+      "crossfader": 0.35,
+      "filterA": {
+        "type": "lpf",
+        "freqHz": 2000.0,
+        "rampBeats": 2
+      },
+      "label": "Réponse A 1 — respiration mesurée de 2,37 mesures (35,43 → 41,65 s)"
+    },
+    {
+      "bar": 16,
+      "deckA": [
+        "other"
+      ],
+      "deckB": [
+        "vocals"
+      ],
+      "crossfader": 0.55,
+      "filterA": {
+        "type": "lpf",
+        "freqHz": 900.0,
+        "rampBeats": 2
+      },
+      "label": "Vers 2 — la voix reprend (fin de respiration à M16,8 mesurée)"
+    },
+    {
+      "bar": 34,
+      "deckA": [
+        "other"
+      ],
+      "deckB": [],
+      "crossfader": 0.35,
+      "filterA": {
+        "type": "lpf",
+        "freqHz": 2000.0,
+        "rampBeats": 2
+      },
+      "label": "Réponse A 2 — respiration mesurée de 2,07 mesures (84,83 → 90,28 s)"
+    },
+    {
+      "bar": 35,
+      "deckA": [
+        "other"
+      ],
+      "deckB": [
+        "vocals"
+      ],
+      "crossfader": 0.55,
+      "filterA": {
+        "type": "lpf",
+        "freqHz": 900.0,
+        "rampBeats": 2
+      },
+      "label": "Pré-refrain — la voix reprend (fin de respiration à M35,3 mesurée)"
+    },
+    {
+      "bar": 45,
+      "deckA": [
+        "other"
+      ],
+      "deckB": [],
+      "crossfader": 0.35,
+      "filterA": {
+        "type": "lpf",
+        "freqHz": 2000.0,
+        "rampBeats": 2
+      },
+      "label": "Réponse A 3 — respiration mesurée de 2,40 mesures (113,08 → 119,40 s)"
+    },
+    {
+      "bar": 46,
+      "deckA": [
+        "other"
+      ],
+      "deckB": [
+        "vocals"
+      ],
+      "crossfader": 0.58,
+      "filterA": {
+        "type": "lpf",
+        "freqHz": 700.0,
+        "rampBeats": 2
+      },
+      "label": "Refrain — la voix au plein (socle A plus creusé, LPF 700)"
+    },
+    {
+      "bar": 63,
+      "deckA": [
+        "other"
+      ],
+      "deckB": [],
+      "crossfader": 0.35,
+      "filterA": {
+        "type": "lpf",
+        "freqHz": 2000.0,
+        "rampBeats": 2
+      },
+      "label": "Réponse A 4 — respiration mesurée de 2,41 mesures (160,40 → 166,73 s)"
+    },
+    {
+      "bar": 64,
+      "deckA": [
+        "other"
+      ],
+      "deckB": [
+        "vocals"
+      ],
+      "crossfader": 0.58,
+      "filterA": {
+        "type": "lpf",
+        "freqHz": 700.0,
+        "rampBeats": 2
+      },
+      "label": "Refrain 2 — la voix au plein"
+    },
+    {
+      "bar": 74,
+      "deckA": [
+        "other"
+      ],
+      "deckB": [],
+      "crossfader": 0.35,
+      "filterA": {
+        "type": "lpf",
+        "freqHz": 2000.0,
+        "rampBeats": 2
+      },
+      "label": "Réponse A 5 — respiration mesurée de 2,09 mesures (189,55 → 195,05 s)"
+    },
+    {
+      "bar": 75,
+      "deckA": [
+        "other"
+      ],
+      "deckB": [
+        "vocals"
+      ],
+      "crossfader": 0.6,
+      "filterA": {
+        "type": "lpf",
+        "freqHz": 700.0,
+        "rampBeats": 2
+      },
+      "label": "Fade Out — la voix s'éteint (20,9 mesures mesurées, la plus longue prise de l'acapella)"
+    },
+    {
+      "bar": 97,
+      "deckA": [
+        "other"
+      ],
+      "deckB": [],
+      "crossfader": 0.3,
+      "filterA": {
+        "type": "lpf",
+        "freqHz": 1400.0,
+        "rampBeats": 4
+      },
+      "label": "Outro — thème A seul (fin ouverte ; l'acapella s'arrête à M95,0 mesurée)"
+    }
+  ]
+}

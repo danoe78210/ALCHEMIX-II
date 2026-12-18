@@ -1,26 +1,28 @@
 // ALC-191 : navigation centrale du guide Mashup — logique PURE, testable sous `node --test`
 // (le store Svelte 5, runes, n'est pas importable sous Node). Le store délègue ici.
 
-export type CenterModuleId = 'camelot' | 'beatgrid' | 'library' | 'stems' | 'fx_rack' | 'live_mix';
+export type CenterModuleId = 'camelot' | 'library' | 'organ' | 'beatgrid' | 'stems' | 'fx_rack' | 'live_mix';
 export type CenterView = CenterModuleId | 'guide';
 export type GuideTab = 'camelot' | 'beatgrid' | 'library' | 'stems';
 
-/** ALC-205-1 : les 6 modules principaux de la console centrale, dans l'ordre du Barillet Horloger. */
+/** ALC-351 : les 7 modules principaux de la console centrale, dans l'ordre du Barillet Horloger.
+ *  Ordre officiel du carrousel : 01 CAMELOT → 02 LIBRAIRIE → 03 ORGUE → 04 BEATGRID → … (source unique). */
 export interface CenterModule {
   id: CenterModuleId;
-  index: string; // '01'..'06'
+  index: string; // '01'..'07'
   label: string; // libellé complet (cylindre)
   shortLabel: string; // libellé court (pastilles)
 }
 
-/** ALC-205-1 : tableau ordonné exporté (ordre exact du Crân 01 → 06). */
+/** ALC-351 : tableau ordonné exporté (ordre exact du Crân 01 → 07). */
 export const CENTER_MODULES: readonly CenterModule[] = [
   { id: 'camelot', index: '01', label: 'ROUE DE CAMELOT', shortLabel: 'CAMELOT' },
-  { id: 'beatgrid', index: '02', label: 'BEATGRID', shortLabel: 'BEATGRID' },
-  { id: 'library', index: '03', label: 'LIBRAIRIE', shortLabel: 'LIBRAIRIE' },
-  { id: 'stems', index: '04', label: 'STEMS IA', shortLabel: 'STEMS IA' },
-  { id: 'fx_rack', index: '05', label: 'RACK FX', shortLabel: 'RACK FX' },
-  { id: 'live_mix', index: '06', label: 'MIX LIVE', shortLabel: 'MIX LIVE' },
+  { id: 'library', index: '02', label: 'LIBRAIRIE', shortLabel: 'LIBRAIRIE' },
+  { id: 'organ', index: '03', label: 'ORGUE DE BARBARIE', shortLabel: 'ORGUE' },
+  { id: 'beatgrid', index: '04', label: 'BEATGRID', shortLabel: 'BEATGRID' },
+  { id: 'stems', index: '05', label: 'STEMS IA', shortLabel: 'STEMS IA' },
+  { id: 'fx_rack', index: '06', label: 'RACK FX', shortLabel: 'RACK FX' },
+  { id: 'live_mix', index: '07', label: 'MIX LIVE', shortLabel: 'MIX LIVE' },
 ];
 
 /** Index du module courant → -1 si non trouvé (vue guide hors crans). */
@@ -28,21 +30,21 @@ function moduleIndexOf(current: CenterView): number {
   return CENTER_MODULES.findIndex((m) => m.id === current);
 }
 
-/** ALC-205-1 : cran suivant (boucle 06 → 01). */
+/** ALC-205-1 : cran suivant (boucle 07 → 01). */
 export function nextCenterModule(current: CenterView): CenterModuleId {
   const idx = moduleIndexOf(current);
   if (idx < 0) return CENTER_MODULES[0].id; // guide / inconnu → CAMELOT
   return CENTER_MODULES[(idx + 1) % CENTER_MODULES.length].id;
 }
 
-/** ALC-205-1 : cran précédent (boucle 01 → 06). */
+/** ALC-205-1 : cran précédent (boucle 01 → 07). */
 export function prevCenterModule(current: CenterView): CenterModuleId {
   const idx = moduleIndexOf(current);
   if (idx < 0) return CENTER_MODULES[0].id;
   return CENTER_MODULES[(idx - 1 + CENTER_MODULES.length) % CENTER_MODULES.length].id;
 }
 
-/** ALC-205-1 : accès direct à un module précis (pastilles 01..06). */
+/** ALC-205-1 : accès direct à un module précis (pastilles 01..07). */
 export function setCenterModule(_current: CenterView, id: CenterModuleId): CenterModuleId {
   return id;
 }

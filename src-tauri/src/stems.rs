@@ -213,6 +213,29 @@ const STEMS_META_FILENAME: &str = "stems_meta.json";
 /// ALC-242 : exécute `audio::analyze_stems_telemetry` sur les 4 WAV d'un dossier de cache et
 /// persiste le résultat dans `stems_meta.json` (recalcul idempotent, n'écrase rien si présent).
 /// ALC-243-2 : `reference_bpm` borne le BPM drums (rejet des sauts non-binaires ×1.25).
+/// ALC-319 : le BPM d'un `stems_meta.json` est-il COHÉRENT avec la référence de la piste ?
+///
+/// Tolérance élargie à **±12 %** et à ses **octaves binaires** (×2 / ÷2) : un cache au double ou à la
+/// moitié du tempo analysé reste la MÊME grille (à l'octave près) et n'a pas à être recalculé. Les
+/// accrochages **non binaires** restent tous refusés — ×1,25 (163,4 vs 130,3, cache v1), ×0,80,
+/// ×1,33 (croche pointée), ×4/3 tombent hors des trois bandes et déclenchent recalcul / écrasement.
+pub(crate) fn stems_meta_bpm_is_coherent(cached: Option<f64>, reference_bpm: f64) -> bool {
+    if !reference_bpm.is_finite() || reference_bpm <= 0.0 {
+        return true; // aucune référence exploitable → on ne juge pas (validé au prochain run)
+    }
+    let Some(b) = cached else { return false }; // bpm absent → à (re)calculer
+    if !b.is_finite() || b <= 0.0 {
+        return false;
+    }
+    const TOL: f64 = 0.12;
+    // ALC-319 : borne INCLUSIVE (±12 %) — l'epsilon neutralise l'arrondi flottant qui, sinon,
+    // rejetait un cache pile à +12 % (ex. 145 → 162,4 : (162,4-145)/145 = 0,12000000000000004).
+    [1.0_f64, 2.0, 0.5].iter().any(|&oct| {
+        let target = reference_bpm * oct;
+        ((b - target).abs() / target) <= TOL + 1e-9
+    })
+}
+
 fn ensure_stems_meta(dir: &Path, reference_bpm: f64) -> Result<(), Error> {
     let meta_path = dir.join(STEMS_META_FILENAME);
     if meta_path.exists() {
@@ -221,26 +244,22 @@ fn ensure_stems_meta(dir: &Path, reference_bpm: f64) -> Result<(), Error> {
         if let Ok(bytes) = std::fs::read(&meta_path) {
             if let Ok(tel) = serde_json::from_slice::<crate::audio::StemsTelemetry>(&bytes) {
                 if tel.telemetry_version >= 2 {
-                    // ALC-253-1/ALC-252-2 : toute lecture d un stems_meta.json existant (v2)
-                    // controle le bpm (±10 % vs référence) ET la présence du downbeat percussif.
-                    const BPM_TOLERANCE: f64 = 0.10;
-                    let bpm_ok = reference_bpm <= 0.0
-                        || !reference_bpm.is_finite()
-                        || tel.bpm.is_none()
-                        || tel.bpm.map_or(true, |b| {
-                            b <= 0.0
-                                || !b.is_finite()
-                                || ((b - reference_bpm).abs() / reference_bpm) <= BPM_TOLERANCE
-                        });
-                    if bpm_ok && tel.first_downbeat_seconds.is_some() {
-                        return Ok(()); // cache sain (bpm validé + downbeat présent)
+                    // ALC-253-1/ALC-319 : toute lecture d un stems_meta.json existant (v2) contrôle la
+                    // COHÉRENCE du bpm (±12 % vs référence ET ses octaves ×2/÷2) ET la présence d un
+                    // downbeat percussif STRICTEMENT positif.
+                    let coherent = stems_meta_bpm_is_coherent(tel.bpm, reference_bpm);
+                    let downbeat_ok = tel
+                        .first_downbeat_seconds
+                        .map_or(false, |d| d.is_finite() && d > 0.0);
+                    if coherent && downbeat_ok {
+                        return Ok(()); // cache sain (bpm cohérent + downbeat présent)
                     }
-                    if bpm_ok {
-                        // Cache antérieur sans downbeat (ex. 163,4 BPM de Depeche Mode) → purge +
-                        // recalcul complet (remplit bpm validé + first_downbeat_seconds).
+                    if coherent {
+                        // Downbeat absent ou nul (ex. cache antérieur) → purge + recalcul complet :
+                        // les grilles de calage de phase A/B en dépendent (ALC-253-1).
                         let _ = std::fs::remove_file(&meta_path);
-                    } else {
-                        // BPM biaisé (×1,25 …) → écrasement léger du champ bpm (downbeat conservé).
+                    } else if downbeat_ok {
+                        // BPM biaisé (×1,25 …) mais downbeat exploitable → écrasement léger du seul bpm.
                         let mut corrected = tel;
                         corrected.bpm = Some((reference_bpm * 10.0).round() / 10.0);
                         let cbytes = serde_json::to_vec(&corrected).map_err(|e| {
@@ -254,6 +273,9 @@ fn ensure_stems_meta(dir: &Path, reference_bpm: f64) -> Result<(), Error> {
                             reference_bpm
                         );
                         return Ok(());
+                    } else {
+                        // BPM biaisé ET downbeat absent : rien d exploitable à conserver → recalcul.
+                        let _ = std::fs::remove_file(&meta_path);
                     }
                 }
             }
@@ -1406,5 +1428,157 @@ mod tests_alc176_isolation {
 
         let _ = std::fs::remove_dir_all(&cache);
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+}
+
+#[cfg(test)]
+mod tests_alc319_meta {
+    use super::{
+        ensure_stems_meta, stems_meta_bpm_is_coherent, write_wav_stereo_i16, OUTPUT_RATE,
+        STEMS_META_FILENAME,
+    };
+    use crate::audio::StemsTelemetry;
+
+    /// ALC-319 : cohérence du BPM d'un cache — octaves binaires acceptées, accrochages non binaires
+    /// refusés (c'est ce qui distingue un cache v1 « 163,4 vs 130,3 » d'un vrai passage à l'octave).
+    #[test]
+    fn cache_bpm_coherence_accepts_binary_octaves_rejects_non_binary_ratios() {
+        let reference = 130.3_f64;
+        assert!(stems_meta_bpm_is_coherent(Some(130.3), reference)); // identique
+        assert!(stems_meta_bpm_is_coherent(Some(129.0), reference)); // −1 % (arrondi du cache)
+        assert!(stems_meta_bpm_is_coherent(Some(145.0), reference)); // +11,3 % (dans ±12 %)
+        assert!(stems_meta_bpm_is_coherent(Some(260.6), reference)); // ×2
+        assert!(stems_meta_bpm_is_coherent(Some(65.15), reference)); // ÷2
+        assert!(!stems_meta_bpm_is_coherent(Some(162.9), reference), "×1,25 (cache v1) refusé");
+        assert!(!stems_meta_bpm_is_coherent(Some(104.2), reference), "×0,80 refusé");
+        assert!(!stems_meta_bpm_is_coherent(Some(173.3), reference), "×1,33 refusé");
+        assert!(!stems_meta_bpm_is_coherent(None, reference), "bpm absent → recalcul");
+        assert!(!stems_meta_bpm_is_coherent(Some(0.0), reference), "bpm nul → recalcul");
+        assert!(!stems_meta_bpm_is_coherent(Some(f64::NAN), reference), "bpm NaN → recalcul");
+        // Sans référence exploitable on ne juge pas (comportement ALC-253-1 conservé).
+        assert!(stems_meta_bpm_is_coherent(Some(999.0), 0.0));
+        assert!(stems_meta_bpm_is_coherent(None, f64::NAN));
+    }
+
+    /// ALC-319 : non-régression sur la dispersion RÉELLE des références BPM du poste — 10 morceaux
+    /// (4 « Sources » de la librairie + 6 mashups archivés), BPM obtenus par `audio::analyze`.
+    /// Confirme, pour chaque référence réelle : ±12 % (borne INCLUSIVE) et octaves ×2/÷2 acceptés ;
+    /// accrochages NON binaires (×1,25 / ×0,80 / ×4/3 / ×2,5) et hors-tolérance refusés.
+    #[test]
+    fn cache_bpm_coherence_real_morceaux_spread() {
+        const REFS: [f64; 10] = [145.0, 107.3, 91.6, 83.3, 83.2, 111.2, 129.7, 91.4, 120.1, 125.4];
+        for r in REFS {
+            assert!(stems_meta_bpm_is_coherent(Some(r), r), "réf {r} : identique accepté");
+            assert!(stems_meta_bpm_is_coherent(Some(r * 1.119), r), "réf {r} : +11,9 % accepté");
+            assert!(stems_meta_bpm_is_coherent(Some(r * 0.881), r), "réf {r} : −11,9 % accepté");
+            assert!(stems_meta_bpm_is_coherent(Some(r * 1.12), r), "réf {r} : +12 % borne inclusive");
+            assert!(stems_meta_bpm_is_coherent(Some(r * 2.0), r), "réf {r} : octave ×2 acceptée");
+            assert!(stems_meta_bpm_is_coherent(Some(r / 2.0), r), "réf {r} : octave ÷2 acceptée");
+            assert!(!stems_meta_bpm_is_coherent(Some(r * 1.25), r), "réf {r} : ×1,25 non binaire refusé");
+            assert!(!stems_meta_bpm_is_coherent(Some(r * 0.80), r), "réf {r} : ×0,80 non binaire refusé");
+            assert!(!stems_meta_bpm_is_coherent(Some(r * (4.0 / 3.0)), r), "réf {r} : ×4/3 refusé");
+            assert!(!stems_meta_bpm_is_coherent(Some(r * 1.121), r), "réf {r} : +12,1 % hors tolérance");
+            assert!(!stems_meta_bpm_is_coherent(Some(r * 2.5), r), "réf {r} : ×2,5 non binaire refusé");
+        }
+    }
+
+    /// ALC-319 : `ensure_stems_meta` recalcule et écrase sur disque un cache au BPM biaisé ET sans
+    /// downbeat ; le `stems_meta.json` réécrit doit porter un BPM dans la fenêtre fondamentale et un
+    /// `first_downbeat_seconds` > 0 alors que le signal percussif démarre après 80 ms de silence.
+    #[test]
+    fn ensure_stems_meta_recomputes_biased_cache_and_writes_real_downbeat() {
+        let sr = OUTPUT_RATE as usize;
+        let seconds = 8.0_f64;
+        let n = (sr as f64 * seconds) as usize;
+        let bpm = 120.0_f64;
+        let silence = 0.08_f64; // silence d'encodage initial
+        let mut drums = vec![0.0f32; n];
+        let mut bass = vec![0.0f32; n];
+        let mut t = silence;
+        while t + 0.3 < seconds {
+            let i0 = (t * sr as f64) as usize;
+            let dur = ((0.25 * sr as f64) as usize).min(n - i0);
+            for i in 0..dur {
+                let env = (-(i as f64) / (0.08 * sr as f64)).exp();
+                let s55 = (2.0 * std::f64::consts::PI * 55.0 * i as f64 / sr as f64).sin();
+                let s80 = (2.0 * std::f64::consts::PI * 80.0 * i as f64 / sr as f64).sin();
+                drums[i0 + i] += (0.9 * env * s55) as f32;
+                bass[i0 + i] += (0.6 * env * s80) as f32;
+            }
+            t += 60.0 / bpm;
+        }
+        // `other` : accord A mineur (220/261,6/329,6 Hz) — clé exploitable, aucun impact sur le BPM.
+        let mut other = vec![0.0f32; n];
+        for i in 0..n {
+            let x = i as f64 / sr as f64;
+            let v = (2.0 * std::f64::consts::PI * 220.0 * x).sin()
+                + (2.0 * std::f64::consts::PI * 261.63 * x).sin()
+                + (2.0 * std::f64::consts::PI * 329.63 * x).sin();
+            other[i] = (0.25 * v) as f32;
+        }
+        let vocals = vec![0.0f32; n]; // instrumental → densité vocale nulle
+
+        let dir = std::env::temp_dir().join(format!("alchemix_alc319_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        write_wav_stereo_i16(&dir.join("drums.wav"), &drums, &drums, OUTPUT_RATE).unwrap();
+        write_wav_stereo_i16(&dir.join("bass.wav"), &bass, &bass, OUTPUT_RATE).unwrap();
+        write_wav_stereo_i16(&dir.join("other.wav"), &other, &other, OUTPUT_RATE).unwrap();
+        write_wav_stereo_i16(&dir.join("vocals.wav"), &vocals, &vocals, OUTPUT_RATE).unwrap();
+
+        // Cache POISONNÉ : v2, BPM ×1,25 (150,0 pour un morceau à 120,0) et AUCUN downbeat.
+        let poisoned = StemsTelemetry {
+            bpm: Some(150.0),
+            telemetry_version: 2,
+            calibrated_at: "2026-01-01T00:00:00Z".to_string(),
+            ..Default::default()
+        };
+        std::fs::write(
+            dir.join(STEMS_META_FILENAME),
+            serde_json::to_vec(&poisoned).unwrap(),
+        )
+        .unwrap();
+
+        ensure_stems_meta(&dir, 120.0).unwrap();
+
+        let bytes = std::fs::read(dir.join(STEMS_META_FILENAME)).unwrap();
+        let tel: StemsTelemetry = serde_json::from_slice(&bytes).unwrap();
+        let rewritten = tel.bpm.expect("le recalcul doit écrire un BPM");
+        assert!(rewritten != 150.0, "le BPM biaisé ×1,25 doit avoir disparu");
+        assert!(
+            rewritten >= crate::audio::FUNDAMENTAL_LO_BPM && rewritten <= crate::audio::FUNDAMENTAL_HI_BPM,
+            "BPM réécrit dans la fenêtre fondamentale 68-148, obtenu {rewritten}"
+        );
+        assert!((rewritten - bpm).abs() <= 12.0, "≈120 BPM attendu (±12), obtenu {rewritten:.2}");
+        let downbeat = tel.first_downbeat_seconds.expect("downbeat réécrit");
+        assert!(
+            downbeat > 0.0 && (downbeat - silence).abs() < 0.05,
+            "downbeat ≈0,080 s attendu (silence d'encodage ignoré), obtenu {downbeat:.3}"
+        );
+        assert_eq!(tel.telemetry_version, 2, "version de schéma conservée");
+
+        // Second passage : le cache est désormais sain → idempotent (aucune réécriture nécessaire).
+        let before = std::fs::read(dir.join(STEMS_META_FILENAME)).unwrap();
+        ensure_stems_meta(&dir, 120.0).unwrap();
+        let after = std::fs::read(dir.join(STEMS_META_FILENAME)).unwrap();
+        assert_eq!(before, after, "cache cohérent → lecture seule (pas de recalcul)");
+
+        // Troisième passage : downbeat effacé (0.0) → purge + recalcul complet, malgré un bpm cohérent.
+        let mut cleared: StemsTelemetry = serde_json::from_slice(&before).unwrap();
+        cleared.first_downbeat_seconds = Some(0.0);
+        std::fs::write(
+            dir.join(STEMS_META_FILENAME),
+            serde_json::to_vec(&cleared).unwrap(),
+        )
+        .unwrap();
+        ensure_stems_meta(&dir, 120.0).unwrap();
+        let fixed: StemsTelemetry =
+            serde_json::from_slice(&std::fs::read(dir.join(STEMS_META_FILENAME)).unwrap()).unwrap();
+        assert!(
+            fixed.first_downbeat_seconds.map_or(false, |d| d > 0.0),
+            "downbeat nul → recalcul (les grilles de phase en dépendent)"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

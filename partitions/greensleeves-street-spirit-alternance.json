@@ -1,0 +1,160 @@
+{
+  "version": "1.0",
+  "title": "Greensleeves × Street Spirit — alternance parfaite des deux voix",
+  "masterBpm": 96.2,
+  "crossfader": 0.4,
+  "archetype": "appel-réponse alterné (call & response)",
+  "creativeConcept": "Le thème de Greensleeves (Loreena McKennitt, 8A) porte la trame instrumentale et répond à l'acapella de Street Spirit (Radiohead, 1A) : chaque voix chante son tour seule, séparée par une respiration instrumentale, si bien que les deux voix ne sonnent jamais ensemble malgré l'écart de quinte entre les deux tonalités.",
+  "deckA": {
+    "role": "theme",
+    "startBar": 1
+  },
+  "deckB": {
+    "role": "vocal",
+    "entryBar": 25,
+    "sourceStartBar": 1
+  },
+  "eq": {
+    "duckTarget": "A.other",
+    "duckFreqHz": 1800,
+    "duckGainDb": -4.5,
+    "duckQ": 1,
+    "hpfHz": {
+      "A": 140
+    }
+  },
+  "timeline": [
+    {
+      "bar": 1,
+      "deckA": [
+        "other"
+      ],
+      "deckB": [],
+      "crossfader": 0.3,
+      "label": "Intro instrumentale A — thème au clair"
+    },
+    {
+      "bar": 9,
+      "deckA": [
+        "vocals",
+        "other"
+      ],
+      "deckB": [],
+      "crossfader": 0.35,
+      "label": "Tour 1 — Voix A (Greensleeves)"
+    },
+    {
+      "bar": 17,
+      "deckA": [
+        "other"
+      ],
+      "deckB": [],
+      "crossfader": 0.35,
+      "label": "Respiration — socle A filtré (LPF 400)",
+      "filterA": {
+        "type": "lpf",
+        "freqHz": 400.0,
+        "rampBeats": 2
+      }
+    },
+    {
+      "bar": 25,
+      "deckA": [
+        "other"
+      ],
+      "deckB": [
+        "vocals"
+      ],
+      "crossfader": 0.62,
+      "label": "Réponse 1 — Voix B (Street Spirit)"
+    },
+    {
+      "bar": 33,
+      "deckA": [
+        "other"
+      ],
+      "deckB": [],
+      "crossfader": 0.4,
+      "label": "Respiration — socle A nu"
+    },
+    {
+      "bar": 41,
+      "deckA": [
+        "vocals",
+        "other"
+      ],
+      "deckB": [],
+      "crossfader": 0.38,
+      "label": "Tour 2 — Voix A"
+    },
+    {
+      "bar": 49,
+      "deckA": [
+        "other"
+      ],
+      "deckB": [],
+      "crossfader": 0.4,
+      "label": "Respiration — socle A filtré (LPF 600)",
+      "filterA": {
+        "type": "lpf",
+        "freqHz": 600.0,
+        "rampBeats": 2
+      }
+    },
+    {
+      "bar": 57,
+      "deckA": [
+        "other"
+      ],
+      "deckB": [
+        "vocals"
+      ],
+      "crossfader": 0.62,
+      "label": "Réponse 2 — Voix B"
+    },
+    {
+      "bar": 65,
+      "deckA": [
+        "vocals",
+        "other"
+      ],
+      "deckB": [],
+      "crossfader": 0.36,
+      "label": "Tour 3 — Voix A (climax du thème)"
+    },
+    {
+      "bar": 73,
+      "deckA": [
+        "other"
+      ],
+      "deckB": [],
+      "crossfader": 0.42,
+      "label": "Respiration — tutti instrumental A"
+    },
+    {
+      "bar": 81,
+      "deckA": [
+        "other"
+      ],
+      "deckB": [
+        "vocals"
+      ],
+      "crossfader": 0.62,
+      "label": "Réponse 3 — Voix B (dernier appel)"
+    },
+    {
+      "bar": 89,
+      "deckA": [
+        "other"
+      ],
+      "deckB": [],
+      "crossfader": 0.3,
+      "label": "Outro — thème A (fin ouverte, LPF 800)",
+      "filterA": {
+        "type": "lpf",
+        "freqHz": 800.0,
+        "rampBeats": 2
+      }
+    }
+  ]
+}

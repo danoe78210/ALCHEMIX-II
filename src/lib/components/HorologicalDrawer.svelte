@@ -18,7 +18,8 @@
     direction = 'down',
     // ALC-255 WP12 : aperçu (peek) de la cuve quand fermée — clic = open.
     peek = false,
-    // ALC-255 WP13 : pastilles de façade permanentes (BPM / Clé) en couleur de canal.
+    // ALC-255 WP13 : pastilles de façade — ALC-275-3 : BPM effectif + Clé Camelot affichées UNIQUEMENT
+    // quand le volet est ouvert (le volet recouvre alors le bloc TÉLÉMÉTRIE, plus aucun doublon fermé).
     chips = undefined,
     chipsId = undefined,
     // ALC-255 WP14 : mention technique de façade (ex. « HTDEMUCS • LOCAL »).
@@ -43,9 +44,10 @@
 
   let box: HTMLDivElement;
 
-  // ALC-189-1 : fermeture du volet (direction='up') au clic extérieur / touche Escape.
+  // ALC-276-2 : fermeture automatique du volet par Échap ou clic à l'extérieur —
+  // étendue à TOUTES les directions (avant : uniquement direction='up').
   $effect(() => {
-    if (direction !== 'up' || !open) return;
+    if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') open = false;
     };
@@ -137,7 +139,8 @@
     background: #17120f;
     border: 1px solid rgba(237, 191, 122, 0.7);
     border-radius: 8px;
-    box-shadow: 0 -12px 28px rgba(0, 0, 0, 0.95);
+    /* ALC-276-2 : élévation portée quand le volet est ouvert (lévitation au-dessus de la colonne). */
+    box-shadow: 0 -18px 40px rgba(0, 0, 0, 0.9), 0 -6px 16px rgba(0, 0, 0, 0.55);
   }
   /* --- Plaque fermée (trappe) --- */
   .hd-plate {
@@ -145,7 +148,10 @@
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    height: 35px;
+    /* ALC-276-2 : hauteur de façade standardisée 32–34 px (charte Venezia). */
+    height: 34px;
+    min-height: 34px;
+    max-height: 34px;
     padding: 0 0.5rem 0 0.8rem;
     background: linear-gradient(180deg, #221b15, #140e09);
     border: 1px solid #4f4539;
@@ -209,24 +215,29 @@
     border-bottom: 1px solid #4f4539;
     box-shadow: 0 -12px 28px rgba(0, 0, 0, 0.95);
   }
-  /* ALC-255 WP13 : pastilles BPM / Clé permanentes (chasse fixe, couleur de canal) */
+  /* ALC-255 WP13 : pastilles BPM / Clé permanentes (chasse fixe, couleur de canal).
+     ALC-275-3 : OUVERTS uniquement quand le volet est ouvert (recouvre la Télémétrie) ;
+     `overflow: visible` → jamais tronquées au-delà du badge codec (fermé). */
   .hd-chips {
     display: flex;
     align-items: center;
     gap: 4px;
     margin-left: 0.4rem;
-    overflow: hidden;
+    overflow: visible;
     flex: none; /* ALC-260-4 : jamais écrasé par le titre truncate ni le chevron */
   }
+  /* ALC-275-3 : typographie lisible — BPM effectif + Clé Camelot côte à côte, tabular-nums, nowrap. */
   .hd-chip {
-    padding: 1px 5px;
+    padding: 2px 6px;
     border-radius: 999px;
-    font-size: 8px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
     text-transform: uppercase;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+    line-height: 1.2;
+    flex: none;
     color: var(--chip-txt, #e6d7b2);
     background: #201712;
     border: 1px solid var(--acc);
@@ -296,17 +307,19 @@
   .hd-plate[aria-expanded='true'] .hd-latch {
     transform: rotate(-135deg);
   }
+  /* ALC-276-2 : poignée centrale gravée en laiton (accentuation + centrage de la gravure). */
   .hd-grip {
     width: 26px;
-    height: 3px;
+    height: 4px;
     border-radius: 2px;
     margin-left: 0.4rem;
     background: repeating-linear-gradient(
       90deg,
       var(--vz-brass-lo, #b98a42) 0 2px,
-      transparent 2px 5px
+      rgba(0, 0, 0, 0.55) 2px 3px,
+      transparent 3px 5px
     );
-    opacity: 0.5;
+    opacity: 0.7;
     flex: none;
   }
   /* ALC-256 WP24 : focus clavier Venezia (laiton), remplace l'anneau natif */
@@ -332,7 +345,11 @@
     border: 1px solid var(--acc);
     border-top: 1px solid #4f4539;
     border-radius: 0 0 8px 8px;
-    box-shadow: inset 0 4px 12px rgba(0, 0, 0, 0.9);
+    /* ALC-276-2 : ombre portée d'élévation à l'ouverture (cuve qui se déplie vers le bas). */
+    box-shadow:
+      0 18px 38px rgba(0, 0, 0, 0.85),
+      0 6px 16px rgba(0, 0, 0, 0.5),
+      inset 0 4px 12px rgba(0, 0, 0, 0.9);
     padding: 0.5rem;
   }
 </style>

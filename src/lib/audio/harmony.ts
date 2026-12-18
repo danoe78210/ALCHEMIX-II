@@ -76,17 +76,45 @@ export function verdictFrom(h: HarmonyRelation | null): Verdict | null {
   if (h.ring === 0) return { icon: '✓', text: 'MIX HARMONIQUE OPTIMAL (MÊME CLÉ)', cls: 'text-emerald-400' };
   if (h.ring === 1) return { icon: '✓', text: 'MIX HARMONIQUE OPTIMAL (QUINTE VOISINE)', cls: 'text-emerald-400' };
   if (h.ring === 2) return { icon: '⚡', text: 'TRANSITION ÉNERGÉTIQUE (+2 QUINTES)', cls: 'text-[#edbf7a]' };
-  return { icon: '⚠', text: 'ÉCART HARMONIQUE IMPORTANT — UTILISER UN PONT', cls: 'text-[#ffb4ab]' };
+  // ALC-340 : le bandeau de la Roue ne renvoie plus vers un pont — le constat d'écart suffit.
+  return { icon: '⚠', text: 'ÉCART HARMONIQUE IMPORTANT', cls: 'text-[#ffb4ab]' };
 }
 
 /** Libellé normalisé de l'intervalle harmonique réel. */
+/**
+ * ALC-364 : distance RÉELLE en intervalles musicaux d'un écart de `ring` pas sur la roue Camelot.
+ * L'application comptait en quintes (sa convention interne) — « ÉCART DE 5 QUINTES » se lit comme deux
+ * octaves et demie alors que 5 pas de la roue valent UN DEMI-TON (8A → 1A : La mineur / Sol# mineur).
+ * Le compte de pas reste affiché, la distance humaine est ajoutée à côté.
+ */
+export function harmonicIntervalText(ring: number): string {
+  const r = Number.isFinite(ring) ? Math.max(0, Math.min(6, Math.round(ring))) : 0;
+  // Un pas de la roue = 7 demi-tons vers le HAUT ; ramené dans l'octave, puis replié sur le chemin le
+  // PLUS COURT : c'est cette distance-là qui décrit le frottement entendu (5 pas = 11 demi-tons vers le
+  // haut = 1 demi-ton vers le bas → « un demi-ton », pas « une septième majeure »).
+  const up = (r * 7) % 12;
+  const short = Math.min(up, up === 0 ? 0 : 12 - up);
+  const NAMES: Record<number, string> = {
+    0: 'même hauteur',
+    1: 'un demi-ton',
+    2: 'un ton',
+    3: 'une tierce mineure',
+    4: 'une tierce majeure',
+    5: 'une quarte',
+    6: 'un triton',
+  };
+  return NAMES[short] ?? 'un intervalle';
+}
+
 export function intervalFrom(h: HarmonyRelation | null): { label: string; hub: string } | null {
   if (!h) return null;
   if (h.rel) return { label: 'RELATIF (A↔B)', hub: 'RELATIF' };
   if (h.ring === 0) return { label: 'MÊME CLÉ (0)', hub: 'MÊME CLÉ' };
   if (h.ring === 1) return { label: 'QUINTE VOISINE (+1)', hub: 'Δ = +1 QUINTE' };
   if (h.ring === 2) return { label: 'SAUT ÉNERGÉTIQUE (+2)', hub: 'Δ = +2 QUINTES' };
-  return { label: `ÉCART DE ${h.ring} QUINTES`, hub: `Δ = ${h.ring} QUINTES` };
+  // ALC-364 : à partir de 3 pas, le libellé de la roue est nu — on y ajoute la distance RÉELLE entendue.
+  const human = ` (${harmonicIntervalText(h.ring)})`;
+  return { label: `ÉCART DE ${h.ring} QUINTES${human}`, hub: `Δ = ${h.ring} QUINTES` };
 }
 
 /** Vraie si la superposition de clés est dissonante (écart ≥ 3 quintes, hors relatif). */

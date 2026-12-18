@@ -25,14 +25,17 @@
 </script>
 
 <style>
-  /* ALC-216 : sliders de rack tactiles — rail encastré sombre + capuchon laiton. */
+  /* ALC-216 : sliders de rack tactiles — rail encastré sombre + capuchon laiton.
+     ALC-276-1 : crans gradués de matériel studio analogique (8 sections) sur le rail. */
   input[type='range'].fx-range {
     -webkit-appearance: none;
     appearance: none;
     height: 10px;
     margin: 0;
     border-radius: 6px;
-    background: linear-gradient(180deg, #0a0706 0%, #1a140f 45%, #0a0706 100%);
+    background-image:
+      repeating-linear-gradient(90deg, transparent 0 11.5%, rgba(209, 208, 190, 0.18) 11.5% 12.5%),
+      linear-gradient(180deg, #0a0706 0%, #1a140f 45%, #0a0706 100%);
     border: 1px solid #4f4539;
     box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.9), 0 1px 0 rgba(255, 221, 176, 0.08);
     cursor: pointer;
@@ -78,6 +81,11 @@
     transform: translateY(1px);
     box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.85);
   }
+  /* ALC-276-1 : libellés de paramètres lisibles (contraste >= 4.5:1 sur fond #201a17/#17120f). */
+  .fx-param-label {
+    color: #b39a70;
+    white-space: nowrap;
+  }
 </style>
 
 <div class="flex flex-col gap-1 flex-1 min-h-0 overflow-hidden">
@@ -122,7 +130,14 @@
   <div class="grid grid-cols-3 gap-1 flex-1 min-h-0">
 <div class="flex flex-col min-h-0 rounded-xl border border-[#4f4539]/40 bg-[#201a17] p-1.5 shadow-[inset_0_2px_8px_rgba(0,0,0,0.8)] overflow-hidden">
       <div class="flex items-center justify-between gap-1">
-        <span class="font-label-sm text-[12px] font-bold uppercase tracking-widest whitespace-nowrap text-[#c9a468]">↘/↗ FILTRE • GRAVES / AIGUS</span>
+        <span class="flex items-center gap-1.5 min-w-0">
+          <!-- ALC-276-1 : pictogramme vectoriel — courbe de filtre passe-bas -->
+          <svg width="22" height="14" viewBox="0 0 22 14" fill="none" class="shrink-0" aria-hidden="true"
+            style="filter:drop-shadow(0 0 2px rgba(237,191,122,0.35))">
+            <path d="M1 11 H7 C9.2 11 10.8 3 13 3 H21" stroke="#c9a468" stroke-width="1.5" stroke-linecap="round"/>
+          </svg>
+          <span class="font-label-sm text-[12px] font-bold uppercase tracking-widest whitespace-nowrap text-[#c9a468]">FILTRE • GRAVES / AIGUS</span>
+        </span>
         <span class="font-mono text-[10px] font-bold tracking-wide whitespace-nowrap {fx.slot1.active ? 'text-emerald-300' : 'text-outline'}">{fx.slot1.active ? 'ACTIF' : 'INACTIF'}</span>
         <button type="button" aria-label="Activer / désactiver SLOT 01 (Filtre Résonant)" onclick={() => mixerStore.toggleFxSlot('slot1')}
           class="w-3.5 h-3.5 rounded-full border transition-all {fx.slot1.active ? 'bg-[#10b981] border-[#10b981] shadow-[0_0_6px_#10b981]' : 'bg-[#4f4539] border-[#4f4539]'}"></button>
@@ -134,11 +149,11 @@
         {/each}
       </div>
       <div class="mt-1 flex flex-col gap-0.5">
-        <div class="flex items-center justify-between text-[11px] font-mono tabular-nums"><span class="text-outline whitespace-nowrap">Fréq</span><span class="text-[#e0a860]">{Math.round(fx.slot1.cutoff)} Hz</span></div>
+        <div class="flex items-center justify-between text-[11px] font-mono tabular-nums"><span class="fx-param-label">Fréquence</span><span class="text-[#e0a860]">{Math.round(fx.slot1.cutoff)} Hz</span></div>
         <input type="range" min="40" max="16000" step="10" value={fx.slot1.cutoff} oninput={(e) => mixerStore.setFxSlot('slot1', { cutoff: Number((e.currentTarget as HTMLInputElement).value) })} class="fx-range w-full" />
-        <div class="flex items-center justify-between text-[11px] font-mono tabular-nums"><span class="text-outline whitespace-nowrap">Réson</span><span class="text-[#e0a860]">{fx.slot1.resonance.toFixed(1)}</span></div>
+        <div class="flex items-center justify-between text-[11px] font-mono tabular-nums"><span class="fx-param-label">Résonance</span><span class="text-[#e0a860]">{fx.slot1.resonance.toFixed(1)}</span></div>
         <input type="range" min="0.2" max="12" step="0.1" value={fx.slot1.resonance} oninput={(e) => mixerStore.setFxSlot('slot1', { resonance: Number((e.currentTarget as HTMLInputElement).value) })} class="fx-range w-full" />
-        <div class="flex items-center justify-between text-[11px] font-mono tabular-nums"><span class="text-outline whitespace-nowrap">Dry/Wet</span><span class="text-[#e0a860]">{Math.round(fx.slot1.dryWet * 100)}%</span></div>
+        <div class="flex items-center justify-between text-[11px] font-mono tabular-nums"><span class="fx-param-label">Mix</span><span class="text-[#e0a860]">{Math.round(fx.slot1.dryWet * 100)}%</span></div>
         <div class="flex items-center gap-1">
           <button type="button" class="fx-minus shrink-0" onclick={() => mixerStore.setFxSlot('slot1', { dryWet: Number(Math.max(0, fx.slot1.dryWet - 0.05).toFixed(2)) })}>−</button>
           <input type="range" class="fx-range w-full" min="0" max="1" step="0.01" value={fx.slot1.dryWet} oninput={(e) => mixerStore.setFxSlot('slot1', { dryWet: Number((e.currentTarget as HTMLInputElement).value) })} />
@@ -155,7 +170,14 @@
     <!-- SLOT 02 : Saturation & Modulation -->
     <div class="flex flex-col min-h-0 rounded-xl border border-[#4f4539]/40 bg-[#201a17] p-1.5 shadow-[inset_0_2px_8px_rgba(0,0,0,0.8)] overflow-hidden">
       <div class="flex items-center justify-between gap-1">
-        <span class="font-label-sm text-[12px] font-bold uppercase tracking-widest whitespace-nowrap text-[#c9a468]">🔥 CHALEUR & VAGUE</span>
+        <span class="flex items-center gap-1.5 min-w-0">
+          <!-- ALC-276-1 : pictogramme vectoriel — onde de modulation -->
+          <svg width="22" height="14" viewBox="0 0 22 14" fill="none" class="shrink-0" aria-hidden="true"
+            style="filter:drop-shadow(0 0 2px rgba(237,191,122,0.35))">
+            <path d="M1 7 Q3.2 2 5.4 7 T9.8 7 T14.2 7 T18.6 7 H21" stroke="#c9a468" stroke-width="1.5" stroke-linecap="round"/>
+          </svg>
+          <span class="font-label-sm text-[12px] font-bold uppercase tracking-widest whitespace-nowrap text-[#c9a468]">CHALEUR & VAGUE</span>
+        </span>
         <span class="font-mono text-[10px] font-bold tracking-wide whitespace-nowrap {fx.slot2.active ? 'text-sky-300' : 'text-outline'}">{fx.slot2.active ? 'ACTIF' : 'INACTIF'}</span>
         <button type="button" aria-label="Activer / désactiver SLOT 02 (Saturation & Flanger)" onclick={() => mixerStore.toggleFxSlot('slot2')}
           class="w-3.5 h-3.5 rounded-full border transition-all {fx.slot2.active ? 'bg-[#3b82f6] border-[#3b82f6] shadow-[0_0_6px_#3b82f6]' : 'bg-[#4f4539] border-[#4f4539]'}"></button>
@@ -167,11 +189,11 @@
         {/each}
       </div>
       <div class="mt-1 flex flex-col gap-0.5">
-        <div class="flex items-center justify-between text-[11px] font-mono tabular-nums"><span class="text-outline whitespace-nowrap">Drive</span><span class="text-[#e0a860]">{Math.round(fx.slot2.drive * 100)}%</span></div>
+        <div class="flex items-center justify-between text-[11px] font-mono tabular-nums"><span class="fx-param-label">Chaleur</span><span class="text-[#e0a860]">{Math.round(fx.slot2.drive * 100)}%</span></div>
         <input type="range" min="0" max="1" step="0.01" value={fx.slot2.drive} oninput={(e) => mixerStore.setFxSlot('slot2', { drive: Number((e.currentTarget as HTMLInputElement).value) })} class="fx-range w-full" />
-        <div class="flex items-center justify-between text-[11px] font-mono tabular-nums"><span class="text-outline whitespace-nowrap">Modul.</span><span class="text-[#e0a860]">{Math.round(fx.slot2.modulate * 100)}%</span></div>
+        <div class="flex items-center justify-between text-[11px] font-mono tabular-nums"><span class="fx-param-label">Modulation</span><span class="text-[#e0a860]">{Math.round(fx.slot2.modulate * 100)}%</span></div>
         <input type="range" min="0" max="1" step="0.01" value={fx.slot2.modulate} oninput={(e) => mixerStore.setFxSlot('slot2', { modulate: Number((e.currentTarget as HTMLInputElement).value) })} class="fx-range w-full" />
-        <div class="flex items-center justify-between text-[11px] font-mono tabular-nums"><span class="text-outline whitespace-nowrap">Dry/Wet</span><span class="text-[#e0a860]">{Math.round(fx.slot2.dryWet * 100)}%</span></div>
+        <div class="flex items-center justify-between text-[11px] font-mono tabular-nums"><span class="fx-param-label">Mix</span><span class="text-[#e0a860]">{Math.round(fx.slot2.dryWet * 100)}%</span></div>
         <div class="flex items-center gap-1">
           <button type="button" class="fx-minus shrink-0" onclick={() => mixerStore.setFxSlot('slot2', { dryWet: Number(Math.max(0, fx.slot2.dryWet - 0.05).toFixed(2)) })}>−</button>
           <input type="range" class="fx-range w-full" min="0" max="1" step="0.01" value={fx.slot2.dryWet} oninput={(e) => mixerStore.setFxSlot('slot2', { dryWet: Number((e.currentTarget as HTMLInputElement).value) })} />
@@ -187,7 +209,14 @@
 <!-- SLOT 03 : Écho Bande Sync BPM & Réverbération -->
     <div class="flex flex-col min-h-0 rounded-xl border border-[#4f4539]/40 bg-[#201a17] p-1.5 shadow-[inset_0_2px_8px_rgba(0,0,0,0.8)] overflow-hidden">
       <div class="flex items-center justify-between gap-1">
-        <span class="font-label-sm text-[12px] font-bold uppercase tracking-widest whitespace-nowrap text-[#c9a468]">((•)) ÉCHO & RÉVERB • TRAÎNÉE</span>
+        <span class="flex items-center gap-1.5 min-w-0">
+          <!-- ALC-276-1 : pictogramme vectoriel — répétitions d'écho décroissantes / réverb -->
+          <svg width="22" height="14" viewBox="0 0 22 14" fill="none" class="shrink-0" aria-hidden="true"
+            style="filter:drop-shadow(0 0 2px rgba(237,191,122,0.35))">
+            <path d="M2 11 V4 M6 11 V5.5 M10 11 V6.6 M14 11 V7.5 M18 11 V8.6" stroke="#c9a468" stroke-width="1.5" stroke-linecap="round"/>
+          </svg>
+          <span class="font-label-sm text-[12px] font-bold uppercase tracking-widest whitespace-nowrap text-[#c9a468]">ÉCHO & RÉVERB • TRAÎNÉE</span>
+        </span>
         <span class="font-mono text-[10px] font-bold tracking-wide whitespace-nowrap {fx.slot3.active ? 'text-[#ffddb0]' : 'text-outline'}">{fx.slot3.active ? 'ACTIF' : 'INACTIF'}</span>
         <button type="button" aria-label="Activer / désactiver SLOT 03 (Écho Sync BPM & Réverb)" onclick={() => mixerStore.toggleFxSlot('slot3')}
           class="w-3.5 h-3.5 rounded-full border transition-all {fx.slot3.active ? 'bg-[#edbf7a] border-[#edbf7a] shadow-[0_0_6px_#edbf7a]' : 'bg-[#4f4539] border-[#4f4539]'}"></button>
@@ -199,15 +228,15 @@
         {/each}
       </div>
       <div class="mt-1 flex flex-col gap-0.5">
-        <div class="flex items-center justify-between text-[11px] font-mono tabular-nums"><span class="text-outline whitespace-nowrap">Feedback</span><span class="text-[#e0a860]">{Math.round(fx.slot3.feedback * 100)}%</span></div>
+        <div class="flex items-center justify-between text-[11px] font-mono tabular-nums"><span class="fx-param-label">Répétitions</span><span class="text-[#e0a860]">{Math.round(fx.slot3.feedback * 100)}%</span></div>
         <input type="range" min="0" max="0.9" step="0.01" value={fx.slot3.feedback} oninput={(e) => mixerStore.setFxSlot('slot3', { feedback: Number((e.currentTarget as HTMLInputElement).value) })} class="fx-range w-full" />
-        <div class="flex items-center justify-between text-[11px] font-mono tabular-nums"><span class="text-outline whitespace-nowrap">Dampen</span><span class="text-[#e0a860]">{Math.round(fx.slot3.dampen)} Hz</span></div>
+        <div class="flex items-center justify-between text-[11px] font-mono tabular-nums"><span class="fx-param-label">Amortissement</span><span class="text-[#e0a860]">{Math.round(fx.slot3.dampen)} Hz</span></div>
         <input type="range" min="200" max="12000" step="100" value={fx.slot3.dampen} oninput={(e) => mixerStore.setFxSlot('slot3', { dampen: Number((e.currentTarget as HTMLInputElement).value) })} class="fx-range w-full" />
-        <div class="flex items-center justify-between text-[11px] font-mono tabular-nums"><span class="text-outline whitespace-nowrap">🏛️ Salle (Reverb)</span><span class="text-[#e0a860]">{Math.round(fx.slot3.reverbMix * 100)}%</span></div>
+        <div class="flex items-center justify-between text-[11px] font-mono tabular-nums"><span class="fx-param-label">Reverb Salle</span><span class="text-[#e0a860]">{Math.round(fx.slot3.reverbMix * 100)}%</span></div>
         <input type="range" min="0" max="1" step="0.01" value={fx.slot3.reverbMix} oninput={(e) => mixerStore.setFxSlot('slot3', { reverbMix: Number((e.currentTarget as HTMLInputElement).value) })} class="fx-range w-full" />
         <button type="button" onclick={() => mixerStore.setFxSlot('slot3', { tailHold: !fx.slot3.tailHold })}
-          class="rounded border px-1 py-0.5 font-mono text-[11px] font-bold tracking-wide whitespace-nowrap transition-colors {fx.slot3.tailHold ? 'border-[#edbf7a] bg-[#edbf7a]/20 text-[#ffddb0]' : 'border-[#4f4539]/60 bg-[#17120f] text-on-surface-variant'}">{fx.slot3.tailHold ? "🔒 TRAÎNÉE GARDÉE ✓" : "🔒 GARDER LA TRAÎNÉE"}</button>
-        <div class="flex items-center justify-between text-[11px] font-mono tabular-nums mt-0.5"><span class="text-outline whitespace-nowrap">Dry/Wet</span><span class="text-[#e0a860]">{Math.round(fx.slot3.dryWet * 100)}%</span></div>
+          class="rounded border px-1 py-0.5 font-mono text-[11px] font-bold tracking-wide whitespace-nowrap transition-colors {fx.slot3.tailHold ? 'border-[#edbf7a] bg-[#edbf7a]/20 text-[#ffddb0]' : 'border-[#4f4539]/60 bg-[#17120f] text-[#b39a70]'}" title="Maintenir la traînée de l'écho/réverb après l'arrêt">{fx.slot3.tailHold ? "🔒 TRAÎNÉE MAINTENUE ✓" : "🔒 MAINTIEN DE LA TRAÎNÉE"}</button>
+        <div class="flex items-center justify-between text-[11px] font-mono tabular-nums mt-0.5"><span class="fx-param-label">Mix</span><span class="text-[#e0a860]">{Math.round(fx.slot3.dryWet * 100)}%</span></div>
         <div class="flex items-center gap-1">
           <button type="button" class="fx-minus shrink-0" onclick={() => mixerStore.setFxSlot('slot3', { dryWet: Number(Math.max(0, fx.slot3.dryWet - 0.05).toFixed(2)) })}>−</button>
           <input type="range" class="fx-range w-full" min="0" max="1" step="0.01" value={fx.slot3.dryWet} oninput={(e) => mixerStore.setFxSlot('slot3', { dryWet: Number((e.currentTarget as HTMLInputElement).value) })} />

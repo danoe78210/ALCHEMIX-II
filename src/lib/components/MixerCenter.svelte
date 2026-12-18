@@ -1,7 +1,10 @@
 <script lang="ts">
   import { mixerStore } from '$lib/stores/mixer.svelte';
+  // ALC-354 : libellés FR centralisés (bloc AUTO-MIX nommé, durées explicites, STOP honnête).
+  import { UI_LABELS } from '$lib/utils/uiLabels';
   import { onMount } from 'svelte';
   import BeatgridView from './BeatgridView.svelte';
+  import BarrelOrganView from './BarrelOrganView.svelte'; // ALC-351 : 03 • ORGUE (Orgue de Barbarie)
   import LibraryView from './LibraryView.svelte';
   import StemsMixerView from './StemsMixerView.svelte'; // ALC-187-3 : console centrale STEMS IA
   import MashupGuideView from './MashupGuideView.svelte'; // ALC-191-3 : guide mashup pas à pas
@@ -10,7 +13,8 @@
   import LiveMixView from './LiveMixView.svelte'; // ALC-205-3 : coquille MIX LIVE
   import HorologicalBarrelNav from './HorologicalBarrelNav.svelte'; // ALC-205-2
   import VzTip from './VzTip.svelte'; // ALC-255 WP15
-  import VzSliderRail from './VzSliderRail.svelte'; // ALC-260-2
+  // ALC-355 : bandeau inférieur (DECK A · BALANCE · DECK B) — composant rendu par CETTE console.
+  import CrossfaderBar from './CrossfaderBar.svelte';
   import { fly } from 'svelte/transition'; // ALC-209-1 : transition horizontale pure (zéro débordement vertical)
   import { cubicOut } from 'svelte/easing';
 import { searchDeezer, type DeezerTrack } from '$lib/ipc/meta';
@@ -19,7 +23,6 @@ import { findLocalBridgeTracks, type LocalBridgeResult } from '$lib/utils/mashup
 import { parseCamelot, relationFrom, affinityFrom, verdictFrom, intervalFrom, pivotFrom } from '$lib/audio/harmony';
 
   let oracleDrawerOpen = $state(false); // ALC-186-3 : tiroir Oracle Acoustique escamotable (fermé par défaut)
-  let dragCross = $state(false); // ALC-260-2 : lueur micro-LEDs intensifiée pendant le drag du crossfader
   // ALC-255 WP12 : aperçu (peek) auto de l'Oracle quand écart harmonique important OU pistes ponts.
   let oraclePeek = $state(false);
 
@@ -261,28 +264,12 @@ import { parseCamelot, relationFrom, affinityFrom, verdictFrom, intervalFrom, pi
     return () => window.removeEventListener('alchemix:shutdown', handleShutdown);
   });
 
-  // ALC-138-2 : Crossfader Master intégré dans la console centrale (sous l'Oracle).
-  const clampX = (n: number) => Math.max(0, Math.min(100, n));
+  // ALC-138-2 / ALC-355 : Crossfader Master intégré dans la console centrale (sous l'Oracle).
+  // Le rail vit désormais dans `CrossfaderBar` ; la console ne garde que la SEULE voie autorisée.
   function setCross(n: number) {
     // ALC-169 : toute intervention manuelle sur le crossfader interrompt l'AUTO-MIX.
     mixerStore.cancelAutoMix();
-    mixerStore.setCrossfader(clampX(n)); // ALC-269 : intervention DJ → arrête l'orchestration
-  }
-  function applyCross(e: PointerEvent) {
-    const el = e.currentTarget as HTMLElement;
-    const r = el.getBoundingClientRect();
-    mixerStore.setCrossfader(clampX(Math.round(((e.clientX - r.left) / r.width) * 100))); // ALC-269
-  }
-  function captureCross(e: PointerEvent) {
-    // ALC-169 : saisie manuelle du crossfader → arrêt immédiat de l'AUTO-MIX.
-    mixerStore.cancelAutoMix();
-    const el = e.currentTarget as HTMLElement;
-    el.setPointerCapture(e.pointerId);
-    dragCross = true;
-    applyCross(e);
-  }
-  function moveCross(e: PointerEvent) {
-    if ((e.buttons & 1) !== 0) applyCross(e);
+    mixerStore.setCrossfader(Math.max(0, Math.min(100, n))); // ALC-269 : intervention DJ → arrête l'orchestration
   }
 
   const routes = $derived.by(() => {
@@ -384,7 +371,7 @@ import { parseCamelot, relationFrom, affinityFrom, verdictFrom, intervalFrom, pi
 </script>
 
 <div class="flex flex-col gap-space-xs h-full justify-between min-h-0 bg-surface-container-low p-space-sm rounded-xl shadow-[0_12px_32px_rgba(0,0,0,0.9)] relative overflow-hidden">
-  <!-- ALC-205-2 : Barillet Horloger à 6 crans (remplace la barre plate Toggle Switch) -->
+  <!-- ALC-205-2 : Barillet Horloger à 7 crans (remplace la barre plate Toggle Switch) -->
   <HorologicalBarrelNav />
 
   <!-- ALC-124 : bandeau central ambré pendant l'analyse d'un plat -->
@@ -410,39 +397,36 @@ import { parseCamelot, relationFrom, affinityFrom, verdictFrom, intervalFrom, pi
     </div>
   {/if}
 
-  <!-- Bandeau d'état harmonique temps réel (ALC-131) -->
-  <div
-    class="w-full py-space-sm px-space-md rounded-lg border border-primary/40 bg-primary/10 text-primary flex items-center justify-center gap-space-sm {mixerStore.anyAnalyzing ? 'animate-pulse' : ''}"
-  >
-    {#if mixerStore.anyAnalyzing}
-      <span class="material-symbols-outlined text-[18px] animate-spin">radar</span>
-      <span class="font-headline-md text-[15px] uppercase font-bold tracking-wider">Analyse Spectrale &amp; Harmonique en cours…</span>
-    {:else if loadedCount === 0}
-      <span class="material-symbols-outlined text-[18px]">hourglass_empty</span>
-      <span class="font-headline-md text-[15px] uppercase font-bold tracking-wider">En attente de chargement sur les platines A &amp; B</span>
-    {:else if loadedCount === 1}
-      <span class="font-headline-md text-[15px] uppercase font-bold tracking-wider">
-        Piste analysée ({mixerStore.deckA.filePath ? mixerStore.deckA.camelotKey : mixerStore.deckB.camelotKey} • {(mixerStore.deckA.filePath ? mixerStore.effectiveBpmA : mixerStore.effectiveBpmB).toFixed(1)} BPM) — Charger le second canal
-      </span>
-    {:else}
-      <div class="flex items-center gap-space-sm min-w-0">
-        {#if verdict}
-          <span class="font-headline-md text-[15px] uppercase font-bold tracking-wider {verdict.cls}">
-            {verdict.icon} {bannerText}
-          </span>
-        {/if}
-        {#if isEcartHarmonique || bridgeCount > 0}
-          <button
-            type="button"
-            onclick={() => { oraclePeek = false; oracleDrawerOpen = true; }}
-            class="shrink-0 flex items-center gap-1.5 px-3 h-[28px] rounded border border-[#8c6d3f] bg-transparent text-[#edbf7a] font-label-sm text-[11px] font-bold uppercase tracking-widest hover:bg-[#edbf7a]/10 hover:border-[#edbf7a] active:translate-y-[1px] transition-colors"
-          >
-            VOIR LES PONTS ({bridgeCount})
-          </button>
-        {/if}
-      </div>
-    {/if}
-  </div>
+  <!-- ALC-131/352 : bandeau d'état harmonique. Le VERDICT (dont l'alerte « ⚠ ÉCART HARMONIQUE
+       IMPORTANT ») reste réservé à la vue 01 • CAMELOT : hors de la Roue, il n'apportait qu'un bruit
+       visuel et consommait une bande de hauteur sur toutes les autres vues (dont l'Orgue). Le bandeau
+       disparaît même entièrement quand il n'a plus rien à dire, pour libérer la hauteur verticale. -->
+  {#if mixerStore.anyAnalyzing || loadedCount < 2 || (mixerStore.centerView === 'camelot' && verdict)}
+    <div
+      class="w-full py-space-sm px-space-md rounded-lg border border-primary/40 bg-primary/10 text-primary flex items-center justify-center gap-space-sm {mixerStore.anyAnalyzing ? 'animate-pulse' : ''}"
+      data-testid="center-harmony-band"
+    >
+      {#if mixerStore.anyAnalyzing}
+        <span class="material-symbols-outlined text-[18px] animate-spin">radar</span>
+        <span class="font-headline-md text-[15px] uppercase font-bold tracking-wider">Analyse Spectrale &amp; Harmonique en cours…</span>
+      {:else if loadedCount === 0}
+        <span class="material-symbols-outlined text-[18px]">hourglass_empty</span>
+        <span class="font-headline-md text-[15px] uppercase font-bold tracking-wider">En attente de chargement sur les platines A &amp; B</span>
+      {:else if loadedCount === 1}
+        <span class="font-headline-md text-[15px] uppercase font-bold tracking-wider">
+          Piste analysée ({mixerStore.deckA.filePath ? mixerStore.deckA.camelotKey : mixerStore.deckB.camelotKey} • {(mixerStore.deckA.filePath ? mixerStore.effectiveBpmA : mixerStore.effectiveBpmB).toFixed(1)} BPM) — Charger le second canal
+        </span>
+      {:else if mixerStore.centerView === 'camelot'}
+        <div class="flex items-center gap-space-sm min-w-0">
+          {#if verdict}
+            <span class="font-headline-md text-[15px] uppercase font-bold tracking-wider {verdict.cls}">
+              {verdict.icon} {bannerText}
+            </span>
+          {/if}
+        </div>
+      {/if}
+    </div>
+  {/if}
 
   <!-- ALC-209-1 : scène centrale — chariot à ZÉRO débordement vertical. Les calques entrant/sortant
        sont en absolute inset-0 dans un overflow-hidden : ils glissent côte à côte horizontalement,
@@ -455,6 +439,10 @@ import { parseCamelot, relationFrom, affinityFrom, verdictFrom, intervalFrom, pi
   {#if mixerStore.centerView === 'library'}
   <div class="flex-1 min-h-0 w-full flex flex-col">
   <LibraryView />
+  </div>
+  {:else if mixerStore.centerView === 'organ'}
+  <div class="flex-1 min-h-0 w-full flex flex-col overflow-hidden">
+  <BarrelOrganView />
   </div>
   {:else if mixerStore.centerView === 'beatgrid'}
   <div class="min-h-0 w-full">
@@ -544,7 +532,7 @@ import { parseCamelot, relationFrom, affinityFrom, verdictFrom, intervalFrom, pi
 
 <!-- ALC-104-2 / ALC-255 WP17 : arc lumineux A→B (chemin harmonique le plus court ≤180°) -->
 {#if mixerStore.deckA.filePath && mixerStore.deckB.filePath}
-  <g id="harmonic-energy-bridge" aria-label="Pont harmonique de la platine A vers la platine B">
+  <g id="harmonic-energy-bridge" aria-label="Arc de modulation harmonique de la platine A vers la platine B">
   <path d={harmonyArcPath} fill="none" stroke="#7b581e" stroke-width="6" stroke-linecap="round" stroke-opacity="0.5" filter="url(#glow-gold)"></path>
   <path d={harmonyArcPath} fill="none" stroke="#edbf7a" stroke-width="3" stroke-linecap="round" class="harmonic-beam-glow"></path>
   <path d={harmonyArcPath} fill="none" stroke="#ffe8c2" stroke-width="1.5" stroke-linecap="round" class="harmonic-flow-line" style="stroke-dasharray: 6 24; animation-duration: 0.9s; filter: drop-shadow(0 0 6px #ffddb0) drop-shadow(0 0 10px #edbf7a);"></path>
@@ -616,10 +604,10 @@ import { parseCamelot, relationFrom, affinityFrom, verdictFrom, intervalFrom, pi
         <div class="absolute -top-3 w-6 h-6 rounded-full bg-gradient-to-tr from-primary to-primary-container border border-surface-container-lowest flex items-center justify-center shadow-[0_2px_6px_rgba(0,0,0,0.8)]">
           <div class="w-2 h-2 rounded-full bg-surface-container-lowest"></div>
         </div>
-        <span class="font-label-sm text-[9px] text-outline uppercase font-bold tracking-widest">INTERVALLE</span>
+        <span class="font-label-sm text-[10px] text-outline uppercase font-bold tracking-widest">INTERVALLE</span>
         {#if bothLoaded}
         <span class="font-title-md text-[16px] font-bold text-primary tracking-tight tabular-nums">{signedInterval}</span>
-        <span class="font-label-sm text-[9px] text-emerald-400 mt-1 uppercase font-bold tabular-nums">
+        <span class="font-label-sm text-[10px] text-emerald-400 mt-1 uppercase font-bold tabular-nums">
           Δ BPM : {formattedDelta}
         </span>
         <div class="mt-1 flex items-center justify-center gap-2 font-mono text-[13px] font-extrabold">
@@ -633,7 +621,7 @@ import { parseCamelot, relationFrom, affinityFrom, verdictFrom, intervalFrom, pi
         </div>
         {:else}
         <span class="font-title-md text-[16px] font-bold text-on-surface tracking-tight">EN ATTENTE</span>
-        <span class="font-label-sm text-[9px] text-outline uppercase mt-1">Chargez deux pistes</span>
+        <span class="font-label-sm text-[10px] text-outline uppercase mt-1">Chargez deux pistes</span>
         {/if}
         <div class="absolute -bottom-2 w-4 h-4 rounded-full bg-primary-container/80 border border-surface-container-lowest flex items-center justify-center shadow-inner">
           <div class="w-1.5 h-1.5 rounded-full bg-primary"></div>
@@ -644,17 +632,17 @@ import { parseCamelot, relationFrom, affinityFrom, verdictFrom, intervalFrom, pi
   <!-- Key & Transition Breakdown Cards (Restauré fidèlement) -->
   <div class="grid grid-cols-2 gap-space-sm">
     <div class="bg-surface-container p-space-sm rounded-lg shadow-sm flex flex-col justify-between">
-      <span class="font-label-sm text-[9px] text-outline uppercase">Affinité Harmonique</span>
+      <span class="font-label-sm text-[10px] text-outline uppercase">Affinité Harmonique</span>
       <span class="font-headline-md text-[24px] text-primary font-bold">{#if bothLoaded}{affinity}%{:else}--%{/if}</span>
       <span class="flex items-center gap-0.5 h-2.5 mt-1" aria-hidden="true">
         {#each affinitySegments as s, i (i)}
           <span class="flex-1 h-full rounded-[1px] transition-colors duration-150" style="background:{s.on ? s.color : 'rgba(120,110,90,0.18)'}; box-shadow:{s.on ? `0 0 4px ${s.color}` : 'none'};"></span>
         {/each}
       </span>
-      <span class="font-label-sm text-[9px] text-tertiary mt-1.5">{#if bothLoaded}{interval ? interval.label : ''}{:else}En attente d'analyse{/if}</span>
+      <span class="font-label-sm text-[10px] text-tertiary mt-1.5">{#if bothLoaded}{interval ? interval.label : ''}{:else}En attente d'analyse{/if}</span>
     </div>
     <div class="bg-surface-container p-space-sm rounded-lg shadow-sm flex flex-col justify-between">
-      <span class="font-label-sm text-[9px] text-outline uppercase">Modulation Énergétique</span>
+      <span class="font-label-sm text-[10px] text-outline uppercase">Modulation Énergétique</span>
       <span class="font-headline-md text-[24px] text-primary font-bold">{#if bothLoaded}{lufsDelta >= 0 ? '+' : ''}{lufsDelta.toFixed(1)} LUFS{:else}-- LUFS{/if}</span>
       <span class="flex items-center gap-0.5 h-2.5 mt-1" aria-hidden="true">
         {#each lufsSeg as s, i (i)}
@@ -667,7 +655,7 @@ import { parseCamelot, relationFrom, affinityFrom, verdictFrom, intervalFrom, pi
         <span class="text-[#edbf7a] font-bold">0</span>
         <span>+6</span>
       </div>
-      <span class="font-label-sm text-[9px] text-on-surface-variant mt-1">{#if bothLoaded}{lufsDelta >= 0 ? 'Ascension de Tension Mesurée' : 'Descente de Tension Mesurée'}{:else}En attente de mesure{/if}</span>
+      <span class="font-label-sm text-[10px] text-on-surface-variant mt-1">{#if bothLoaded}{lufsDelta >= 0 ? 'Ascension de Tension Mesurée' : 'Descente de Tension Mesurée'}{:else}En attente de mesure{/if}</span>
     </div>
   </div>
 
@@ -694,7 +682,7 @@ import { parseCamelot, relationFrom, affinityFrom, verdictFrom, intervalFrom, pi
             <button
               type="button"
               onclick={() => mixerStore.revertOracleAdvice()}
-              class="px-2 py-0.5 rounded border border-[#4f4539] text-on-surface-variant text-[9px] font-bold uppercase tracking-widest whitespace-nowrap hover:text-[#edbf7a] hover:border-[#edbf7a]/50"
+              class="px-2 py-0.5 rounded border border-[#4f4539] text-on-surface-variant text-[10px] font-bold uppercase tracking-widest whitespace-nowrap hover:text-[#edbf7a] hover:border-[#edbf7a]/50"
             >↺ ANNULER</button>
           </div>
         {:else}
@@ -702,7 +690,7 @@ import { parseCamelot, relationFrom, affinityFrom, verdictFrom, intervalFrom, pi
             <button
               type="button"
               onclick={() => mixerStore.applyOracleAdvice()}
-              class="px-2 py-0.5 rounded bg-gradient-to-b from-[#edbf7a] to-[#9a6f2f] text-[#120d0a] text-[9px] font-bold uppercase tracking-widest whitespace-nowrap shadow-[0_2px_6px_rgba(0,0,0,0.7)] hover:brightness-110"
+              class="px-2 py-0.5 rounded bg-gradient-to-b from-[#edbf7a] to-[#9a6f2f] text-[#120d0a] text-[10px] font-bold uppercase tracking-widest whitespace-nowrap shadow-[0_2px_6px_rgba(0,0,0,0.7)] hover:brightness-110"
             >⚡ APPLIQUER</button>
           </VzTip>
         {/if}
@@ -735,7 +723,7 @@ import { parseCamelot, relationFrom, affinityFrom, verdictFrom, intervalFrom, pi
 
     <!-- Alternative Harmonic Paths Strip -->
     <div class="flex flex-col gap-1 pt-1">
-      <span class="font-label-sm text-[9px] text-outline uppercase tracking-wider">
+      <span class="font-label-sm text-[10px] text-outline uppercase tracking-wider">
         Itinéraires Harmoniques Alternatifs:
       </span>
       {#if bothLoaded}
@@ -756,11 +744,11 @@ import { parseCamelot, relationFrom, affinityFrom, verdictFrom, intervalFrom, pi
     {#if pivotInfo}
     <div class="mt-1 rounded-lg bg-surface-container-lowest p-space-sm border border-surface-variant/40">
       <div class="flex items-center justify-between gap-2">
-        <span class="font-label-sm text-[9px] text-primary uppercase tracking-wider">PONTS HARMONIQUES SUGGÉRÉS (CLÉ PIVOT {pivotInfo.pivotKey})</span>
-        <span class="font-mono text-[9px] text-outline uppercase shrink-0">{pivotInfo.targetBpm} BPM</span>
+        <span class="font-label-sm text-[10px] text-primary uppercase tracking-wider">PONTS HARMONIQUES SUGGÉRÉS (CLÉ PIVOT {pivotInfo.pivotKey})</span>
+        <span class="font-mono text-[10px] text-outline uppercase shrink-0">{pivotInfo.targetBpm} BPM</span>
       </div>
       {#if localBridges.length}
-        <div class="mt-1.5 flex items-center gap-1 text-[8px] font-label-sm font-bold uppercase tracking-widest text-emerald-300/90">
+        <div class="mt-1.5 flex items-center gap-1 text-[10px] font-label-sm font-bold uppercase tracking-widest text-emerald-300/90">
           <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#10b981]"></span>
           LIBRAIRIE LOCALE (library.db)
         </div>
@@ -770,15 +758,15 @@ import { parseCamelot, relationFrom, affinityFrom, verdictFrom, intervalFrom, pi
               <button type="button" onclick={() => toggleLocalPreview(br)} class="shrink-0 text-[10px] w-6 h-6 rounded bg-surface-container-high text-primary font-bold hover:bg-primary/20">{mixerStore.isPreviewingFile(br.track.filePath || '') ? '❚❚' : '▶'}</button>
               <div class="min-w-0 flex-1">
                 <div class="text-[10px] text-on-surface font-semibold truncate">{br.track.title || br.track.filePath}</div>
-                <div class="text-[9px] text-outline truncate">PIVOT {br.pivot} • {br.bpm.toFixed(1)} BPM{br.duoA ? ' • ★A' : ''}{br.duoB ? ' • ★B' : ''}</div>
+                <div class="text-[10px] text-outline truncate">PIVOT {br.pivot} • {br.bpm.toFixed(1)} BPM{br.duoA ? ' • ★A' : ''}{br.duoB ? ' • ★B' : ''}</div>
               </div>
-              <span class="shrink-0 text-[9px] font-mono text-primary font-bold px-1.5 py-0.5 rounded bg-primary/10 border border-primary/30">{br.score}% PONT</span>
+              <span class="shrink-0 text-[10px] font-mono text-primary font-bold px-1.5 py-0.5 rounded bg-primary/10 border border-primary/30">{br.score}% PONT</span>
               <button type="button" onclick={() => loadLocalBridge(br, 'A')} class="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-[#06423a] text-[#10b981] font-bold border border-[#10b981]/50 hover:bg-[#10b981] hover:text-black">→ A</button>
               <button type="button" onclick={() => loadLocalBridge(br, 'B')} class="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-[#194f47]/50 text-[#00A3FF] font-bold border border-[#00A3FF]/50 hover:bg-[#00A3FF] hover:text-black">→ B</button>
             </div>
           {/each}
         </div>
-        <div class="mt-1 border-t border-surface-variant/40 pt-1 text-[8px] text-outline uppercase font-label-sm tracking-widest">ou suggestions Deezer en repli :</div>
+        <div class="mt-1 border-t border-surface-variant/40 pt-1 text-[10px] text-outline uppercase font-label-sm tracking-widest">ou suggestions Deezer en repli :</div>
       {/if}
       {#if bridgeLoading}
         <div class="text-[10px] text-outline italic py-1">Recherche Deezer…</div>
@@ -789,7 +777,7 @@ import { parseCamelot, relationFrom, affinityFrom, verdictFrom, intervalFrom, pi
               {#if track.coverSmall}<img src={track.coverSmall} alt="" loading="lazy" class="w-8 h-8 rounded object-cover shrink-0" />{/if}
               <div class="min-w-0 flex-1">
                 <div class="text-[10px] text-on-surface font-semibold truncate">{track.title}</div>
-                <div class="text-[9px] text-outline truncate">{track.artist}</div>
+                <div class="text-[10px] text-outline truncate">{track.artist}</div>
               </div>
               <button type="button" onclick={() => toggleBridgePreview(track.preview)} class="shrink-0 text-[10px] px-2 py-1 rounded bg-surface-container-high text-primary uppercase tracking-wide">
                 {activePreview === track.preview ? '■ Stop' : '▶ Play'}
@@ -811,71 +799,83 @@ import { parseCamelot, relationFrom, affinityFrom, verdictFrom, intervalFrom, pi
   </div>
 
 <!-- ALC-138-2 : Crossfader Master — partagé entre les vues, posé sous l'atelier Beatgrid et sous la console Camelot -->
-<div class="mt-2 bg-surface-container-lowest rounded-xl p-space-sm border border-surface-variant/40">
-  <div class="flex items-center justify-between text-[10px] font-mono text-outline tabular-nums mb-1 px-1">
-    <button type="button" onclick={() => setCross(0)} class="text-emerald-400 font-bold uppercase tracking-wide hover:underline">100% CANAL A</button>
-    <button type="button" onclick={() => setCross(50)} class="text-primary font-bold uppercase tracking-wide hover:underline">50 / 50 ÉQUILIBRE</button>
-    <button type="button" onclick={() => setCross(100)} class="text-[#38bdf8] font-bold uppercase tracking-wide hover:underline">100% CANAL B</button>
+<!-- ALC-357 : BLOC DE MIXAGE DÉDIÉ — un seul cadre nommé qui réunit la balance A/B (CrossfaderBar)
+     et les réglages AUTO-MIX, au lieu de deux rangées voisines sans titre commun. -->
+<div class="mt-2 bg-surface-container-lowest rounded-xl p-space-sm border border-surface-variant/40" data-testid="mix-block" role="group" aria-label={UI_LABELS.mixBlockTitle}>
+  <!-- ALC-352 : le Crossfader Master de `CrossfaderBar` reste TOUJOURS rendu en pied de colonne
+       centrale, y compris sous 03 • ORGUE : seul l'INTITULÉ du panneau et les réglages AUTO-MIX
+       s'effacent pour rendre la hauteur au Rouleau. -->
+  {#if mixerStore.centerView !== 'organ'}
+  <div class="flex items-center gap-1.5 mb-1" data-testid="mix-block-title">
+    <span class="material-symbols-outlined text-[12px] text-[#edbf7a]" aria-hidden="true">tune</span>
+    <span class="font-label-sm text-[10px] font-bold uppercase tracking-widest text-[#b9a68c] whitespace-nowrap">{UI_LABELS.mixBlockTitle}</span>
+    <span class="flex-1 h-px bg-[#4f4539]"></span>
   </div>
-  <div
-    role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="100" aria-valuenow={mixerStore.crossfader}
-    onpointerdown={captureCross}
-    onpointermove={moveCross}
-    ondblclick={() => setCross(50)}
-    onkeydown={(e) => {
-      if (e.key === 'ArrowLeft') { e.preventDefault(); setCross(mixerStore.crossfader - 2); }
-      else if (e.key === 'ArrowRight') { e.preventDefault(); setCross(mixerStore.crossfader + 2); }
-    }}
-    onpointerup={() => (dragCross = false)}
-    class="relative h-8 bg-surface-container-low rounded-lg flex items-center px-space-md cursor-ew-resize touch-none select-none shadow-[inset_0_3px_8px_rgba(0,0,0,0.95)]"
-  >
-    <VzSliderRail value={Math.max(0, Math.min(1, mixerStore.crossfader / 100))} accent="cross" dragging={dragCross} ticks={[{ at: 0, label: 'A' }, { at: 0.25, label: '75/25' }, { at: 0.5, label: '50/50', lum: true }, { at: 0.75, label: '25/75' }, { at: 1, label: 'B' }]} />
-    <div class="w-full h-1.5 bg-surface-variant rounded-full"></div>
-    <!-- Poignée laiton rainurée + trait central or -->
-    <div
-      class="pointer-events-none absolute -translate-x-1/2 w-10 h-6 rounded overflow-hidden border border-[#8c6d3f]/60 bg-gradient-to-b from-[#3a2f24] via-[#6b5a3c] to-[#18120e] shadow-[0_4px_12px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(255,221,176,0.16),inset_0_-3px_6px_rgba(0,0,0,0.6)] flex items-center justify-center"
-      style="left:{Math.max(6, Math.min(94, mixerStore.crossfader))}%;"
-    >
-      <span class="pointer-events-none absolute inset-0 opacity-50" style="background:repeating-linear-gradient(0deg,rgba(0,0,0,0.45) 0 1px,transparent 1px 3px);"></span>
-      <span class="relative w-[3px] h-4 rounded-full bg-primary shadow-[0_0_7px_#edbf7a]"></span>
-    </div>
-  </div>
-  <!-- ALC-169 : AUTO-MIX 8 / 16 mesures — Crossfader assisté & Bass-Swap automatique -->
-  <div class="mt-1.5 flex items-center gap-2 bg-surface-container-lowest rounded-lg border border-surface-variant/40 p-1.5">
-    <span class="font-label-sm text-[9px] font-bold uppercase tracking-widest text-[#edbf7a] shrink-0">AUTO-MIX</span>
+  {/if}
+  <!-- ALC-355 : le bandeau inférieur est un composant DÉDIÉ. Les blocs nommés (DECK A · BALANCE ·
+       DECK B), les volumes étiquetés et les deux indicateurs (écart de tempo nommé, compatibilité
+       harmonique en rouge) vivaient dans `CrossfaderBar.svelte`, monté NULLE PART depuis v0.2.0 :
+       les corrections d'ALC-354 n'atteignaient donc jamais l'écran. Le composant est rendu ici, et
+       la valeur remonte par `onChange` vers `setCross`, seule voie autorisée du store. -->
+  <CrossfaderBar value={mixerStore.crossfader} onChange={(v) => setCross(v)} />
+  <!-- ALC-352 : les réglages AUTO-MIX ne sont pas des commandes d'orgue : ils s'effacent sous
+       03 • ORGUE avec l'intitulé du panneau, tandis que la balance (CrossfaderBar) reste visible. -->
+  {#if mixerStore.centerView !== 'organ'}
+  <!-- ALC-169 : AUTO-MIX 8 / 16 mesures — Crossfader assisté & Bass-Swap automatique.
+       ALC-354 : bloc NOMMÉ, état de sélection non ambigu (aria-pressed + data-selected + bordure),
+       libellé complet en infobulle (`8 MESURES`), cibles au clavier (`focus-visible`) et message
+       honnête quand le STOP est inactif (relevé sur la capture : STOP paraissait désactivé sans dire
+       pourquoi, et un « — » inexpliqué fermait la rangée). -->
+  <div class="mt-1.5 flex items-center gap-2 bg-surface-container-lowest rounded-lg border border-surface-variant/40 p-1.5" data-testid="mix-block-automix">
+    <span class="font-label-sm text-[10px] font-bold uppercase tracking-widest text-[#edbf7a] shrink-0">{UI_LABELS.mixAutoMix}</span>
     <div class="flex items-center gap-0.5 shrink-0">
       <button
         type="button"
         onclick={() => mixerStore.setAutoMixBars(8)}
-        class="px-2 py-0.5 rounded text-[9px] font-label-sm font-bold uppercase tracking-wider transition-colors {mixerStore.autoMixBars === 8 ? 'bg-primary/20 text-primary border border-primary/40 shadow-sm' : 'bg-surface-low text-outline hover:text-on-surface-variant border border-surface-container-high'}"
+        aria-pressed={mixerStore.autoMixBars === 8}
+        aria-label={UI_LABELS.mixAutoMixBars(8)}
+        title={`${UI_LABELS.mixAutoMixBars(8)} — durée de la transition automatique`}
+        class="px-2 py-0.5 rounded text-[10px] font-label-sm font-bold uppercase tracking-wider whitespace-nowrap tabular-nums transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#edbf7a] {mixerStore.autoMixBars === 8 ? 'bg-primary/20 text-primary border border-primary/60 shadow-sm' : 'bg-surface-low text-[#b9a68c] hover:text-on-surface-variant border border-surface-container-high'}"
       >8 MES</button>
       <button
         type="button"
         onclick={() => mixerStore.setAutoMixBars(16)}
-        class="px-2 py-0.5 rounded text-[9px] font-label-sm font-bold uppercase tracking-wider transition-colors {mixerStore.autoMixBars === 16 ? 'bg-primary/20 text-primary border border-primary/40 shadow-sm' : 'bg-surface-low text-outline hover:text-on-surface-variant border border-surface-container-high'}"
+        aria-pressed={mixerStore.autoMixBars === 16}
+        aria-label={UI_LABELS.mixAutoMixBars(16)}
+        title={`${UI_LABELS.mixAutoMixBars(16)} — durée de la transition automatique`}
+        class="px-2 py-0.5 rounded text-[10px] font-label-sm font-bold uppercase tracking-wider whitespace-nowrap tabular-nums transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#edbf7a] {mixerStore.autoMixBars === 16 ? 'bg-primary/20 text-primary border border-primary/60 shadow-sm' : 'bg-surface-low text-[#b9a68c] hover:text-on-surface-variant border border-surface-container-high'}"
       >16 MES</button>
     </div>
     <button
       type="button"
       onclick={() => mixerStore.startAutoMix(mixerStore.autoMixBars, mixerStore.crossfader < 50 ? 'A_TO_B' : 'B_TO_A')}
       disabled={!mixerStore.deckA.filePath || !mixerStore.deckB.filePath}
-      class="flex-1 flex items-center justify-center gap-1 rounded px-2 py-1 text-[9px] font-label-sm font-bold uppercase tracking-wider transition-colors {mixerStore.autoMixActive ? 'bg-primary/25 text-primary border border-primary/60 shadow-[0_0_12px_rgba(237,191,122,0.5)] animate-pulse cursor-default' : 'bg-gradient-to-b from-primary via-primary-container to-inverse-primary text-on-primary hover:brightness-110 shadow-[0_2px_6px_rgba(0,0,0,0.7)]'} disabled:opacity-40 disabled:cursor-not-allowed"
+      aria-pressed={mixerStore.autoMixActive}
+      aria-label={mixerStore.autoMixActive ? 'AUTO-MIX en cours' : UI_LABELS.mixAutoMixTarget(mixerStore.crossfader < 50 ? 'B' : 'A')}
+      class="flex-1 flex items-center justify-center gap-1 rounded px-2 py-1 text-[10px] font-label-sm font-bold uppercase tracking-wider whitespace-nowrap transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#edbf7a] {mixerStore.autoMixActive ? 'bg-primary/25 text-primary border border-primary/60 shadow-[0_0_12px_rgba(237,191,122,0.5)] animate-pulse cursor-default' : 'border border-[#8c6d3f]/70 bg-[#1a1410] text-[#edbf7a] hover:border-[#edbf7a]/70 shadow-[inset_0_1px_0_rgba(255,221,176,0.08)]'} disabled:opacity-40 disabled:cursor-not-allowed"
     >
-      <span>{mixerStore.autoMixActive ? (mixerStore.autoMashupActive ? '⇄ AUTO-MASHUP (50/50)' : '⇄ AUTO-MIX EN COURS') : (mixerStore.crossfader < 50 ? '⇄ AUTO-MIX → B' : '⇄ AUTO-MIX → A')}</span>
+      <span>{mixerStore.autoMixActive ? (mixerStore.autoMashupActive ? '⇄ AUTO-MASHUP (50/50)' : '⇄ AUTO-MIX EN COURS') : `⇄ ${UI_LABELS.mixAutoMixTarget(mixerStore.crossfader < 50 ? 'B' : 'A')}`}</span>
     </button>
     <button
       type="button"
       onclick={() => mixerStore.cancelAutoMix()}
       disabled={!mixerStore.autoMixActive}
-      class="px-2 py-1 rounded text-[9px] font-label-sm font-bold uppercase tracking-wider border border-[#ffb4ab]/50 text-[#ffb4ab] hover:bg-[#ffb4ab]/10 disabled:opacity-40 disabled:cursor-not-allowed"
-    >STOP</button>
-    <span class="font-label-sm text-[9px] font-mono text-primary tabular-nums w-9 text-right shrink-0">
-      {mixerStore.autoMixActive ? Math.round(mixerStore.autoMixProgress * 100) + '%' : '—'}
+      title={mixerStore.autoMixActive ? 'Interrompre la transition automatique en cours' : `${UI_LABELS.mixStop} — inactif : aucun AUTO-MIX en cours`}
+      aria-label={mixerStore.autoMixActive ? 'Interrompre la transition automatique' : 'Arrêt AUTO-MIX — inactif'}
+      class="px-2 py-1 rounded text-[10px] font-label-sm font-bold uppercase tracking-wider whitespace-nowrap border border-[#ffb4ab]/50 text-[#ffb4ab] hover:bg-[#ffb4ab]/10 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#ffb4ab]"
+    >{UI_LABELS.mixStop}</button>
+    <span
+      class="font-label-sm text-[10px] font-mono text-primary tabular-nums w-9 text-right shrink-0"
+      title={mixerStore.autoMixActive ? `Progression de la transition : ${Math.round(mixerStore.autoMixProgress * 100)} %` : 'Progression AUTO-MIX — inactive'}
+      aria-label={mixerStore.autoMixActive ? `Progression ${Math.round(mixerStore.autoMixProgress * 100)} pour cent` : 'Progression AUTO-MIX inactive'}
+    >
+      {mixerStore.autoMixActive ? Math.round(mixerStore.autoMixProgress * 100) + '%' : 'IDLE'}
     </span>
   </div>
   <!-- Jauge de progression AUTO-MIX en direct -->
   <div class="h-1 w-full rounded-full overflow-hidden bg-surface-variant mt-1">
     <div class="h-full bg-[#edbf7a] transition-[width] duration-75" style="width:{mixerStore.autoMixProgress * 100}%"></div>
   </div>
+  {/if}
 </div>
   </div>

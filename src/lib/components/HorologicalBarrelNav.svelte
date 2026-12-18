@@ -10,14 +10,8 @@
   const prevModule = $derived(CENTER_MODULES[(idx - 1 + CENTER_MODULES.length) % CENTER_MODULES.length]);
   const nextModule = $derived(CENTER_MODULES[(idx + 1) % CENTER_MODULES.length]);
 
-  // ALC-206-1 : témoin émeraude/or sur le rivet 04 • STEMS IA.
-  const stemsOn = $derived(
-    (mixerStore.deckA.filePath && mixerStore.deckA.stemsStatus === 'ready') ||
-      (mixerStore.deckB.filePath && mixerStore.deckB.stemsStatus === 'ready')
-  );
-  const stemsBusy = $derived(
-    mixerStore.deckA.stemsStatus === 'separating' || mixerStore.deckB.stemsStatus === 'separating'
-  );
+  // ALC-206-1 : (rivets) — ALC-276-4 : plus de témoin stems coloré hétérogène ; la position active
+  // seule est reflétée par le témoin laiton/or central. stemsOn/stemsBusy supprimés.
 
   // ALC-194-2 : navigation de base + molettes directionnelles qui glissent au clic.
   function goPrev() { mixerStore.prevCenterModule(); }
@@ -64,9 +58,9 @@
     dragDelta = 0;
   }
 
-  // ALC-206-1 : raccourcis F1..F6 (ignorés en saisie texte — Librairie).
+  // ALC-206-1 / ALC-351 : raccourcis F1..F7 (ignorés en saisie texte — Librairie).
   const MODULE_BY_KEY: Record<string, CenterModuleId> = {
-    F1: 'camelot', F2: 'beatgrid', F3: 'library', F4: 'stems', F5: 'fx_rack', F6: 'live_mix',
+    F1: 'camelot', F2: 'library', F3: 'organ', F4: 'beatgrid', F5: 'stems', F6: 'fx_rack', F7: 'live_mix',
   };
   $effect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -107,7 +101,7 @@
       class="flex-1 min-w-0 relative overflow-hidden rounded-lg border border-[#4f4539]/60 shadow-[inset_0_4px_14px_rgba(0,0,0,0.95)] h-[62px] touch-none cursor-grab active:cursor-grabbing"
       onwheel={handleWheel}
       onpointerdown={onDragStart} onpointermove={onDragMove} onpointerup={onDragEnd} onpointerleave={onDragEnd}
-      title="Tirer le tambour ou molette : changer de module. Raccourcis F1..F6.">
+      title="Tirer le tambour ou molette : changer de module. Raccourcis F1..F7.">
 
       <!-- Corps du cylindre (courbure laiton / ébène) -->
       <div class="absolute inset-0 pointer-events-none" style="background:linear-gradient(180deg,#241c12 0%,#4a3c28 10%,#2b2218 24%,#17120f 46%,#3a3022 64%,#120d0a 84%,#241c12 100%);"></div>
@@ -201,22 +195,18 @@
     </button>
   </div>
 
-<!-- 6 rivets lumineux inférieurs (accès direct 01..06) -->
+<!-- ALC-276-4 : 6 rivets laiton/or UNIFORMES reflétant uniquement la position active (plus de témoin
+       stems coloré hétérogène ni de LED venteuse sur les rivets au repos). -->
   <div class="flex items-center justify-center gap-3 py-0.5">
     {#each CENTER_MODULES as m (m.id)}
       {@const active = m.id === activeModule.id}
-      {@const isStems = m.id === 'stems'}
       <button type="button" onclick={() => mixerStore.setCenterModule(m.id)}
         title={`${m.index} • ${m.label}`} aria-label={`${m.label} (${m.index})`}
         class="relative w-4 h-4 rounded-full flex items-center justify-center transition-all duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] {active ? 'ring-2 ring-[#edbf7a] shadow-[0_0_10px_#edbf7a] scale-125' : 'ring-1 ring-[#8c6d3f] opacity-80 hover:opacity-100'}">
         <!-- serti or -->
         <span class="absolute inset-[2px] rounded-full bg-gradient-to-b from-[#3a2f24] to-[#18120e]"></span>
-        <!-- ALC-261-4 : pastille neutre bronze au lieu de la pierre rubis rouge -->
-        <span class="absolute inset-[4px] rounded-full bg-[#4f4539] shadow-[inset_0_1px_1px_rgba(0,0,0,0.5)]"></span>
-        {#if isStems && (stemsOn || stemsBusy)}
-          <!-- ALC-261-4 : 4e point vert remplacé par un témoin or vénitien -->
-          <span class="absolute inset-0 rounded-full bg-[#edbf7a] shadow-[0_0_8px_#edbf7a] {stemsBusy ? 'animate-pulse' : ''}"></span>
-        {/if}
+        <!-- ALC-276-4 : témoin central — or vénitien illuminé sur le rivet ACTIF, bronze neutre au repos -->
+        <span class="absolute inset-[4px] rounded-full transition-colors duration-[420ms] {active ? 'bg-gradient-to-b from-[#edbf7a] to-[#9a6f2f] shadow-[inset_0_1px_0_rgba(255,221,176,0.4),0_0_8px_rgba(237,191,122,0.6)]' : 'bg-[#4f4539] shadow-[inset_0_1px_1px_rgba(0,0,0,0.5)]'}"></span>
       </button>
     {/each}
   </div>

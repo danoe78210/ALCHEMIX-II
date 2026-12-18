@@ -217,6 +217,180 @@ const tempoGapPct = (a: number, b: number): number =>
 
 const duoKey = (a: number, b: number) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
+// ── ALC-ORACLE : pré-sélection du vivier de candidats pour l'Oracle Créatif IA ──
+// DeepSeek ne doit pas recevoir « les 28 meilleurs scores » (redondants) mais un vivier
+// CONTRASTÉ : meilleurs scores techniques + contrastes de genre harmoniquement compatibles
+// + meilleurs ratios de tempo (x2 / ÷2 / x1.5). Module pur, déterministe, sans doublon.
+
+/** Piste de la Librairie admise par l'Oracle (champs SQLite camelCase, `durationSec` toléré). */
+export interface OracleLibraryTrack extends MatchableTrack {
+  title?: string | null;
+  artist?: string | null;
+  durationSec?: number | null;
+  durationSeconds?: number | null;
+}
+
+/** Candidat transmis au modèle — miroir exact de `OracleCandidate` côté Rust (Serde camelCase). */
+export interface OracleCandidate {
+  id: number;
+  title: string;
+  artist: string;
+  genre: string;
+  camelotKey: string;
+  bpm: number;
+  durationSec: number;
+  technicalScore: number;
+  keyLabel: KeyLabel;
+  tempoLabel: string;
+  isValidatedDuo: boolean;
+}
+
+/** Seuil harmonique d'un « contraste de genre » exploitable (même clé, relatif, ±1 quinte, saut d'énergie). */
+export const ORACLE_CONTRAST_MIN_HARMONY = 82;
+/** Familles de ratios retenues pour nourrir la créativité (×2, ÷2, ×1.5). */
+export const ORACLE_RATIO_FAMILIES: readonly number[] = [2, 0.5, 1.5];
+
+const ORACLE_PICK_PATTERN: readonly ('tech' | 'contrast' | 'ratio')[] = [
+  'tech', 'contrast', 'ratio', 'tech', 'tech', 'contrast', 'tech', 'ratio',
+];
+
+/** Table de correspondance `validatedDuoIds` → prédicat (Set ou tableau de clés `a|b`). */
+function duoLookup(
+  ids?: ReadonlySet<string> | readonly string[] | null
+): (a: number, b: number) => boolean {
+  if (!ids) return () => false;
+  const set = ids instanceof Set ? ids : new Set<string>(ids as readonly string[]);
+  // Tolère les deux orientations de clé (`a|b` et `b|a`) : la paire est non ordonnée côté bibliothèque.
+  return (a, b) => set.has(duoKey(a, b)) || set.has(`${a}|${b}`) || set.has(`${b}|${a}`);
+}
+
+interface OracleScored {
+  cand: OracleCandidate;
+  score: MashupScore;
+  contrast: boolean;
+}
+
+const byAffinity = (a: OracleScored, b: OracleScored): number =>
+  b.score.affinity - a.score.affinity ||
+  b.score.harmony.score - a.score.harmony.score ||
+  a.cand.id - b.cand.id;
+
+/**
+ * Compose le vivier de candidats de l'Oracle Créatif IA à partir de la Librairie.
+ *
+ * Réutilise `scoreMatch` (harmonie 50 % / rythme 35 % / créatif 15 %) puis entrelace trois
+ * profils — meilleurs scores techniques, contrastes de genre harmoniquement compatibles,
+ * meilleurs ratios de tempo (×2 / ÷2 / ×1.5) — pour que les candidats « redondants au
+ * top score » ne monopolisent pas le vivier. Pur et déterministe : mêmes entrées et même
+ * ordre d'entrée ⇒ même sortie.
+ */
+export function selectOracleCandidates(
+  refTrack: MatchableTrack,
+  libraryTracks: readonly OracleLibraryTrack[],
+  validatedDuoIds?: ReadonlySet<string> | readonly string[] | null,
+  limit = 28
+): OracleCandidate[] {
+  const max = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : 0;
+  if (max === 0) return [];
+
+  const isDuo = duoLookup(validatedDuoIds);
+  const refId = refTrack.id;
+  const refGenre = readGenre(refTrack);
+
+  const pool: OracleScored[] = [];
+  for (const t of libraryTracks) {
+    if (t.id == null || !Number.isFinite(t.id)) continue;
+    // Exclusion de la référence, par identifiant (jamais de duo avec soi-même).
+    if (refId != null && t.id === refId) continue;
+
+    const score = scoreMatch(refTrack, t);
+    const genre = readGenre(t);
+    const contrast =
+      !!refGenre && !!genre && genre !== refGenre && score.harmony.score >= ORACLE_CONTRAST_MIN_HARMONY;
+
+    pool.push({
+      score,
+      contrast,
+      cand: {
+        id: t.id,
+        title: (t.title ?? '').trim(),
+        artist: (t.artist ?? '').trim(),
+        genre: (t.genre ?? '').trim(),
+        camelotKey: readKey(t),
+        bpm: readBpm(t),
+        durationSec: Number(t.durationSec ?? t.durationSeconds ?? 0) || 0,
+        technicalScore: score.affinity,
+        keyLabel: score.harmony.label,
+        tempoLabel: score.tempo.label,
+        isValidatedDuo: isDuo(refId ?? -1, t.id),
+      },
+    });
+  }
+
+  // Profil 1 : meilleurs scores techniques globaux.
+  const tech = [...pool].sort(byAffinity);
+
+  // Profil 2 : contrastes de genre, harmonie d'abord (le contraste doit rester mixable).
+  const contrast = pool
+    .filter((p) => p.contrast)
+    .sort(
+      (a, b) =>
+        b.score.harmony.score - a.score.harmony.score ||
+        b.score.affinity - a.score.affinity ||
+        a.cand.id - b.cand.id
+    );
+
+  // Profil 3 : ratios de tempo ×2 / ÷2 / ×1.5 — meilleur de chaque famille d'abord.
+  const ratioPool = pool.filter(
+    (p) =>
+      p.score.tempo.mode === 'ratio' && ORACLE_RATIO_FAMILIES.includes(p.score.tempo.ratio)
+  );
+  const ratioHead: OracleScored[] = [];
+  const ratioRest = new Set(ratioPool);
+  for (const family of ORACLE_RATIO_FAMILIES) {
+    const best = ratioPool
+      .filter((p) => p.score.tempo.ratio === family)
+      .sort(
+        (a, b) =>
+          b.score.tempo.score - a.score.tempo.score ||
+          b.score.affinity - a.score.affinity ||
+          a.cand.id - b.cand.id
+      )[0];
+    if (best) {
+      ratioHead.push(best);
+      ratioRest.delete(best);
+    }
+  }
+  const ratio = [...ratioHead, ...[...ratioRest].sort((a, b) => byAffinity(a, b))];
+
+  // Entrelacement déterministe des profils, sans doublon, plafonné à `limit`.
+  const buckets: Record<'tech' | 'contrast' | 'ratio', OracleScored[]> = { tech, contrast, ratio };
+  const cursor: Record<'tech' | 'contrast' | 'ratio', number> = { tech: 0, contrast: 0, ratio: 0 };
+  const seen = new Set<number>();
+  const out: OracleCandidate[] = [];
+  let step = 0;
+
+  while (out.length < max) {
+    const bucket = ORACLE_PICK_PATTERN[step % ORACLE_PICK_PATTERN.length];
+    step += 1;
+    const list = buckets[bucket];
+    let taken = false;
+    while (cursor[bucket] < list.length) {
+      const next = list[cursor[bucket]++];
+      if (seen.has(next.cand.id)) continue;
+      seen.add(next.cand.id);
+      out.push(next.cand);
+      taken = true;
+      break;
+    }
+    if (!taken && cursor.tech >= tech.length && cursor.contrast >= contrast.length && cursor.ratio >= ratio.length) {
+      break; // vivier épuisé
+    }
+  }
+
+  return out.slice(0, max);
+}
+
 /**
  * Recherche les meilleures pistes PONT (Harmonic Bridge Finder) dans la Librairie locale.
  * S'active dès que les deux platines sont chargées et que leur écart Camelot ≥ 2 quintes

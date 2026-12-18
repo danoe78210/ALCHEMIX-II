@@ -184,6 +184,8 @@ export interface LibraryTrack {
   addedAt: string;
   codec?: string;
   coverData?: string;
+  /** ALC-290 : nom du dossier source importé, `null`/absent pour une archive individuelle. */
+  sourceFolder?: string | null;
 }
 
 /** Piste fournie au catalogue (archivage depuis une Platine ou import de dossier). */
@@ -196,6 +198,8 @@ export interface LibraryTrackInput {
   bpm?: number | null;
   durationSec?: number | null;
   coverData?: string | null;
+  /** ALC-290 : dossier source d'import — sa présence rafraîchit aussi `addedAt` (nouvelle vague). */
+  sourceFolder?: string | null;
 }
 
 /** ALC-232 : payload d'édition manuelle des tags (tous les champs optionnels). */
@@ -242,8 +246,20 @@ export const libraryIpc = {
   upsertTrack(track: LibraryTrackInput): Promise<LibraryTrack> {
     return safeInvoke<LibraryTrack>('library_upsert_track', { track });
   },
-  importFolder(folderPath: string): Promise<LibraryImportReport> {
-    return safeInvoke<LibraryImportReport>('library_import_folder', { folderPath });
+  importFolder(folderPath: string, replaceExisting?: boolean): Promise<LibraryImportReport> {
+    return safeInvoke<LibraryImportReport>('library_import_folder', {
+      folderPath,
+      replaceExisting: replaceExisting ?? null,
+    });
+  },
+  /**
+   * ALC-290 : purge groupée sécurisée de la Librairie.
+   * - `older_than_latest` : pistes antérieures à la dernière vague d'import ;
+   * - `by_source` : pistes du dossier source ciblé.
+   * Les ★ DUOS validés (`validated_duos`) ne sont JAMAIS supprimés. Renvoie le nombre de titres retirés.
+   */
+  purgeLibraryTracks(mode: 'older_than_latest' | 'by_source', sourceFolder?: string | null): Promise<number> {
+    return safeInvoke<number>('library_purge_tracks', { mode, sourceFolder: sourceFolder ?? null });
   },
   deleteTrack(id: number): Promise<boolean> {
     return safeInvoke<boolean>('library_delete_track', { id });
@@ -294,8 +310,8 @@ export const libraryIpc = {
   },
   listArrangementScores(trackAId?: string | null, trackBId?: string | null): Promise<ArrangementScore[]> {
     return safeInvoke<ArrangementScore[]>('list_arrangement_scores', {
-      track_a_id: trackAId ?? null,
-      track_b_id: trackBId ?? null,
+      trackAId: trackAId ?? null,
+      trackBId: trackBId ?? null,
     });
   },
   findSimilarArrangementScores(
@@ -306,24 +322,104 @@ export const libraryIpc = {
   ): Promise<ArrangementScore[]> {
     return safeInvoke<ArrangementScore[]>('find_similar_arrangement_scores', {
       specialty,
-      bpm_a: bpmA,
-      bpm_b: bpmB,
+      bpmA,
+      bpmB,
       limit,
     });
   },
   exportTrainingDatasetJsonl(destPath: string): Promise<number> {
-    return safeInvoke<number>('export_training_dataset_jsonl', { dest_path: destPath });
+    return safeInvoke<number>('export_training_dataset_jsonl', { destPath });
   },
 };
 
-// ── ALC-270 : IA Chef d'Orchestre (modèle local optionnel ~1,9 Go, hors-ligne) ────────────────
+// ── ALC-270 / OpenRouter : IA Chef d'Orchestre (API distante + repli déterministe hors-ligne) ──
 
-export interface ChefLlmStatus {
-  optInState: string;
-  modelInstalled: boolean;
-  loraInstalled: boolean;
-  modelSizeBytes: number;
-  loraFilename: string | null;
+/** Mode de génération persisté dans `openrouter_config.json`. */
+export type ChefAiMode = 'openrouter' | 'offline';
+
+/** Verdict de `test_openrouter_connection` (camelCase, contrat backend figé). */
+export type OpenRouterTestStatus =
+  | 'ok'
+  | 'invalid_key'
+  | 'unknown_model'
+  | 'not_configured'
+  | 'network'
+  | 'insufficient_credits'
+  | 'rate_limited'
+  | 'http_error';
+
+/** Vue IPC de la configuration — ne contient JAMAIS la clé, seulement `keyHint` masqué. */
+export interface ChefAiConfigView {
+  configured: boolean;
+  keyHint: string | null;
+  model: string;
+  mode: string;
+}
+
+/** Arguments de `save_chef_ai_config` (clé conservée si `apiKey` absent ou vide). */
+export interface SaveChefAiConfigArgs {
+  apiKey?: string;
+  model: string;
+  mode: string;
+}
+
+export interface OpenRouterTestResult {
+  ok: boolean;
+  status: OpenRouterTestStatus;
+  model: string;
+  message: string;
+}
+
+/** ALC-294 : bloc d'énergie par tranche de 8 mesures (carte énergétique d'une platine, niveaux 0..100). */
+export interface BarEnergyBlock {
+  /** Première mesure du bloc (1-indexé). */
+  barStart: number;
+  /** Dernière mesure du bloc (1-indexé, inclusif). */
+  barEnd: number;
+  drums: number;
+  bass: number;
+  other: number;
+  vocals: number;
+  /** Tag déterministe : silence | intro-calme | vocal-nu | groove-inst | couplet-vocal | break | climax. */
+  tag: string;
+}
+
+/**
+ * ALC-294 : filtre d'arrangement d'une platine sur un repère de partition.
+ * - `type` : `none` = bypass neutre ; `hpf` = passe-haut ; `lpf` = passe-bas.
+ * - `freqHz` : fréquence de coupure (bornée 80..16000 Hz).
+ * - `rampBeats` : durée de la rampe douce en temps (bornée 0.25..16).
+ */
+export interface ArrangementFilter {
+  type: 'none' | 'hpf' | 'lpf';
+  freqHz: number;
+  rampBeats: number;
+}
+
+/**
+ * ALC-294 : repère de partition d'arrangement — champs optionnels ajoutés par le Chef d'Orchestre IA.
+ * Tous optionnels : une partition sauvegardée sans ces champs charge encore.
+ */
+export interface ArrangementTimelineEvent {
+  bar: number;
+  deckA?: string[];
+  deckB?: string[];
+  crossfader?: number;
+  label?: string;
+  /** Filtre de la platine A (`none` = bypass neutre). */
+  filterA?: ArrangementFilter;
+  /** Filtre de la platine B (`none` = bypass neutre). */
+  filterB?: ArrangementFilter;
+}
+
+/**
+ * ALC-294 : champs racine optionnels d'une partition d'arrangement (Chef d'Orchestre IA).
+ * `archetype` puis `creativeConcept` précèdent la `timeline` dans la réponse du modèle.
+ */
+export interface ArrangementScoreExtras {
+  archetype?: string;
+  creativeConcept?: string;
+  timeline?: ArrangementTimelineEvent[];
 }
 
 /** Télémétrie d'une platine transmise à `generate_chef_arrangement_score`. */
@@ -333,6 +429,8 @@ export interface DeckMetaInput {
   genre?: string | null;
   vocalActivityRatio?: number | null;
   drumsEnergy?: number | null;
+  /** ALC-294 : carte énergétique par blocs de 8 mesures (optionnelle — rétrocompatible). */
+  barEnergyMap?: BarEnergyBlock[];
 }
 
 export interface MashupRule {
@@ -383,20 +481,179 @@ export interface ArrangementScoreInput {
   isTemplate?: boolean;
 }
 
-export const chefLlmIpc = {
-  getChefLlmStatus(): Promise<ChefLlmStatus> {
-    return safeInvoke<ChefLlmStatus>('get_chef_llm_status', {});
+/** Réglage par défaut du modèle Chef d'Orchestre (contrat backend). */
+export const DEFAULT_CHEF_AI_MODEL = 'deepseek/deepseek-v4.1-flash';
+
+/** Lit la configuration OpenRouter persistée (clé masquée, jamais renvoyée en clair). */
+export function getChefAiConfig(): Promise<ChefAiConfigView> {
+  return safeInvoke<ChefAiConfigView>('get_chef_ai_config');
+}
+
+/** Persiste modèle + mode (+ clé si `apiKey` est fournie non vide). */
+export function saveChefAiConfig(args: SaveChefAiConfigArgs): Promise<ChefAiConfigView> {
+  const payload: SaveChefAiConfigArgs = { model: args.model, mode: args.mode };
+  if (args.apiKey && args.apiKey.trim()) payload.apiKey = args.apiKey.trim();
+  return safeInvoke<ChefAiConfigView>('save_chef_ai_config', {
+    apiKey: payload.apiKey,
+    model: payload.model,
+    mode: payload.mode,
+  });
+}
+
+/** Teste la connexion OpenRouter avec la configuration déjà persistée. */
+export function testOpenrouterConnection(): Promise<OpenRouterTestResult> {
+  return safeInvoke<OpenRouterTestResult>('test_openrouter_connection');
+}
+
+/**
+ * Génère une partition d'arrangement.
+ *
+ * La `String` JSON retournée porte un champ racine `source` (`openrouter` | `deterministic-fallback`)
+ * et, **uniquement en repli déterministe**, un champ optionnel `fallbackReason` (motif court :
+ * `timeout OpenRouter`, `HTTP 429 (quota)`, `JSON invalide : …`, `mode offline`, `clé OpenRouter absente`).
+ * ALC-298-8 : ce motif est affiché dans le Beatgrid à côté du badge de source.
+ */
+export function generateChefArrangementScore(
+  a: DeckMetaInput,
+  b: DeckMetaInput
+): Promise<string> {
+  return safeInvoke<string>('generate_chef_arrangement_score', { deckAMeta: a, deckBMeta: b });
+}
+
+// ── Oracle Créatif IA : commande Rust `suggest_creative_mashups` (chef_llm.rs, camelCase) ──────
+
+/** Origine du Top 5 Oracle : appel OpenRouter réel ou repli déterministe local. */
+export type OracleSource = 'openrouter' | 'deterministic-fallback';
+
+/** Piste de référence (platine active) telle que consommée par l'Oracle. */
+export interface OracleTrackRef {
+  id: number;
+  title: string;
+  artist: string;
+  genre: string;
+  camelotKey: string;
+  bpm: number;
+  durationSec: number;
+}
+
+/** Candidat pré-scoré par `selectOracleCandidates` (mashupMatcher.ts). */
+export interface OracleCandidate extends OracleTrackRef {
+  technicalScore: number;
+  keyLabel: string;
+  tempoLabel: string;
+  isValidatedDuo: boolean;
+}
+
+/** Suggestion argumentée proposée par le modèle (ou le repli déterministe). */
+export interface OracleSuggestion {
+  trackId: number;
+  category: string;
+  badgeLabel: string;
+  archetype: string;
+  roleRef: string;
+  roleCandidate: string;
+  pitch: string;
+  creativityScore: number;
+}
+
+/** Réponse complète : jamais la clé API, seulement `source` + `model` + `suggestions`. */
+export interface OracleCreativeResponse {
+  source: OracleSource;
+  model: string;
+  suggestions: OracleSuggestion[];
+}
+
+/** Top 5 argumenté de duos mashup depuis la piste de référence et ses candidats compatibles. */
+export function suggestCreativeMashups(
+  reference: OracleTrackRef,
+  candidates: OracleCandidate[]
+): Promise<OracleCreativeResponse> {
+  return safeInvoke<OracleCreativeResponse>('suggest_creative_mashups', { reference, candidates });
+}
+
+// ── ALC-277 : RADAR WEB — découverte musicale externe (Deezer preview 30 s / Wishlist SQLite) ──
+
+/** Candidat externe proposé par le RADAR WEB (commande Rust `search_web_radar_matches`). */
+export interface WebRadarCandidate {
+  externalId: string;
+  title: string;
+  artist: string;
+  genre: string;
+  camelotKey: string;
+  bpm: number;
+  previewUrl: string;
+  coverUrl: string;
+  affinityScore: number;
+  harmonyLabel: string;
+  tempoDeltaPct: number;
+  /** ALC-291 : provenance (« Deezer + ReccoBeats », « Audius », « Deezer », « iTunes »). */
+  source: string;
+  /** ALC-291 : `true` si la clé Camelot n'a pas été confirmée par une source externe. */
+  keyEstimated: boolean;
+}
+
+/** ALC-291 : réponse structurée du RADAR WEB (candidats + statut + diagnostic + sources). */
+export interface WebRadarResponse {
+  candidates: WebRadarCandidate[];
+  /** `"ok"`, `"empty"` ou `"network_error"` — supprime le faux message « catalogue déjà bien fourni ». */
+  status: string;
+  /** Diagnostic lisible (détail des sources interrogées et titres trouvés). */
+  diagnostic: string;
+  /** Liste des sources effectivement interrogées (« Deezer », « ReccoBeats », « Audius », « iTunes »). */
+  sourcesQueried: string[];
+}
+
+/** Entrée persistée de la Wishlist (`wishlist_tracks`) — Serde Rust camelCase. */
+export interface WishlistTrack {
+  id: number;
+  externalId: string;
+  title: string;
+  artist: string;
+  genre: string;
+  camelotKey: string;
+  bpm: number;
+  previewUrl: string;
+  coverUrl: string;
+  addedAt: string;
+}
+
+/** Payload de bascule wishlist (clés attendues par `WishlistTrackInput` côté Rust). */
+export type WishlistCandidateInput = Pick<
+  WebRadarCandidate,
+  'externalId' | 'title' | 'artist' | 'genre' | 'camelotKey' | 'bpm' | 'previewUrl' | 'coverUrl'
+>;
+
+export const webRadarIpc = {
+  searchWebRadarMatches(
+    refTitle: string,
+    refArtist: string,
+    refGenre: string,
+    refBpm: number,
+    refCamelot: string
+  ): Promise<WebRadarResponse> {
+    return safeInvoke<WebRadarResponse>('search_web_radar_matches', {
+      refTitle,
+      refArtist,
+      refGenre,
+      refBpm,
+      refCamelot,
+    });
   },
-  setChefLlmOptIn(state: string): Promise<void> {
-    return safeInvoke<void>('set_chef_llm_opt_in', { state });
+  wishlistListTracks(): Promise<WishlistTrack[]> {
+    return safeInvoke<WishlistTrack[]>('wishlist_list_tracks', {});
   },
-  installChefLlmModel(onProgress: Channel<number>): Promise<void> {
-    return safeInvoke<void>('install_chef_llm_model', { onProgress });
+  wishlistToggleTrack(candidate: WishlistCandidateInput): Promise<WishlistTrack[]> {
+    return safeInvoke<WishlistTrack[]>('wishlist_toggle_track', { candidate });
   },
-  uninstallChefLlmModel(): Promise<void> {
-    return safeInvoke<void>('uninstall_chef_llm_model', {});
-  },
-  generateChefArrangementScore(a: DeckMetaInput, b: DeckMetaInput): Promise<string> {
-    return safeInvoke<string>('generate_chef_arrangement_score', { deck_a_meta: a, deck_b_meta: b });
+  wishlistLinkLocalFile(
+    wishlistId: number,
+    filePath: string,
+    targetDeck: string | null
+  ): Promise<LibraryTrack> {
+    return safeInvoke<LibraryTrack>('wishlist_link_local_file', {
+      wishlistId,
+      filePath,
+      targetDeck,
+    });
   },
 };
