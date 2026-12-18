@@ -51,8 +51,14 @@ npm run dev              # uniquement le frontend web
 
 ## 🪟 Installation Windows (exécutable autonome)
 
-Téléchargez l'exécutable `AlcheMix-II-vX.Y.Z-windows-x64.exe` depuis la
-[page des releases GitHub](https://github.com/danoe78210/ALCHEMIX-II/releases) et lancez-le.
+Deux livrables par release, tous deux **signés Authenticode** (`CN=AlcheMix II`, horodatage DigiCert) :
+
+- `AlcheMix-II-X.Y.Z-windows-x64.exe` — **exécutable autonome** (aucune installation) ;
+- `AlcheMix.II_X.Y.Z_x64-setup.exe` — **installateur NSIS** (raccourcis, désinstallation).
+
+Téléchargez-les depuis la [page des releases GitHub](https://github.com/danoe78210/ALCHEMIX-II/releases)
+et lancez-les. Chaque release publie un `SHA256SUMS.txt` : les empreintes portent sur les fichiers
+**signés**, donc re-signer un binaire en change le hash.
 
 > ### 🛡️ Note d'installation Windows (SmartScreen)
 >
