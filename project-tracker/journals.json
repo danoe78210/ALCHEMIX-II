@@ -1,8 +1,8 @@
 {
  "meta": {
   "project": "AlcheMix II — Journaux de travail individuels par ticket",
-  "version": "1.167.0",
-  "updatedAt": "2026-12-18T15:20:00.000+01:00",
+  "version": "1.168.0",
+  "updatedAt": "2026-12-18T16:05:00.000+01:00",
   "note": "Chaque ticket ALC-XXX dispose d'une entrée 'journals' : tableau horodaté des événements (création, sous-tâches cochées, fichiers modifiés, rapports d'étape, changements de colonne)."
  },
  "journals": {
@@ -703,6 +703,11 @@
      "ts": "2026-12-18T15:20:00.000+01:00",
      "type": "subtask",
      "message": "ALC-163-2/3/4/5/6 cochees : build NSIS, commit+tag+push, release publiee, journalisation et signature Authenticode (certificat de developpement CN=AlcheMix II). Reste ALC-163-7 : signature officielle CA (Azure Trusted Signing / SignPath.io). Le ticket n'est PAS reinitialise en Backlog, une sous-tache restant reelle."
+    },
+    {
+     "ts": "2026-12-18T16:05:00.000+01:00",
+     "type": "note",
+     "message": "ALC-163-2 complete : le volet « executable autonome » du ticket est livre (portable signe + installateur signe), les deux re-verifies apres telechargement. Reste ALC-163-7 (signature CA officielle)."
     }
    ]
   },
@@ -6941,6 +6946,41 @@
      "ts": "2026-12-18T15:20:00.000+01:00",
      "type": "subtask",
      "message": "ALC-381-4 cochee : verification en ligne — isDraft=false, isPrerelease=false, publishedAt 2026-12-18T07:58:13Z, asset state=uploaded, size 10 523 296, digest GitHub sha256:63a885a5…b41eb1 IDENTIQUE a l'empreinte locale du fichier signe. GitHub a renomme l'asset (espaces -> points) : AlcheMix.II_0.8.0_x64-setup.exe."
+    }
+   ]
+  },
+  "ALC-382": {
+   "ticketId": "ALC-382",
+   "entries": [
+    {
+     "ts": "2026-12-18T16:05:00.000+01:00",
+     "type": "creation",
+     "message": "Ticket ALC-382 cree directement en Termine : mise a jour GitHub (executable autonome signe + SHA256SUMS) et verification par telechargement."
+    },
+    {
+     "ts": "2026-12-18T16:05:00.000+01:00",
+     "type": "subtask",
+     "message": "ALC-382-1 cochee : copie de target/release/alchemix_ii.exe vers dist/AlcheMix-II-0.8.0-windows-x64.exe (34 601 704 o) puis signtool sign /sha1 FF5CFB29… /fd SHA256 /tr http://timestamp.digicert.com -> Successfully signed."
+    },
+    {
+     "ts": "2026-12-18T16:05:00.000+01:00",
+     "type": "subtask",
+     "message": "ALC-382-2 cochee : gh release upload v0.8.0 des deux nouveaux assets (portable + SHA256SUMS.txt, 198 o). Release a 3 assets."
+    },
+    {
+     "ts": "2026-12-18T16:05:00.000+01:00",
+     "type": "subtask",
+     "message": "ALC-382-3 cochee : gh release edit --notes-file — notes reecrites (deux livrables avec tailles et empreintes, mention explicite que les hash portent sur les fichiers SIGNES, signature de developpement et ALC-163-7 ouvert, portes de sortie). gh api /releases/latest renvoie v0.8.0."
+    },
+    {
+     "ts": "2026-12-18T16:05:00.000+01:00",
+     "type": "subtask",
+     "message": "ALC-382-4 cochee : preuve finale — les deux assets RE-TELECHARGES depuis GitHub : portable sha256 1c9d9715b052d559b8dc7300048386b4e744f66e32379c4c7859019c995e16a1 + Status=Valid (CN=AlcheMix II, 24/11/2029) ; installateur sha256 63a885a5f5ff3132eaaf12b127f2b02dbe33f391bc9cede2ed648240a2b41eb1 + Status=Valid."
+    },
+    {
+     "ts": "2026-12-18T16:05:00.000+01:00",
+     "type": "subtask",
+     "message": "ALC-382-5 cochee : README — la section Windows annoncait « AlcheMix-II-vX.Y.Z-windows-x64.exe » (avec un v absent des assets reels) ; remplacee par les deux noms exacts + mention SHA256SUMS. Commit 6de7829 pousse (2c8f258..6de7829)."
     }
    ]
   }

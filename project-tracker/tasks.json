@@ -12,8 +12,8 @@
    "En revue",
    "Terminé"
   ],
-  "version": "1.52.0",
-  "updatedAt": "2026-12-18T15:20:00.000+01:00"
+  "version": "1.53.0",
+  "updatedAt": "2026-12-18T16:05:00.000+01:00"
  },
  "tasks": [
   {
@@ -4638,7 +4638,7 @@
     },
     {
      "id": "ALC-163-2",
-     "title": "Compilation Windows autonome : FAITE — npm run tauri build (release 3 min 16 s), alchemix_ii.exe 34 594 304 o, bundle NSIS x64 AlcheMix II_0.8.0_x64-setup.exe 10 523 296 o.",
+     "title": "Compilation des livrables Windows : FAITE — installateur NSIS x64 `AlcheMix.II_0.8.0_x64-setup.exe` (10 523 296 o) ET exécutable AUTONOME `AlcheMix-II-0.8.0-windows-x64.exe` (34 601 704 o), tous deux signés Authenticode et re-vérifiés APRÈS téléchargement depuis GitHub (Status=Valid, sha256 conformes au SHA256SUMS).",
      "completed": true
     },
     {
@@ -11488,6 +11488,41 @@
     {
      "id": "ALC-381-4",
      "title": "Vérification en ligne : release publiée, asset uploaded, digest sha256 identique au fichier signé",
+     "completed": true
+    }
+   ]
+  },
+  {
+   "id": "ALC-382",
+   "status": "Terminé",
+   "agent": "Maître Horloger",
+   "priority": "P0",
+   "title": "GitHub à jour — exécutable autonome signé, SHA256SUMS, vérification par téléchargement",
+   "label2": "Bouclage de la release 0.8.0 : en plus de l'installateur NSIS déjà publié, l'exécutable AUTONOME `AlcheMix-II-0.8.0-windows-x64.exe` (34 601 704 o) a été construit, signé Authenticode (CN=AlcheMix II, horodatage DigiCert) et joint à la release avec un `SHA256SUMS.txt`. Les deux binaires ont été RE-TÉLÉCHARGÉS depuis GitHub puis re-vérifiés : Status=Valid et empreintes identiques au SHA256SUMS publié (portable 1c9d9715…, installateur 63a885a5…). Notes de release réécrites avec les deux livrables et leurs empreintes, README réaligné sur le nom réel des assets. La release reste « Latest » (API /releases/latest).",
+   "subtasks": [
+    {
+     "id": "ALC-382-1",
+     "title": "Exécutable autonome produit et signé (signtool /fd SHA256 /tr DigiCert)",
+     "completed": true
+    },
+    {
+     "id": "ALC-382-2",
+     "title": "Upload des assets portable + SHA256SUMS sur la release v0.8.0",
+     "completed": true
+    },
+    {
+     "id": "ALC-382-3",
+     "title": "Notes de release réécrites (deux livrables, empreintes, signature, portes) ; release toujours Latest",
+     "completed": true
+    },
+    {
+     "id": "ALC-382-4",
+     "title": "Vérification par téléchargement : les deux assets re-téléchargés → Status=Valid + sha256 = SHA256SUMS",
+     "completed": true
+    },
+    {
+     "id": "ALC-382-5",
+     "title": "README réaligné sur le nom réel des assets (exécutable autonome + installateur) et poussé",
      "completed": true
     }
    ]
