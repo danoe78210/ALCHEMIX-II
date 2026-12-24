@@ -6,11 +6,12 @@
 
 ---
 
-## 0. Gouvernance Kanban (Obligatoire)
+## 0. Gouvernance Kanban — CADUQUE
 
-* Ne modifie **aucun** ticket `"Terminé"` dans `project-tracker/tasks.json`.
-* Crée un nouveau ticket `"En cours"` (`agent: "Maître Horloger"`) découpé selon les 6 étapes de la section 6.
-* Coche chaque micro-tâche `"completed": true` + `meta.updatedAt` **immédiatement après son exécution**, journalise chaque étape horodatée (`Europe/Paris`) dans `project-tracker/journals.json` et mets à jour `docs/SPECIFICATIONS.md` en clôture.
+Ce cahier des charges date d'une passe antérieure au retrait du suivi de tickets. Les obligations
+qu'il énonçait (tickets `ALC-*`, `tasks.json`, `journals.json`, coche au fil de l'eau) sont
+**supprimées** : le dépôt ne porte plus aucun tracker. Les sections 1 à 6 restent la référence du
+périmètre fonctionnel décrit ici.
 
 ---
 

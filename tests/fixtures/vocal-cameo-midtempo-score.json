@@ -1,0 +1,91 @@
+{
+  "version": "1.0",
+  "title": "Mid-Tempo Genre-Flip × Bridge Vocal Swap (It's No Good × Lullaby — 5A)",
+  "archetype": "genre-flip-bridge-swap",
+  "creativeConcept": "Opposer un groove funk-soul mid-tempo (A) à une voix darkwave tendue (B) sur deux cycles couplet/refrain, puis créer une rupture narrative de 16 mesures au pont en basculant exclusivement sur la voix de A avant un double refrain climax.",
+  "masterBpm": 108.5,
+  "crossfader": 0.5,
+  "deckA": {
+    "role": "rhythmic-bed",
+    "startBar": 1
+  },
+  "deckB": {
+    "role": "vocal-lead",
+    "entryBar": 9,
+    "sourceStartBar": 1
+  },
+  "eq": {
+    "duckTarget": "A.other",
+    "duckFreqHz": 1850,
+    "duckGainDb": -3.5,
+    "duckQ": 1.2,
+    "hpfHz": 115
+  },
+  "timeline": [
+    {
+      "bar": 1,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": [],
+      "label": "Intro Guitare & Installation 5A (8 mes)"
+    },
+    {
+      "bar": 9,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "label": "Couplet 1 — Voix B sur Groove Sec (16 mes)"
+    },
+    {
+      "bar": 25,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "label": "Refrain 1 — Voix B + Cordes/Cuivres (8 mes)"
+    },
+    {
+      "bar": 33,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "label": "Couplet 2 — Retour Groove Aéré (16 mes)"
+    },
+    {
+      "bar": 49,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "label": "Refrain 2 — Montée Orchestrale (8 mes)"
+    },
+    {
+      "bar": 57,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "label": "Transition Demi-Couplet B (8 mes)"
+    },
+    {
+      "bar": 65,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other", "vocals"],
+      "deckB": [],
+      "filterA": { "type": "hpf", "freqHz": 260, "rampBeats": 2 },
+      "label": "Pont Narratif — Caméo Voix A Seule (16 mes)"
+    },
+    {
+      "bar": 81,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "filterA": { "type": "none", "freqHz": 16000, "rampBeats": 1 },
+      "label": "Climax — Double Refrain Final Voix B (16 mes)"
+    },
+    {
+      "bar": 97,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": [],
+      "label": "Outro Instrumentale & Chute Propre (10 mes)"
+    }
+  ]
+}

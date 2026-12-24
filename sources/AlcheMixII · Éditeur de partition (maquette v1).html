@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>AlcheMix II — Éditeur de partition (maquette v1)</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined">
+<style>
+  /* ─── TOKENS VENEZIA ─────────────────────────────────────────────────────────── */
+  :root{
+    --bg:#0e0b09; --plate:#1a1510; --well:#120d0a; --panel:#15100c;
+    --brass:#c9a24a; --brass-hi:#ffeec4; --brass-mid:#dcb45f; --brass-lo:#a67c32;
+    --brass-wall:#6b5222; --brass-text:#edbf7a;
+    --ivory-hi:#f8eeda; --ivory-mid:#e6d4ad; --ivory-lo:#c9b184; --ivory-wall:#a2874f;
+    --emerald:#3fb58a; --blue:#3e8fc4; --oxblood:#a04440;
+    --text-hi:#eadbb8; --text-mid:#b9a88f; --text-lo:#8b7860; --text-dim:#6b5c49;
+    --line:#332a20; --line-2:#241d16;
+    --r:6px; --gap:3px;
+    --font: ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    background:
+      radial-gradient(120% 90% at 50% 0%, #1b1510 0%, #0e0b09 60%, #080605 100%);
+    font-family:var(--font); color:var(--text-hi);
+    display:grid; place-items:center; height:100vh; overflow:hidden;
+  }
+  /* ─── LE PANNEAU ─────────────────────────────────────────────────────────────── */
+  .panel{
+    width:1024px; height:645px;
+    display:grid; grid-template-rows:auto auto auto 1fr auto;
+    background:linear-gradient(180deg,#171210,#120d0a 55%,#0f0b08);
+    border:1px solid color-mix(in srgb,var(--brass) 60%, #120d09);
+    border-radius:10px; overflow:hidden;
+    box-shadow:0 24px 70px rgba(0,0,0,.85), inset 0 1px 0 rgba(255,238,196,.10);
+  }
+  /* ─── EN-TÊTE ────────────────────────────────────────────────────────────────── */
+  .head{
+    display:flex; align-items:center; gap:10px; padding:10px 14px;
+    border-bottom:1px solid var(--line-2);
+    background:linear-gradient(180deg, rgba(201,162,74,.06), transparent);
+  }
+  .head .glyph{font-family:'Material Symbols Outlined'; font-size:18px; color:var(--brass); line-height:1}
+  .head h1{
+    font-size:13px; font-weight:700; letter-spacing:.16em; text-transform:uppercase;
+    color:var(--brass-text); white-space:nowrap;
+  }
+  .head .rule{flex:0 0 26px; height:1px; background:linear-gradient(90deg,var(--brass-wall),transparent)}
+  .name{
+    flex:1 1 auto; min-width:0; height:30px; padding:0 10px;
+    display:flex; align-items:center;
+    background:var(--well); border:1px solid #3b3125; border-radius:var(--r);
+    color:var(--text-hi); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  }
+  .stats{
+    font-size:10px; letter-spacing:.10em; color:var(--text-mid); white-space:nowrap;
+    display:flex; align-items:center; gap:6px;
+  }
+  .stats b{color:var(--brass-text); font-weight:700}
+  .stats .dot{width:3px;height:3px;border-radius:50%;background:var(--text-dim)}
+  .close{
+    width:28px; height:28px; display:grid; place-items:center; flex:none;
+    border:1px solid #3b3125; border-radius:var(--r); background:var(--well);
+    color:var(--text-mid); cursor:pointer;
+  }
+  .close:hover{color:var(--ivory-hi); border-color:var(--ivory-wall)}
+  /* ─── BANDE DE COMMANDE ──────────────────────────────────────────────────────── */
+  .cmd{
+    display:flex; align-items:center; gap:14px; padding:8px 14px;
+    border-bottom:1px solid var(--line-2);
+  }
+  .field{display:flex; align-items:center; gap:7px}
+  .field label{font-size:9px; letter-spacing:.12em; text-transform:uppercase; color:var(--text-lo); white-space:nowrap}
+  .bpm{
+    width:64px; height:26px; padding:0 8px; display:flex; align-items:center; justify-content:flex-end;
+    background:var(--well); border:1px solid var(--brass-wall); border-radius:var(--r);
+    color:var(--brass-hi); font-size:13px; font-weight:700; font-variant-numeric:tabular-nums;
+  }
+  /* statut unique — un seul endroit pour la santé du mashup */
+  .state{
+    display:flex; align-items:center; gap:7px; height:26px; padding:0 11px 0 9px;
+    border:1px solid color-mix(in srgb,var(--emerald) 55%,#1a1510); border-radius:999px;
+    background:color-mix(in srgb,var(--emerald) 9%,transparent);
+    color:color-mix(in srgb,var(--emerald) 80%,#fff 20%); font-size:10px; letter-spacing:.10em;
+    text-transform:uppercase; white-space:nowrap;
+  }
+  .state .led{
+    width:7px;height:7px;border-radius:50%; background:var(--emerald); flex:none;
+    box-shadow:0 0 7px var(--emerald), inset 0 1px 1px rgba(255,255,255,.6);
+  }
+  .spacer{flex:1 1 auto}
+  .quick{
+    height:26px; padding:0 9px; display:flex; align-items:center; gap:8px;
+    background:linear-gradient(180deg,#2a211a,#1b1511); border:1px solid #4a3f31; border-radius:var(--r);
+    color:var(--text-mid); font-size:10px; letter-spacing:.09em; text-transform:uppercase; cursor:pointer;
+  }
+  .quick:hover{border-color:var(--ivory-wall); color:var(--ivory-hi)}
+  .quick .arrow{font-family:'Material Symbols Outlined'; font-size:15px; color:var(--brass)}
+  /* ─── MINI-CARTE (le mashup entier, d'un regard) ─────────────────────────────── */
+  .map{
+    display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:12px;
+    padding:9px 14px; border-bottom:1px solid var(--line-2);
+  }
+  .map .cap{font-size:9px; letter-spacing:.12em; text-transform:uppercase; color:var(--text-lo); white-space:nowrap}
+  .strip{
+    position:relative; height:26px; display:flex; gap:2px; padding:2px;
+    background:var(--well); border:1px solid #2b221a; border-radius:var(--r);
+    box-shadow:inset 0 2px 5px rgba(0,0,0,.9);
+  }
+  .seg{
+    position:relative; height:100%; border-radius:3px; overflow:hidden; cursor:pointer;
+    background:#1e1812; flex:0 0 auto;
+  }
+  .seg[data-k='a']{background:linear-gradient(180deg,#3fb58a,#2b7d60)}
+  .seg[data-k='b']{background:linear-gradient(180deg,#4b9bd0,#2f6b95)}
+  .seg[data-k='ab']{background:linear-gradient(90deg,#3fb58a 0 50%,#4b9bd0 50% 100%)}
+  .seg[data-k='x']{background:repeating-linear-gradient(45deg,#241d16 0 3px,#2e251c 3px 6px)}
+  .seg[data-on]{outline:1px solid var(--brass-hi); outline-offset:1px; z-index:2}
+  .seg .mk{
+    position:absolute; left:3px; top:50%; transform:translateY(-50%);
+    font-size:9px; font-weight:700; color:#0b0806; letter-spacing:.02em;
+    text-shadow:0 1px 0 rgba(255,255,255,.22);
+  }
+  .legend{display:flex; align-items:center; gap:11px; font-size:9px; color:var(--text-lo); white-space:nowrap}
+  .legend i{display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:4px; vertical-align:-1px}
+  .legend .a i{background:var(--emerald)} .legend .b i{background:var(--blue)}
+  .legend .x i{background:repeating-linear-gradient(45deg,#241d16 0 2px,#3a2f24 2px 4px)}
+  /* ─── TABLEAU DES BLOCS ──────────────────────────────────────────────────────── */
+  .cols{
+    display:grid; grid-template-columns:64px 1fr 236px 236px; gap:12px;
+    /* même retrait intérieur que .row (10 px) + le padding de la liste (14 px) + la bordure :
+       sinon l'en-tête annonce des colonnes qui ne sont pas celles des lignes */
+    /* 25 px à gauche (14 liste + 1 bord + 10 ligne) et 34 px à droite (25 + la gouttière de
+       barre de défilement réservée par .list) : l'en-tête tombe EXACTEMENT sur les cellules */
+    padding:6px 34px 6px 25px; border-bottom:1px solid var(--line-2);
+    font-size:9px; letter-spacing:.12em; text-transform:uppercase; color:var(--text-lo);
+  }
+  .cols span:nth-child(3),.cols span:nth-child(4){display:flex; align-items:center; gap:6px}
+  .cols .deck-a{color:color-mix(in srgb,var(--emerald) 70%,#fff 30%)}
+  .cols .deck-b{color:color-mix(in srgb,var(--blue) 80%,#fff 20%)}
+  /* gouttière toujours réservée : l'alignement en-tête ↔ lignes ne dépend pas du nombre de blocs */
+  .list{overflow-y:auto; scrollbar-gutter:stable; padding:6px 14px 10px; display:flex; flex-direction:column; gap:5px}
+  .list::-webkit-scrollbar{width:9px}
+  .list::-webkit-scrollbar-thumb{background:#3b3125; border-radius:6px; border:2px solid var(--panel)}
+  /* une LIGNE = un BLOC : le lien gauche/droite n'existe plus, il n'y a plus deux côtés */
+  .row{
+    display:grid; grid-template-columns:64px 1fr 236px 236px; gap:12px; align-items:center;
+    min-height:58px; padding:7px 10px;
+    background:linear-gradient(180deg,#1c1611,#171210);
+    border:1px solid var(--line); border-radius:8px;
+    box-shadow:inset 0 1px 0 rgba(255,238,196,.05), 0 1px 0 rgba(0,0,0,.5);
+    cursor:pointer;
+  }
+  .row:hover{border-color:color-mix(in srgb,var(--brass) 45%,var(--line))}
+  .row[data-sel]{border-color:var(--brass); box-shadow:inset 0 1px 0 rgba(255,238,196,.10), 0 0 0 1px rgba(201,162,74,.35), 0 2px 10px rgba(0,0,0,.5)}
+  .meas{display:flex; flex-direction:column; gap:1px; white-space:nowrap}
+  .meas b{font-size:15px; font-weight:700; color:var(--brass-text); letter-spacing:.02em; font-variant-numeric:tabular-nums}
+  .meas span{font-size:9px; color:var(--text-lo); letter-spacing:.06em}
+  .row[data-sel] .meas b{color:var(--brass-hi)}
+  .title{
+    min-width:0; height:26px; display:flex; align-items:center; padding:0 8px;
+    background:var(--well); border:1px solid #2b221a; border-radius:var(--r);
+    font-size:12px; color:var(--text-hi); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  }
+  .row[data-sel] .title{border-color:#3b3125}
+  /* une platine = quatre pastilles ; « aucun » n'est plus un sélecteur séparé */
+  .deck{display:flex; align-items:center; gap:4px}
+  .deck .tag{
+    flex:0 0 auto; width:12px; font-size:9px; font-weight:700; letter-spacing:.04em;
+    color:var(--text-dim); text-align:center;
+  }
+  .stem{
+    flex:1 1 0; min-width:0; height:26px; display:flex; align-items:center; justify-content:center; gap:3px;
+    border:1px solid #2b221a; border-radius:var(--r);
+    background:linear-gradient(180deg,#15100c,#100c09);
+    color:var(--text-dim); font-size:9px; letter-spacing:.04em; text-transform:uppercase; white-space:nowrap;
+    cursor:pointer;
+  }
+  .stem .g{font-family:'Material Symbols Outlined'; font-size:13px; line-height:1}
+  .stem:hover{border-color:#4a3f31; color:var(--text-mid)}
+  .stem[data-on='a']{
+    color:color-mix(in srgb,var(--emerald) 78%,#fff 22%);
+    border-color:color-mix(in srgb,var(--emerald) 55%,#1a1510);
+    background:linear-gradient(180deg,color-mix(in srgb,var(--emerald) 20%,#14100c),color-mix(in srgb,var(--emerald) 8%,#100c09));
+    box-shadow:inset 0 1px 0 color-mix(in srgb,var(--emerald) 30%,transparent);
+  }
+  .stem[data-on='b']{
+    color:color-mix(in srgb,var(--blue) 82%,#fff 18%);
+    border-color:color-mix(in srgb,var(--blue) 55%,#1a1510);
+    background:linear-gradient(180deg,color-mix(in srgb,var(--blue) 20%,#14100c),color-mix(in srgb,var(--blue) 8%,#100c09));
+    box-shadow:inset 0 1px 0 color-mix(in srgb,var(--blue) 30%,transparent);
+  }
+  /* respiration : la seule pastille grisée qui ne se clique pas */
+  .stem[data-off]{
+    cursor:default; border-style:dashed; border-color:#2b221a; color:var(--text-dim);
+    background:repeating-linear-gradient(45deg,#15100c 0 3px,#1b1511 3px 6px);
+  }
+  .trash{
+    width:24px; height:24px; display:grid; place-items:center; flex:none;
+    border:1px solid transparent; border-radius:var(--r); color:var(--text-dim); cursor:pointer;
+    font-family:'Material Symbols Outlined'; font-size:15px;
+  }
+  .trash:hover{color:var(--oxblood); border-color:color-mix(in srgb,var(--oxblood) 45%,transparent); background:rgba(160,68,64,.10)}
+  .add{
+    display:flex; align-items:center; justify-content:center; gap:8px; height:34px; flex:none;
+    border:1px dashed #4a3f31; border-radius:8px;
+    background:transparent; color:var(--text-mid); font-size:10px; letter-spacing:.10em;
+    text-transform:uppercase; cursor:pointer;
+  }
+  .add:hover{border-color:var(--brass); color:var(--brass-text); background:rgba(201,162,74,.05)}
+  .add .g{font-family:'Material Symbols Outlined'; font-size:15px}
+  /* ─── PIED ───────────────────────────────────────────────────────────────────── */
+  .foot{
+    display:flex; align-items:center; gap:10px; padding:10px 14px;
+    border-top:1px solid var(--line-2);
+    background:linear-gradient(180deg,transparent,rgba(201,162,74,.04));
+  }
+  .hint{font-size:10px; color:var(--text-lo); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:1 1 auto}
+  .btn{
+    height:30px; padding:0 14px; display:flex; align-items:center; gap:7px; flex:none;
+    border-radius:var(--r); font-size:11px; letter-spacing:.08em; text-transform:uppercase; cursor:pointer;
+    border:1px solid #4a3f31; background:linear-gradient(180deg,#241d16,#181310); color:var(--text-mid);
+  }
+  .btn:hover{color:var(--ivory-hi); border-color:var(--ivory-wall)}
+  .btn .g{font-family:'Material Symbols Outlined'; font-size:15px; line-height:1}
+  .btn-primary{
+    border-color:var(--brass-wall); color:#241a10;
+    background:linear-gradient(180deg,var(--brass-hi),var(--brass-mid) 52%,var(--brass-lo));
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.65), 0 2px 0 var(--brass-wall), 0 3px 8px rgba(0,0,0,.55);
+    font-weight:700; color:#241a10;
+  }
+  .btn-primary:hover{filter:brightness(1.06)}
+  /* cible clavier : anneau net, comme les touches de console */
+  .btn:focus-visible,.stem:focus-visible,.row:focus-visible,.seg:focus-visible{
+    outline:2px solid var(--brass-text); outline-offset:2px;
+  }
+</style>
+</head>
+<body>
+<div class="panel" role="dialog" aria-label="Éditer la partition">
+
+  <!-- 1. EN-TÊTE : identité du document, un seul bloc d'information -->
+  <header class="head">
+    <span class="glyph" aria-hidden="true">tune</span>
+    <h1>Éditer la partition</h1>
+    <span class="rule" aria-hidden="true"></span>
+    <div class="name" title="Dialogue vocal alterné — Platine A x Platine B (48 x 88)">
+      Dialogue vocal alterné — Platine A x Platine B (48 x 88)
+    </div>
+    <div class="stats">
+      <b>10</b> blocs <span class="dot"></span> <b>68</b> mes <span class="dot"></span> <b>2:13</b>
+    </div>
+    <button class="close" aria-label="Fermer l’éditeur"><span class="g" style="font-family:'Material Symbols Outlined';font-size:17px">close</span></button>
+  </header>
+
+  <!-- 2. BANDE DE COMMANDE : tempo, santé, recettes (une seule, pas quatre boutons) -->
+  <div class="cmd">
+    <div class="field"><label for="bpm">Master BPM</label><div class="bpm" id="bpm">122,5</div></div>
+    <div class="state"><span class="led" aria-hidden="true"></span> Zéro chevauchement vocal</div>
+    <span class="spacer"></span>
+    <button class="quick"><span class="g" style="font-family:'Material Symbols Outlined';font-size:15px;color:var(--brass)">auto_awesome</span> Démarrage rapide <span class="arrow" aria-hidden="true">expand_more</span></button>
+  </div>
+
+  <!-- 3. MINI-CARTE : tout le mashup d'un regard, et le repère de la ligne courante -->
+  <div class="map">
+    <span class="cap">Le mashup entier</span>
+    <div class="strip" role="list" aria-label="Carte de la partition">
+      <div class="seg" role="listitem" data-k="a" style="flex:8" data-on><span class="mk">M1</span></div>
+      <div class="seg" role="listitem" data-k="a" style="flex:4"><span class="mk">M9</span></div>
+      <div class="seg" role="listitem" data-k="ab" style="flex:8"><span class="mk">M13</span></div>
+      <div class="seg" role="listitem" data-k="a" style="flex:4"><span class="mk">M21</span></div>
+      <div class="seg" role="listitem" data-k="a" style="flex:8"><span class="mk">M25</span></div>
+      <div class="seg" role="listitem" data-k="a" style="flex:4"><span class="mk">M33</span></div>
+      <div class="seg" role="listitem" data-k="ab" style="flex:12"><span class="mk">M37</span></div>
+      <div class="seg" role="listitem" data-k="b" style="flex:4"><span class="mk">M49</span></div>
+      <div class="seg" role="listitem" data-k="ab" style="flex:8"><span class="mk">M53</span></div>
+      <div class="seg" role="listitem" data-k="a" style="flex:8"><span class="mk">M61</span></div>
+    </div>
+    <div class="legend">
+      <span class="a"><i></i>Voix A</span><span class="b"><i></i>Voix B</span><span class="x"><i></i>Respiration</span>
+    </div>
+  </div>
+
+  <!-- 4. COLONNES : les mêmes trois familles pour toutes les lignes -->
+  <div class="cols" aria-hidden="true">
+    <span>Mesure</span><span>Bloc</span><span class="deck-a">Platine A</span><span class="deck-b">Platine B</span>
+  </div>
+
+  <!-- 5. UNE LIGNE = UN BLOC -->
+  <div class="list">
+    <!-- M1 — sélectionné -->
+    <div class="row" data-sel tabindex="0">
+      <div class="meas"><b>M1</b><span>8 mesures</span></div>
+      <div class="title">Tour 1 — voix A sur socle</div>
+      <div class="deck"><span class="tag">A</span>
+        <span class="stem" data-on="a"><span class="g">mic</span>Voix</span>
+        <span class="stem" data-on="a"><span class="g">album</span>Batt</span>
+        <span class="stem"><span class="g">graphic_eq</span>Basse</span>
+        <span class="stem"><span class="g">piano</span>Instru</span>
+      </div>
+      <div class="deck"><span class="tag">B</span>
+        <span class="stem"><span class="g">mic</span>Voix</span>
+        <span class="stem"><span class="g">album</span>Batt</span>
+        <span class="stem"><span class="g">graphic_eq</span>Basse</span>
+        <span class="stem"><span class="g">piano</span>Instru</span>
+      </div>
+    </div>
+
+    <!-- M9 — respiration : aucune pastille à cliquer, la ligne le DIT -->
+    <div class="row" tabindex="0">
+      <div class="meas"><b>M9</b><span>4 mesures</span></div>
+      <div class="title">Respiration instrumentale</div>
+      <div class="deck"><span class="tag">A</span>
+        <span class="stem" data-off>— silence</span>
+      </div>
+      <div class="deck"><span class="tag">B</span>
+        <span class="stem" data-off>— silence</span>
+      </div>
+    </div>
+
+    <!-- M13 -->
+    <div class="row" tabindex="0">
+      <div class="meas"><b>M13</b><span>8 mesures</span></div>
+      <div class="title">Réponse — voix B sur socle A</div>
+      <div class="deck"><span class="tag">A</span>
+        <span class="stem" data-on="a"><span class="g">mic</span>Voix</span>
+        <span class="stem" data-on="a"><span class="g">album</span>Batt</span>
+        <span class="stem" data-on="a"><span class="g">graphic_eq</span>Basse</span>
+        <span class="stem" data-on="a"><span class="g">piano</span>Instru</span>
+      </div>
+      <div class="deck"><span class="tag">B</span>
+        <span class="stem" data-on="b"><span class="g">mic</span>Voix</span>
+        <span class="stem"><span class="g">album</span>Batt</span>
+        <span class="stem"><span class="g">graphic_eq</span>Basse</span>
+        <span class="stem"><span class="g">piano</span>Instru</span>
+      </div>
+    </div>
+
+    <div class="row" tabindex="0">
+      <div class="meas"><b>M21</b><span>4 mesures</span></div>
+      <div class="title">Respiration instrumentale</div>
+      <div class="deck"><span class="tag">A</span><span class="stem" data-off>— silence</span></div>
+      <div class="deck"><span class="tag">B</span><span class="stem" data-off>— silence</span></div>
+    </div>
+
+    <div class="row" tabindex="0">
+      <div class="meas"><b>M25</b><span>8 mesures</span></div>
+      <div class="title">Tour 2 — voix A sur socle</div>
+      <div class="deck"><span class="tag">A</span>
+        <span class="stem" data-on="a"><span class="g">mic</span>Voix</span>
+        <span class="stem" data-on="a"><span class="g">album</span>Batt</span>
+        <span class="stem"><span class="g">graphic_eq</span>Basse</span>
+        <span class="stem"><span class="g">piano</span>Instru</span>
+      </div>
+      <div class="deck"><span class="tag">B</span>
+        <span class="stem"><span class="g">mic</span>Voix</span>
+        <span class="stem" data-on="b"><span class="g">album</span>Batt</span>
+        <span class="stem" data-on="b"><span class="g">graphic_eq</span>Basse</span>
+        <span class="stem"><span class="g">piano</span>Instru</span>
+      </div>
+    </div>
+
+    <div class="row" tabindex="0">
+      <div class="meas"><b>M33</b><span>4 mesures</span></div>
+      <div class="title">Respiration instrumentale</div>
+      <div class="deck"><span class="tag">A</span><span class="stem" data-off>— silence</span></div>
+      <div class="deck"><span class="tag">B</span><span class="stem" data-off>— silence</span></div>
+    </div>
+
+    <div class="row" tabindex="0">
+      <div class="meas"><b>M37</b><span>12 mesures</span></div>
+      <div class="title">Pont — les deux platines se répondent</div>
+      <div class="deck"><span class="tag">A</span>
+        <span class="stem" data-on="a"><span class="g">mic</span>Voix</span>
+        <span class="stem" data-on="a"><span class="g">album</span>Batt</span>
+        <span class="stem" data-on="a"><span class="g">graphic_eq</span>Basse</span>
+        <span class="stem"><span class="g">piano</span>Instru</span>
+      </div>
+      <div class="deck"><span class="tag">B</span>
+        <span class="stem" data-on="b"><span class="g">mic</span>Voix</span>
+        <span class="stem" data-on="b"><span class="g">album</span>Batt</span>
+        <span class="stem"><span class="g">graphic_eq</span>Basse</span>
+        <span class="stem"><span class="g">piano</span>Instru</span>
+      </div>
+    </div>
+
+    <div class="row" tabindex="0">
+      <div class="meas"><b>M49</b><span>4 mesures</span></div>
+      <div class="title">Réponse — voix B seule</div>
+      <div class="deck"><span class="tag">A</span><span class="stem" data-off>— silence</span></div>
+      <div class="deck"><span class="tag">B</span>
+        <span class="stem" data-on="b"><span class="g">mic</span>Voix</span>
+        <span class="stem" data-on="b"><span class="g">album</span>Batt</span>
+        <span class="stem" data-on="b"><span class="g">graphic_eq</span>Basse</span>
+        <span class="stem" data-on="b"><span class="g">piano</span>Instru</span>
+      </div>
+    </div>
+
+    <div class="row" tabindex="0">
+      <div class="meas"><b>M53</b><span>8 mesures</span></div>
+      <div class="title">Chœur — A et B ensemble</div>
+      <div class="deck"><span class="tag">A</span>
+        <span class="stem" data-on="a"><span class="g">mic</span>Voix</span>
+        <span class="stem" data-on="a"><span class="g">album</span>Batt</span>
+        <span class="stem" data-on="a"><span class="g">graphic_eq</span>Basse</span>
+        <span class="stem" data-on="a"><span class="g">piano</span>Instru</span>
+      </div>
+      <div class="deck"><span class="tag">B</span>
+        <span class="stem" data-on="b"><span class="g">mic</span>Voix</span>
+        <span class="stem" data-on="b"><span class="g">album</span>Batt</span>
+        <span class="stem" data-on="b"><span class="g">graphic_eq</span>Basse</span>
+        <span class="stem" data-on="b"><span class="g">piano</span>Instru</span>
+      </div>
+    </div>
+    <div class="row" tabindex="0">
+      <div class="meas"><b>M61</b><span>8 mesures</span></div>
+      <div class="title">Finale — A sur B, fin ouverte</div>
+      <div class="deck"><span class="tag">A</span>
+        <span class="stem" data-on="a"><span class="g">mic</span>Voix</span>
+        <span class="stem" data-on="a"><span class="g">album</span>Batt</span>
+        <span class="stem" data-on="a"><span class="g">graphic_eq</span>Basse</span>
+        <span class="stem" data-on="a"><span class="g">piano</span>Instru</span>
+      </div>
+      <div class="deck"><span class="tag">B</span>
+        <span class="stem" data-on="b"><span class="g">mic</span>Voix</span>
+        <span class="stem" data-on="b"><span class="g">album</span>Batt</span>
+        <span class="stem" data-on="b"><span class="g">graphic_eq</span>Basse</span>
+        <span class="stem"><span class="g">piano</span>Instru</span>
+      </div>
+    </div>
+    <button class="add"><span class="g">add</span>Ajouter un bloc</button>
+  </div>
+
+  <!-- 6. PIED : une action principale, le reste à côté -->
+  <footer class="foot">
+    <div class="hint">La partition est chargée dans le Beatgrid et relancée au début du morceau.</div>
+    <button class="btn"><span class="g">content_copy</span>Copier le JSON</button>
+    <button class="btn btn-primary"><span class="g">play_circle</span>Appliquer au Beatgrid</button>
+  </footer>
+</div>
+</body>
+</html>

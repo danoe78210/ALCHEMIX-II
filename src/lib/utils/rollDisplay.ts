@@ -18,6 +18,24 @@ export type RollDeck = 'A' | 'B';
  */
 export const ROLL_NOMINAL_CHAPTER_BARS = 8;
 
+/**
+ * ALC-430 (lot 2) — DURÉE DU DERNIER CHAPITRE. Le dernier repère n'est PAS suivi d'un autre : lui donner
+ * la durée nominale d'un chapitre (8 mesures) coupait l'axe AVANT la fin réelle de la partition — la
+ * mesure s'arrêtait à `M58` alors que l'audio continuait. On lui accorde le temps qu'il peut réellement
+ * tenir, borné par deux choses mesurables : la durée EFFECTIVE des platines (`totalBars`, déjà passé par
+ * les appelants) et ce plafond — au-delà, une partition n'est plus une partition mais un remplissage.
+ */
+export const ROLL_LAST_CHAPTER_SPAN_BARS = 32;
+
+/** Durée réelle d'un dernier chapitre : ni la nominale (trop courte), ni le morceau entier (trop long). */
+export function lastChapterSpanBars(totalBars: number, bar: number, cap = ROLL_LAST_CHAPTER_SPAN_BARS): number {
+  const capBars = Number.isFinite(cap) && cap >= 1 ? Math.round(cap) : ROLL_LAST_CHAPTER_SPAN_BARS;
+  const total = Number.isFinite(totalBars) && totalBars >= 1 ? Math.floor(totalBars) : null;
+  const from = Number.isFinite(bar) && bar >= 1 ? Math.floor(bar) : 1;
+  const untilEnd = total === null ? capBars : Math.max(1, total - from + 1);
+  return Math.max(1, Math.min(capBars, untilEnd));
+}
+
 /** Libellés humains des stems HTDemucs (vocabulaire DJ, pas d'abréviation).
  *  ALC-356 : table dérivée de `stemIcons.ts` (une seule source d'identité et de libellés). */
 export const STEM_LABELS: Record<string, string> = STEM_CONFIG.reduce(
@@ -378,7 +396,7 @@ function unionStems(a?: readonly string[] | null, b?: readonly string[] | null):
  */
 export function scoreChapterBounds(
   cues: readonly RollCueLike[] | null | undefined,
-  options: { totalBars?: number; nominalBars?: number } = {}
+  options: { totalBars?: number; nominalBars?: number; lastSpanBars?: number } = {}
 ): ScoreChapterBound[] {
   const raw = (cues ?? [])
     .filter((c) => c && Number.isFinite(c.bar))
@@ -412,7 +430,15 @@ export function scoreChapterBounds(
   list.forEach(({ bar, cue }, i) => {
     const next = list[i + 1];
     const nominal = nominalChapterBars(durations, options.nominalBars ?? ROLL_NOMINAL_CHAPTER_BARS);
-    const endBar = next ? Math.max(bar, next.bar - 1) : bar + nominal - 1;
+    // ALC-430 (lot 2) : le DERNIER repère peut tenir la durée RÉELLE de la fin de partition
+    // (`lastSpanBars`, bornée par la durée effective) au lieu de la nominale d'un chapitre — c'est
+    // l'appelant qui l'active, la valeur par défaut reste la nominale (aucune garde déplacée).
+    const endBar = next
+      ? Math.max(bar, next.bar - 1)
+      : bar +
+        (options.lastSpanBars === undefined
+          ? nominal - 1
+          : lastChapterSpanBars(options.totalBars ?? Number.POSITIVE_INFINITY, bar, options.lastSpanBars) - 1);
     const bars = Math.max(1, endBar - bar + 1);
     durations.push(bars);
     const stemsA = unionStems(cue.deckA);
@@ -456,6 +482,27 @@ export function scoreExtentBars(
   if (!bounds.length) return 1;
   const end = bounds.reduce((m, c) => Math.max(m, c.endBar), 1);
   return Math.max(1, Math.min(total, end));
+}
+
+/**
+ * ALC-430 (lot 2) — ÉTENDUE DE LA PARTITION **AVEC LA QUEUE RÉELLE** de son dernier repère.
+ *
+ * `scoreExtentBars` accorde au dernier bloc la durée nominale d'un chapitre (8 mesures) : l'axe du Rouleau
+ * s'arrêtait donc à `M58` alors que la partition jouait encore. Ici le dernier repère tient la durée
+ * qu'il peut réellement tenir — bornée par la durée EFFECTIVE des platines (`totalBars`) et par un
+ * plafond (`ROLL_LAST_CHAPTER_SPAN_BARS`) — et les autres chapitres gardent la nominale.
+ */
+export function scoreExtentBarsWithTail(
+  cues: readonly RollCueLike[] | null | undefined,
+  totalBars: number,
+  nominalBars = ROLL_NOMINAL_CHAPTER_BARS,
+  lastSpanBars = ROLL_LAST_CHAPTER_SPAN_BARS
+): number {
+  const total = Number.isFinite(totalBars) && totalBars >= 1 ? Math.floor(totalBars) : Number.POSITIVE_INFINITY;
+  const bounds = scoreChapterBounds(cues, { nominalBars, lastSpanBars, totalBars: Number.isFinite(total) ? total : undefined });
+  if (!bounds.length) return 1;
+  const end = bounds.reduce((m, c) => Math.max(m, c.endBar), 1);
+  return Math.max(1, Math.min(Number.isFinite(total) ? total : end, end));
 }
 
 /**

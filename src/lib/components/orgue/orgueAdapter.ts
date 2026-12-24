@@ -19,6 +19,8 @@ import {
   axisBarsForScore,
   scoreChapterBounds,
   scoreExtentBars,
+  scoreExtentBarsWithTail,
+  ROLL_LAST_CHAPTER_SPAN_BARS,
   scoreRegisterRows,
   type RegisterRow,
   type RegisterSegment,
@@ -155,11 +157,17 @@ export function orgueAxisReport(input: {
   totalBars: number;
 }): OrgueAxisReport {
   const tl = input.score?.timeline ?? [];
-  const bounds = input.score ? scoreChapterBounds(tl, { totalBars: input.totalBars }) : [];
+  // ALC-430 (lot 2) : l'étendue BRUTE se lit avec la MÊME loi que l'axe (queue du dernier repère
+  // comprise) — sinon l'adaptateur signalait une fausse incohérence entre les deux lectures.
+  const bounds = input.score
+    ? scoreChapterBounds(tl, { totalBars: input.totalBars, lastSpanBars: ROLL_LAST_CHAPTER_SPAN_BARS })
+    : [];
   // Étendue BRUTE : la loi d'affichage plafonne (elle doit produire un axe dessinable), donc c'est ici,
   // et seulement ici, qu'un repère au-delà des platines peut être DIT au lieu d'être silencieusement rogné.
   const rawEnd = bounds.reduce((m, b) => Math.max(m, b.endBar), 0);
-  const scoreBars = scoreExtentBars(tl, input.totalBars);
+  // ALC-430 (lot 2) : même loi d'étendue que le Rouleau (queue du dernier repère comprise) — l'axe du
+  // bandeau et celui du carton ne peuvent pas diverger.
+  const scoreBars = scoreExtentBarsWithTail(tl, input.totalBars);
   const axis = axisBarsForScore({
     lastChapterEnd: input.score ? scoreBars : 0,
     barsA: input.deckBarsA,
@@ -284,9 +292,13 @@ export function orgueZoomWindowBars(level: OrgueZoomLevel, axis: number): number
   return Math.max(1, Math.min(a, level));
 }
 
-/** Ligne « zoom » lisible : « 8 MESURES » / « AJUSTEMENT GLOBAL ». */
+/**
+ * Cran de zoom lisible — ALC-389 : « 16 MES » se lisait comme une DURÉE, en collision avec la
+ * respiration de 4 mesures du modèle de partition. Les crans sont désormais des NOMBRES sous un
+ * intitulé « VUE » : `16`, `8`, `4`, `TOUT`.
+ */
 export function orgueZoomLabel(level: OrgueZoomLevel): string {
-  return level === 'global' ? 'GLOBAL' : `${level} MES`;
+  return level === 'global' ? 'TOUT' : `${level}`;
 }
 
 

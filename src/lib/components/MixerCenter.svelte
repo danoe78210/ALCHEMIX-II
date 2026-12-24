@@ -4,6 +4,7 @@
   import { UI_LABELS } from '$lib/utils/uiLabels';
   import { onMount } from 'svelte';
   import BeatgridView from './BeatgridView.svelte';
+  import WaveStudio from './WaveStudio.svelte'; // ALC-480 : vue de lecture à trois colonnes
   import BarrelOrganView from './BarrelOrganView.svelte'; // ALC-351 : 03 • ORGUE (Orgue de Barbarie)
   import LibraryView from './LibraryView.svelte';
   import StemsMixerView from './StemsMixerView.svelte'; // ALC-187-3 : console centrale STEMS IA
@@ -139,7 +140,7 @@ import { parseCamelot, relationFrom, affinityFrom, verdictFrom, intervalFrom, pi
     if (gapAbs < 0.5) return `Tempos déjà alignés (${bpmA.toFixed(1)} BPM) — transition rythmique directe prête.`;
     if (gapAbs / (bpmB || 1) > 0.15) return `Écart de tempo important (${formattedDelta}) — privilégiez une transition par coupure (Cut / Echo Out) plutôt qu'un calage au tempo.`;
     const pitch = recommendedPitchForB;
-    return `Ajuster Deck B ${pitch >= 0 ? 'de +' + pitch : 'de ' + pitch}% pour atteindre ${bpmA.toFixed(1)} BPM et sceller la synchronicité métrique.`;
+    return `Ajuster la Platine B ${pitch >= 0 ? 'de +' + pitch : 'de ' + pitch}% pour atteindre ${bpmA.toFixed(1)} BPM et sceller la synchronicité métrique.`;
   });
 
   // ALC-104-3 : Conseil 2 — stratégie harmonique / fréquentielle selon la relation Camelot réelle.
@@ -147,7 +148,7 @@ import { parseCamelot, relationFrom, affinityFrom, verdictFrom, intervalFrom, pi
     const h = harmony;
     if (!h || !bothLoaded) return '';
     return (h.rel || h.ring <= 1)
-      ? 'Chevauchement mélodique long de 16 mesures — échangez les basses EQ (HPF/LPF) entre le Deck A et le Deck B.'
+      ? 'Chevauchement mélodique long de 16 mesures — échangez les basses EQ (HPF/LPF) entre la Platine A et la Platine B.'
       : 'Transition courte sur break percussif — mixez plein niveau sans superposition harmonique (clés dissonantes).';
   });
 
@@ -386,7 +387,7 @@ import { parseCamelot, relationFrom, affinityFrom, verdictFrom, intervalFrom, pi
             Analyse du Spectre &amp; de la Clé en cours…
           </span>
         </div>
-        <span class="font-mono text-[10px] text-primary/80 font-bold">
+        <span class="font-mono text-[11px] text-primary/80 font-bold">
           {mixerStore.deckA.isAnalyzing ? 'A' : ''}{mixerStore.deckA.isAnalyzing && mixerStore.deckB.isAnalyzing ? '+' : ''}{mixerStore.deckB.isAnalyzing ? 'B' : ''}
         </span>
       </div>
@@ -443,6 +444,12 @@ import { parseCamelot, relationFrom, affinityFrom, verdictFrom, intervalFrom, pi
   {:else if mixerStore.centerView === 'organ'}
   <div class="flex-1 min-h-0 w-full flex flex-col overflow-hidden">
   <BarrelOrganView />
+  </div>
+  {:else if mixerStore.centerView === 'wave_studio'}
+  <!-- ALC-493 : la cellule est positionnée et bornée — Wave Studio la remplit exactement
+       (`absolute inset-0`), ce qui empêche le débordement qui rognait le pied MIXAGE. -->
+  <div class="relative min-h-0 w-full h-full overflow-hidden">
+  <WaveStudio />
   </div>
   {:else if mixerStore.centerView === 'beatgrid'}
   <div class="min-h-0 w-full">
@@ -604,10 +611,10 @@ import { parseCamelot, relationFrom, affinityFrom, verdictFrom, intervalFrom, pi
         <div class="absolute -top-3 w-6 h-6 rounded-full bg-gradient-to-tr from-primary to-primary-container border border-surface-container-lowest flex items-center justify-center shadow-[0_2px_6px_rgba(0,0,0,0.8)]">
           <div class="w-2 h-2 rounded-full bg-surface-container-lowest"></div>
         </div>
-        <span class="font-label-sm text-[10px] text-outline uppercase font-bold tracking-widest">INTERVALLE</span>
+        <span class="font-label-sm text-[11px] text-outline uppercase font-bold tracking-widest">INTERVALLE</span>
         {#if bothLoaded}
         <span class="font-title-md text-[16px] font-bold text-primary tracking-tight tabular-nums">{signedInterval}</span>
-        <span class="font-label-sm text-[10px] text-emerald-400 mt-1 uppercase font-bold tabular-nums">
+        <span class="font-label-sm text-[11px] text-emerald-400 mt-1 uppercase font-bold tabular-nums">
           Δ BPM : {formattedDelta}
         </span>
         <div class="mt-1 flex items-center justify-center gap-2 font-mono text-[13px] font-extrabold">
@@ -621,7 +628,7 @@ import { parseCamelot, relationFrom, affinityFrom, verdictFrom, intervalFrom, pi
         </div>
         {:else}
         <span class="font-title-md text-[16px] font-bold text-on-surface tracking-tight">EN ATTENTE</span>
-        <span class="font-label-sm text-[10px] text-outline uppercase mt-1">Chargez deux pistes</span>
+        <span class="font-label-sm text-[11px] text-outline uppercase mt-1">Chargez deux pistes</span>
         {/if}
         <div class="absolute -bottom-2 w-4 h-4 rounded-full bg-primary-container/80 border border-surface-container-lowest flex items-center justify-center shadow-inner">
           <div class="w-1.5 h-1.5 rounded-full bg-primary"></div>
@@ -632,17 +639,17 @@ import { parseCamelot, relationFrom, affinityFrom, verdictFrom, intervalFrom, pi
   <!-- Key & Transition Breakdown Cards (Restauré fidèlement) -->
   <div class="grid grid-cols-2 gap-space-sm">
     <div class="bg-surface-container p-space-sm rounded-lg shadow-sm flex flex-col justify-between">
-      <span class="font-label-sm text-[10px] text-outline uppercase">Affinité Harmonique</span>
+      <span class="font-label-sm text-[11px] text-outline uppercase">Affinité Harmonique</span>
       <span class="font-headline-md text-[24px] text-primary font-bold">{#if bothLoaded}{affinity}%{:else}--%{/if}</span>
       <span class="flex items-center gap-0.5 h-2.5 mt-1" aria-hidden="true">
         {#each affinitySegments as s, i (i)}
           <span class="flex-1 h-full rounded-[1px] transition-colors duration-150" style="background:{s.on ? s.color : 'rgba(120,110,90,0.18)'}; box-shadow:{s.on ? `0 0 4px ${s.color}` : 'none'};"></span>
         {/each}
       </span>
-      <span class="font-label-sm text-[10px] text-tertiary mt-1.5">{#if bothLoaded}{interval ? interval.label : ''}{:else}En attente d'analyse{/if}</span>
+      <span class="font-label-sm text-[11px] text-tertiary mt-1.5">{#if bothLoaded}{interval ? interval.label : ''}{:else}En attente d'analyse{/if}</span>
     </div>
     <div class="bg-surface-container p-space-sm rounded-lg shadow-sm flex flex-col justify-between">
-      <span class="font-label-sm text-[10px] text-outline uppercase">Modulation Énergétique</span>
+      <span class="font-label-sm text-[11px] text-outline uppercase">Modulation Énergétique</span>
       <span class="font-headline-md text-[24px] text-primary font-bold">{#if bothLoaded}{lufsDelta >= 0 ? '+' : ''}{lufsDelta.toFixed(1)} LUFS{:else}-- LUFS{/if}</span>
       <span class="flex items-center gap-0.5 h-2.5 mt-1" aria-hidden="true">
         {#each lufsSeg as s, i (i)}
@@ -650,12 +657,12 @@ import { parseCamelot, relationFrom, affinityFrom, verdictFrom, intervalFrom, pi
         {/each}
       </span>
       <!-- ALC-255 WP18 : graduations réelles −6 · 0 · +6, repère zéro libellé -->
-      <div class="flex items-center justify-between font-mono text-[10px] text-outline tabular-nums mt-1.5 px-0.5" aria-hidden="true">
+      <div class="flex items-center justify-between font-mono text-[11px] text-outline tabular-nums mt-1.5 px-0.5" aria-hidden="true">
         <span>−6</span>
         <span class="text-[#edbf7a] font-bold">0</span>
         <span>+6</span>
       </div>
-      <span class="font-label-sm text-[10px] text-on-surface-variant mt-1">{#if bothLoaded}{lufsDelta >= 0 ? 'Ascension de Tension Mesurée' : 'Descente de Tension Mesurée'}{:else}En attente de mesure{/if}</span>
+      <span class="font-label-sm text-[11px] text-on-surface-variant mt-1">{#if bothLoaded}{lufsDelta >= 0 ? 'Ascension de Tension Mesurée' : 'Descente de Tension Mesurée'}{:else}En attente de mesure{/if}</span>
     </div>
   </div>
 
@@ -675,14 +682,14 @@ import { parseCamelot, relationFrom, affinityFrom, verdictFrom, intervalFrom, pi
         {#if mixerStore.oracleApplyState.applied}
           <div class="flex items-center gap-1.5">
             <VzTip text={mixerStore.oracleApplyState.summary}>
-              <span class="flex items-center gap-1 font-mono text-[10px] font-bold text-emerald-300 whitespace-nowrap"
+              <span class="flex items-center gap-1 font-mono text-[11px] font-bold text-emerald-300 whitespace-nowrap"
                 >✓ RÉGLAGES APPLIQUÉS</span
               >
             </VzTip>
             <button
               type="button"
               onclick={() => mixerStore.revertOracleAdvice()}
-              class="px-2 py-0.5 rounded border border-[#4f4539] text-on-surface-variant text-[10px] font-bold uppercase tracking-widest whitespace-nowrap hover:text-[#edbf7a] hover:border-[#edbf7a]/50"
+              class="px-2 py-0.5 rounded border border-[#4f4539] text-on-surface-variant text-[11px] font-bold uppercase tracking-widest whitespace-nowrap hover:text-[#edbf7a] hover:border-[#edbf7a]/50"
             >↺ ANNULER</button>
           </div>
         {:else}
@@ -690,7 +697,7 @@ import { parseCamelot, relationFrom, affinityFrom, verdictFrom, intervalFrom, pi
             <button
               type="button"
               onclick={() => mixerStore.applyOracleAdvice()}
-              class="px-2 py-0.5 rounded bg-gradient-to-b from-[#edbf7a] to-[#9a6f2f] text-[#120d0a] text-[10px] font-bold uppercase tracking-widest whitespace-nowrap shadow-[0_2px_6px_rgba(0,0,0,0.7)] hover:brightness-110"
+              class="px-2 py-0.5 rounded bg-gradient-to-b from-[#edbf7a] to-[#9a6f2f] text-[#120d0a] text-[11px] font-bold uppercase tracking-widest whitespace-nowrap shadow-[0_2px_6px_rgba(0,0,0,0.7)] hover:brightness-110"
             >⚡ APPLIQUER</button>
           </VzTip>
         {/if}
@@ -723,11 +730,11 @@ import { parseCamelot, relationFrom, affinityFrom, verdictFrom, intervalFrom, pi
 
     <!-- Alternative Harmonic Paths Strip -->
     <div class="flex flex-col gap-1 pt-1">
-      <span class="font-label-sm text-[10px] text-outline uppercase tracking-wider">
+      <span class="font-label-sm text-[11px] text-outline uppercase tracking-wider">
         Itinéraires Harmoniques Alternatifs:
       </span>
       {#if bothLoaded}
-      <div class="grid grid-cols-3 gap-1 font-mono text-[10px]">
+      <div class="grid grid-cols-3 gap-1 font-mono text-[11px]">
         {#each routes as r}
           <div class="bg-surface-container-low px-2 py-1 rounded text-center text-on-surface-variant">
             <span class="block {r.cls} font-bold">{r.label}</span>
@@ -737,56 +744,56 @@ import { parseCamelot, relationFrom, affinityFrom, verdictFrom, intervalFrom, pi
       </div>
       {:else}
       <div class="rounded-lg bg-surface-container-low p-space-sm text-center text-outline text-[11px]">
-        En attente de pistes — Chargez un titre sur le Deck A et le Deck B pour activer les conseils de mixage de l'Oracle Acoustique.
+        En attente de pistes — Chargez un titre sur la Platine A et la Platine B pour activer les conseils de mixage de l'Oracle Acoustique.
       </div>
       {/if}
 
     {#if pivotInfo}
     <div class="mt-1 rounded-lg bg-surface-container-lowest p-space-sm border border-surface-variant/40">
       <div class="flex items-center justify-between gap-2">
-        <span class="font-label-sm text-[10px] text-primary uppercase tracking-wider">PONTS HARMONIQUES SUGGÉRÉS (CLÉ PIVOT {pivotInfo.pivotKey})</span>
-        <span class="font-mono text-[10px] text-outline uppercase shrink-0">{pivotInfo.targetBpm} BPM</span>
+        <span class="font-label-sm text-[11px] text-primary uppercase tracking-wider">PONTS HARMONIQUES SUGGÉRÉS (CLÉ PIVOT {pivotInfo.pivotKey})</span>
+        <span class="font-mono text-[11px] text-outline uppercase shrink-0">{pivotInfo.targetBpm} BPM</span>
       </div>
       {#if localBridges.length}
-        <div class="mt-1.5 flex items-center gap-1 text-[10px] font-label-sm font-bold uppercase tracking-widest text-emerald-300/90">
+        <div class="mt-1.5 flex items-center gap-1 text-[11px] font-label-sm font-bold uppercase tracking-widest text-emerald-300/90">
           <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#10b981]"></span>
           LIBRAIRIE LOCALE (library.db)
         </div>
         <div class="mt-1 flex flex-col gap-1">
           {#each localBridges as br (br.track.id)}
             <div class="flex items-center gap-2 bg-surface-container px-2 py-1 rounded border border-primary/30">
-              <button type="button" onclick={() => toggleLocalPreview(br)} class="shrink-0 text-[10px] w-6 h-6 rounded bg-surface-container-high text-primary font-bold hover:bg-primary/20">{mixerStore.isPreviewingFile(br.track.filePath || '') ? '❚❚' : '▶'}</button>
+              <button type="button" onclick={() => toggleLocalPreview(br)} class="shrink-0 text-[11px] w-6 h-6 rounded bg-surface-container-high text-primary font-bold hover:bg-primary/20">{mixerStore.isPreviewingFile(br.track.filePath || '') ? '❚❚' : '▶'}</button>
               <div class="min-w-0 flex-1">
-                <div class="text-[10px] text-on-surface font-semibold truncate">{br.track.title || br.track.filePath}</div>
-                <div class="text-[10px] text-outline truncate">PIVOT {br.pivot} • {br.bpm.toFixed(1)} BPM{br.duoA ? ' • ★A' : ''}{br.duoB ? ' • ★B' : ''}</div>
+                <div class="text-[11px] text-on-surface font-semibold truncate">{br.track.title || br.track.filePath}</div>
+                <div class="text-[11px] text-outline truncate">PIVOT {br.pivot} • {br.bpm.toFixed(1)} BPM{br.duoA ? ' • ★A' : ''}{br.duoB ? ' • ★B' : ''}</div>
               </div>
-              <span class="shrink-0 text-[10px] font-mono text-primary font-bold px-1.5 py-0.5 rounded bg-primary/10 border border-primary/30">{br.score}% PONT</span>
-              <button type="button" onclick={() => loadLocalBridge(br, 'A')} class="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-[#06423a] text-[#10b981] font-bold border border-[#10b981]/50 hover:bg-[#10b981] hover:text-black">→ A</button>
-              <button type="button" onclick={() => loadLocalBridge(br, 'B')} class="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-[#194f47]/50 text-[#00A3FF] font-bold border border-[#00A3FF]/50 hover:bg-[#00A3FF] hover:text-black">→ B</button>
+              <span class="shrink-0 text-[11px] font-mono text-primary font-bold px-1.5 py-0.5 rounded bg-primary/10 border border-primary/30">{br.score}% PONT</span>
+              <button type="button" onclick={() => loadLocalBridge(br, 'A')} class="shrink-0 text-[11px] px-1.5 py-0.5 rounded bg-[#06423a] text-[#10b981] font-bold border border-[#10b981]/50 hover:bg-[#10b981] hover:text-black">→ A</button>
+              <button type="button" onclick={() => loadLocalBridge(br, 'B')} class="shrink-0 text-[11px] px-1.5 py-0.5 rounded bg-[#194f47]/50 text-[#00A3FF] font-bold border border-[#00A3FF]/50 hover:bg-[#00A3FF] hover:text-black">→ B</button>
             </div>
           {/each}
         </div>
-        <div class="mt-1 border-t border-surface-variant/40 pt-1 text-[10px] text-outline uppercase font-label-sm tracking-widest">ou suggestions Deezer en repli :</div>
+        <div class="mt-1 border-t border-surface-variant/40 pt-1 text-[11px] text-outline uppercase font-label-sm tracking-widest">ou suggestions Deezer en repli :</div>
       {/if}
       {#if bridgeLoading}
-        <div class="text-[10px] text-outline italic py-1">Recherche Deezer…</div>
+        <div class="text-[11px] text-outline italic py-1">Recherche Deezer…</div>
       {:else if bridgeTracks.length}
         <div class="mt-1 flex flex-col gap-1">
           {#each bridgeTracks as track (track.id)}
             <div class="flex items-center gap-2 bg-surface-container px-2 py-1 rounded">
               {#if track.coverSmall}<img src={track.coverSmall} alt="" loading="lazy" class="w-8 h-8 rounded object-cover shrink-0" />{/if}
               <div class="min-w-0 flex-1">
-                <div class="text-[10px] text-on-surface font-semibold truncate">{track.title}</div>
-                <div class="text-[10px] text-outline truncate">{track.artist}</div>
+                <div class="text-[11px] text-on-surface font-semibold truncate">{track.title}</div>
+                <div class="text-[11px] text-outline truncate">{track.artist}</div>
               </div>
-              <button type="button" onclick={() => toggleBridgePreview(track.preview)} class="shrink-0 text-[10px] px-2 py-1 rounded bg-surface-container-high text-primary uppercase tracking-wide">
+              <button type="button" onclick={() => toggleBridgePreview(track.preview)} class="shrink-0 text-[11px] px-2 py-1 rounded bg-surface-container-high text-primary uppercase tracking-wide">
                 {activePreview === track.preview ? '■ Stop' : '▶ Play'}
               </button>
             </div>
           {/each}
         </div>
       {:else}
-        <div class="text-[10px] text-outline italic py-1">Aucun pont trouvé.</div>
+        <div class="text-[11px] text-outline italic py-1">Aucun pont trouvé.</div>
       {/if}
     </div>
     {/if}
@@ -808,7 +815,7 @@ import { parseCamelot, relationFrom, affinityFrom, verdictFrom, intervalFrom, pi
   {#if mixerStore.centerView !== 'organ'}
   <div class="flex items-center gap-1.5 mb-1" data-testid="mix-block-title">
     <span class="material-symbols-outlined text-[12px] text-[#edbf7a]" aria-hidden="true">tune</span>
-    <span class="font-label-sm text-[10px] font-bold uppercase tracking-widest text-[#b9a68c] whitespace-nowrap">{UI_LABELS.mixBlockTitle}</span>
+    <span class="font-label-sm text-[11px] font-bold uppercase tracking-widest text-[#b9a68c] whitespace-nowrap">{UI_LABELS.mixBlockTitle}</span>
     <span class="flex-1 h-px bg-[#4f4539]"></span>
   </div>
   {/if}
@@ -827,7 +834,7 @@ import { parseCamelot, relationFrom, affinityFrom, verdictFrom, intervalFrom, pi
        honnête quand le STOP est inactif (relevé sur la capture : STOP paraissait désactivé sans dire
        pourquoi, et un « — » inexpliqué fermait la rangée). -->
   <div class="mt-1.5 flex items-center gap-2 bg-surface-container-lowest rounded-lg border border-surface-variant/40 p-1.5" data-testid="mix-block-automix">
-    <span class="font-label-sm text-[10px] font-bold uppercase tracking-widest text-[#edbf7a] shrink-0">{UI_LABELS.mixAutoMix}</span>
+    <span class="font-label-sm text-[11px] font-bold uppercase tracking-widest text-[#edbf7a] shrink-0">{UI_LABELS.mixAutoMix}</span>
     <div class="flex items-center gap-0.5 shrink-0">
       <button
         type="button"
@@ -835,7 +842,7 @@ import { parseCamelot, relationFrom, affinityFrom, verdictFrom, intervalFrom, pi
         aria-pressed={mixerStore.autoMixBars === 8}
         aria-label={UI_LABELS.mixAutoMixBars(8)}
         title={`${UI_LABELS.mixAutoMixBars(8)} — durée de la transition automatique`}
-        class="px-2 py-0.5 rounded text-[10px] font-label-sm font-bold uppercase tracking-wider whitespace-nowrap tabular-nums transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#edbf7a] {mixerStore.autoMixBars === 8 ? 'bg-primary/20 text-primary border border-primary/60 shadow-sm' : 'bg-surface-low text-[#b9a68c] hover:text-on-surface-variant border border-surface-container-high'}"
+        class="px-2 py-0.5 rounded text-[11px] font-label-sm font-bold uppercase tracking-wider whitespace-nowrap tabular-nums transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#edbf7a] {mixerStore.autoMixBars === 8 ? 'bg-primary/20 text-primary border border-primary/60 shadow-sm' : 'bg-surface-low text-[#b9a68c] hover:text-on-surface-variant border border-surface-container-high'}"
       >8 MES</button>
       <button
         type="button"
@@ -843,7 +850,7 @@ import { parseCamelot, relationFrom, affinityFrom, verdictFrom, intervalFrom, pi
         aria-pressed={mixerStore.autoMixBars === 16}
         aria-label={UI_LABELS.mixAutoMixBars(16)}
         title={`${UI_LABELS.mixAutoMixBars(16)} — durée de la transition automatique`}
-        class="px-2 py-0.5 rounded text-[10px] font-label-sm font-bold uppercase tracking-wider whitespace-nowrap tabular-nums transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#edbf7a] {mixerStore.autoMixBars === 16 ? 'bg-primary/20 text-primary border border-primary/60 shadow-sm' : 'bg-surface-low text-[#b9a68c] hover:text-on-surface-variant border border-surface-container-high'}"
+        class="px-2 py-0.5 rounded text-[11px] font-label-sm font-bold uppercase tracking-wider whitespace-nowrap tabular-nums transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#edbf7a] {mixerStore.autoMixBars === 16 ? 'bg-primary/20 text-primary border border-primary/60 shadow-sm' : 'bg-surface-low text-[#b9a68c] hover:text-on-surface-variant border border-surface-container-high'}"
       >16 MES</button>
     </div>
     <button
@@ -852,20 +859,21 @@ import { parseCamelot, relationFrom, affinityFrom, verdictFrom, intervalFrom, pi
       disabled={!mixerStore.deckA.filePath || !mixerStore.deckB.filePath}
       aria-pressed={mixerStore.autoMixActive}
       aria-label={mixerStore.autoMixActive ? 'AUTO-MIX en cours' : UI_LABELS.mixAutoMixTarget(mixerStore.crossfader < 50 ? 'B' : 'A')}
-      class="flex-1 flex items-center justify-center gap-1 rounded px-2 py-1 text-[10px] font-label-sm font-bold uppercase tracking-wider whitespace-nowrap transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#edbf7a] {mixerStore.autoMixActive ? 'bg-primary/25 text-primary border border-primary/60 shadow-[0_0_12px_rgba(237,191,122,0.5)] animate-pulse cursor-default' : 'border border-[#8c6d3f]/70 bg-[#1a1410] text-[#edbf7a] hover:border-[#edbf7a]/70 shadow-[inset_0_1px_0_rgba(255,221,176,0.08)]'} disabled:opacity-40 disabled:cursor-not-allowed"
+      class="flex-1 max-w-[280px] flex items-center justify-center gap-1 rounded px-2 py-1 text-[11px] font-label-sm font-bold uppercase tracking-wider whitespace-nowrap transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#edbf7a] {mixerStore.autoMixActive ? 'bg-primary/25 text-primary border border-primary/60 shadow-[0_0_12px_rgba(237,191,122,0.5)] animate-pulse cursor-default' : 'border border-[#8c6d3f]/70 bg-[#1a1410] text-[#edbf7a] hover:border-[#edbf7a]/70 shadow-[inset_0_1px_0_rgba(255,221,176,0.08)]'} disabled:opacity-40 disabled:cursor-not-allowed"
     >
       <span>{mixerStore.autoMixActive ? (mixerStore.autoMashupActive ? '⇄ AUTO-MASHUP (50/50)' : '⇄ AUTO-MIX EN COURS') : `⇄ ${UI_LABELS.mixAutoMixTarget(mixerStore.crossfader < 50 ? 'B' : 'A')}`}</span>
     </button>
+    <span class="flex-1 min-w-[8px]"></span>
     <button
       type="button"
       onclick={() => mixerStore.cancelAutoMix()}
       disabled={!mixerStore.autoMixActive}
       title={mixerStore.autoMixActive ? 'Interrompre la transition automatique en cours' : `${UI_LABELS.mixStop} — inactif : aucun AUTO-MIX en cours`}
       aria-label={mixerStore.autoMixActive ? 'Interrompre la transition automatique' : 'Arrêt AUTO-MIX — inactif'}
-      class="px-2 py-1 rounded text-[10px] font-label-sm font-bold uppercase tracking-wider whitespace-nowrap border border-[#ffb4ab]/50 text-[#ffb4ab] hover:bg-[#ffb4ab]/10 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#ffb4ab]"
+      class="px-2 py-1 rounded text-[11px] font-label-sm font-bold uppercase tracking-wider whitespace-nowrap border border-[#ffb4ab]/50 text-[#ffb4ab] hover:bg-[#ffb4ab]/10 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#ffb4ab]"
     >{UI_LABELS.mixStop}</button>
     <span
-      class="font-label-sm text-[10px] font-mono text-primary tabular-nums w-9 text-right shrink-0"
+      class="font-label-sm text-[11px] font-mono text-primary tabular-nums w-9 text-right shrink-0"
       title={mixerStore.autoMixActive ? `Progression de la transition : ${Math.round(mixerStore.autoMixProgress * 100)} %` : 'Progression AUTO-MIX — inactive'}
       aria-label={mixerStore.autoMixActive ? `Progression ${Math.round(mixerStore.autoMixProgress * 100)} pour cent` : 'Progression AUTO-MIX inactive'}
     >

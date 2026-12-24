@@ -126,59 +126,76 @@ test('orientation : verticale dès que la partition déborde, mémorisée entre 
   assert.equal(PREVIEW_MODE_KEY, 'alchemix.arrangementEditor.orientation', 'clé de préférence stable');
 });
 
-test('modale : typographie agrandie et cartes aérées', () => {
-  const tiny = MODAL.match(/text-\[(9|10)px\]|font-size:\s*(9|10)px/g) ?? [];
-  assert.deepEqual(tiny, [], 'aucun texte en 9/10 px');
-  assert.ok(MODAL.includes('text-[16px] font-bold uppercase tracking-widest text-[#edbf7a]'), 'titre de la modale à 16 px');
-  assert.ok(MODAL.includes('text-[15px] font-bold uppercase tracking-wider text-emerald-300'), 'nom du morceau A lisible (15 px)');
-  assert.ok(MODAL.includes('text-[15px] font-bold uppercase tracking-wider text-[#00A3FF]'), 'nom du morceau B lisible (15 px)');
-  assert.ok(MODAL.includes('class="vz-bar-chip"') && MODAL.includes('font-size: 14px'), 'mesure en 14 px mono');
-  assert.ok(MODAL.includes('class="vz-bar-input"') && MODAL.includes('aria-label={`Mesure du bloc ${i + 1}`}'), 'mesure éditable dans la même pastille');
-  assert.ok(MODAL.includes('class="vz-dur-chip"'), 'durée calculée dans la même pastille que la mesure');
-  assert.ok(/\.vz-pill\s*\{[^}]*min-height:\s*34px/s.test(MODAL), 'pastilles de stems hautes de 34 px');
-  assert.ok(/\.vz-pill\s*\{[^}]*font-size:\s*13px/s.test(MODAL), 'libellés de pastilles à 13 px gras');
-  assert.ok(/\.vz-editor-block\s*\{[^}]*gap:\s*8px/s.test(MODAL), 'cartes de blocs aérées (gap 8 px)');
-  assert.ok(/\.vz-editor-block\s*\{[^}]*padding:\s*10px 11px/s.test(MODAL), 'cartes de blocs respirantes');
+test('modale : typographie agrandie et rangées aérées (ALC-385)', () => {
+  // Aucun texte sous 11 px dans toute la modale : la règle du projet tient aussi pour l'éditeur.
+  const tiny = MODAL.match(/text-\[(8|9|10)px\]|font-size:\s*(8|9|10)px/g) ?? [];
+  assert.deepEqual(tiny, [], 'aucun texte sous 11 px');
+  // Titre de la modale à 16 px, comme avant la refonte.
+  assert.ok(/\.vz-title\s*\{[^}]*font-size:\s*16px/s.test(MODAL), 'titre de la modale à 16 px');
+  // Contexte des deux platines : une ligne, les mêmes couleurs que les pistes.
+  assert.ok(/\.vz-ctx\s*\{[^}]*font-size:\s*12px/s.test(MODAL), 'noms des morceaux à 12 px');
+  assert.ok(MODAL.includes('A · {meta.titleA || \'—\'}') && MODAL.includes('B · {meta.titleB || \'—\'}'), 'les deux platines nommées');
+  // Mesure lisible et éditable dans la même pastille.
+  assert.ok(MODAL.includes('class="vz-bar-chip"') && /\.vz-bar-input\s*\{[^}]*font-size:\s*16px/s.test(MODAL), 'mesure en 16 px mono');
+  assert.ok(MODAL.includes('aria-label={`Mesure du bloc ${i + 1}`}'), 'mesure éditable dans la même pastille');
+  assert.ok(MODAL.includes('class="vz-dur"'), 'durée calculée sous la mesure');
+  // Pastilles : cible confortable et libellé à 11 px (le mot porte le sens, plus de pictogramme).
+  assert.ok(/\.vz-pill\s*\{[^}]*height:\s*26px/s.test(MODAL), 'pastilles hautes de 26 px');
+  assert.ok(/\.vz-pill\s*\{[^}]*font-size:\s*11px/s.test(MODAL), 'libellés de pastilles à 11 px');
+  // Rangées aérées, une seule grille.
+  assert.ok(/\.vz-list\s*\{[^}]*gap:\s*5px/s.test(MODAL), 'rangées espacées de 5 px');
+  // ALC-422 : hauteur minimale des rangées portée à ≈ 66 px, padding d'un cran plus large.
+  assert.ok(/\.vz-row\s*\{[^}]*min-height:\s*66px/s.test(MODAL), 'rangées aérées en hauteur');
+  assert.ok(/\.vz-row\s*\{[^}]*padding:\s*8px 10px/s.test(MODAL), 'rangées respirantes');
   assert.ok(MODAL.includes('title={titleDraft ||'), 'titre complet disponible au survol');
 });
 
-test('chronologie verticale par défaut : ligne par bloc, moitiés A / B, repères de lecture', () => {
-  assert.ok(MODAL.includes("let previewMode = $state<'vertical' | 'horizontal'>('vertical')"), 'vertical par défaut');
-  assert.ok(MODAL.includes('data-testid={`preview-mode-${mode.id}`}') && MODAL.includes('aria-pressed={previewMode === mode.id}'), 'bascule accessible');
-  assert.ok(MODAL.includes('setPreviewMode(mode.id)') && MODAL.includes('storePreviewMode(mode)'), 'choix appliqué puis mémorisé');
-  assert.ok(MODAL.includes('data-testid="preview-vertical"') && MODAL.includes('data-testid="preview-vertical-scroll"'), 'canevas vertical et sa fenêtre de défilement');
-  assert.ok(MODAL.includes('style="top:{row.topPx}px; height:{row.heightPx}px"'), 'position et hauteur posées depuis la loi pure');
-  assert.ok(MODAL.includes('{#each vertical.ticks as tick (tick.bar)}') && MODAL.includes('class="vz-tick-label">M{tick.bar}<'), 'règle de temps graduée');
-  assert.ok(MODAL.includes('class="vz-half {side.tone}"') && MODAL.includes('class="vz-row-gutter"'), 'gouttière et moitiés Platine A / Platine B');
-  assert.ok(MODAL.includes("function halfOf(span: ArrangementBlockSpan, deck: 'A' | 'B')"), 'une seule fonction décrit le contenu d’une moitié');
-  assert.ok(MODAL.includes('data-testid={`preview-half-${side.deck}-${row.bar}`}') && MODAL.includes("data-voice={half.voice ? 'true' : 'false'}"), 'état vocal exposé par moitié');
-  assert.ok(MODAL.includes('data-testid={`preview-filter-${side.deck}-${row.bar}`}') && MODAL.includes('{half.filter.toUpperCase()}'), 'badge HPF/LPF sur la ligne');
-  assert.ok(MODAL.includes('class="vz-row-clock"') && MODAL.includes('arrangementClock(barsBefore * barSeconds)'), 'horloge de départ du bloc, issue de la loi pure');
-  assert.ok(MODAL.includes('data-testid={`preview-breath-${row.bar}`}') && MODAL.includes('>Respiration</span>'), 'une respiration se NOMME, elle n’est pas un vide');
-  assert.ok(MODAL.includes('class="vz-vert-fade"') && MODAL.includes('hiddenBelow > 0') && MODAL.includes('data-testid="preview-more"'), 'blocs hors champ comptés et signalés');
-  assert.ok(MODAL.includes('hiddenBelow > 1 ? \'s\' : \'\'') && MODAL.includes('class="vz-vert-more"'), 'compteur de blocs hors champ accordé au nombre');
-  assert.ok(MODAL.includes('new ResizeObserver(() => (viewportPx = el.clientHeight))') && MODAL.includes('onscroll={() => (scrollTop = verticalScroll?.scrollTop ?? 0)}'), 'fenêtre visible mesurée, jamais devinée');
-  assert.ok(MODAL.includes('onclick={() => focusBlock(row.index)}') && MODAL.includes('el.scrollIntoView({ block: \'nearest\' })'), 'clic sur une ligne → carte mise en évidence et défilée');
-  assert.ok(MODAL.includes('function onRowKey(event: KeyboardEvent, position: number)') && MODAL.includes("event.key === 'ArrowDown'") && MODAL.includes("event.key === 'Home'"), 'parcours clavier ↑/↓/Début/Fin');
-  assert.ok(MODAL.includes('tabindex={activeIndex === row.index ? 0 : -1}') && MODAL.includes('role="button"'), 'tabindex mouvant sur une ligne réellement interactive');
-  assert.ok(MODAL.includes('data-testid="preview-chrono"'), 'vue horizontale conservée (aucune capacité retirée)');
+test('chronologie verticale par défaut : la mini-carte et une rangée par bloc (ALC-385)', () => {
+  // La vue n'est plus une colonne : c'est une carte de tout le mashup, plus un repère de défilement.
+  assert.ok(MODAL.includes('class="vz-strip"') && MODAL.includes('class="vz-map"'), 'mini-carte présente');
+  assert.ok(MODAL.includes('{#each spans as span (span.index)}') && MODAL.includes('style="flex:{Math.max(1, span.bars)} 1 0%"'), 'segments proportionnels à la durée réelle');
+  assert.ok(MODAL.includes('data-k={kind}') && MODAL.includes('MAP_LEGEND'), 'cinq états lisibles, décidés par la loi');
+  assert.ok(MODAL.includes('onclick={() => selectFromMap(span.index)}'), 'la carte commande la sélection ET le surlignage');
+  assert.ok(MODAL.includes('data-active={activeIndex === span.index'), 'le bloc choisi est repéré sur la carte');
+  // Une rangée = un bloc : mesure, titre, Platine A, Platine B dans la même grille.
+  assert.ok(MODAL.includes('class="vz-meas"') && MODAL.includes('class="vz-label-cell"') && (MODAL.match(/class="vz-deck-cell /g) ?? []).length === 1, 'quatre cellules, deux platines rendues par la même boucle');
+  // ALC-422 : une seule grille — en-tête ET rangée partagent le même gabarit, gouttière centrale de
+  // 16 px comprise. C'est ce qui fait tomber les colonnes exactement les unes sous les autres.
+  assert.ok(
+    (MODAL.match(/grid-template-columns: 84px minmax\(240px, 1\.4fr\) minmax\(240px, 1fr\) 16px minmax\(240px, 1fr\) 60px/g) ?? []).length === 2,
+    'une seule grille, celle des en-têtes ET des rangées'
+  );
+  assert.ok(/\.vz-cols \{[^}]*position: sticky/s.test(MODAL), 'en-tête collant DANS la liste : l’alignement ne dépend plus de la gouttière');
+  // L'horloge de départ vient de la loi, pas d'une constante recopiée.
+  assert.ok(MODAL.includes('spanClocks') && MODAL.includes('arrangementClock(barsBefore * barSeconds)'), 'horloge de départ issue de la loi pure');
+  // Une seule fenêtre de défilement : c'est la fin du problème « gauche ↔ droite ».
+  assert.equal((MODAL.match(/class="vz-list"/g) ?? []).length, 1, 'un seul conteneur défilant');
+  assert.ok(!MODAL.includes('data-testid="preview-vertical"') && !MODAL.includes('data-testid="preview-chrono"'), 'plus de seconde vue à synchroniser');
 });
 
-test('polissage : plus de doublons, états lisibles, actions secondaires discrètes', () => {
-  const badges = MODAL.split('Zéro chevauchement vocal').length - 1;
-  assert.equal(badges, 1, 'un seul verdict affiché : celui du panneau');
-  assert.ok(MODAL.includes('Anti-chevauchement') && MODAL.includes('aria-label="Éviter le chevauchement vocal"'), 'le contrôle d’en-tête reste nommé sans répéter la phrase');
-  assert.ok(MODAL.includes('class="venezia-key vz-del h-7 w-7 shrink-0"') && MODAL.includes('.vz-editor-block:hover .vz-del'), 'suppression discrète au repos, rouge au survol/focus');
-  assert.ok(MODAL.includes("data-state={row.deck === 'A' ? block.filterA : block.filterB}") && MODAL.includes(".vz-editor-select[data-state='hpf']"), 'filtre neutre au repos, ambre une fois actif');
-  assert.ok(MODAL.includes('class="vz-swatch a"') && MODAL.includes('class="vz-legend-item'), 'légende de couleurs collée aux données');
-  assert.ok(!MODAL.includes('class="vz-deck-name {row.tone}"'), 'plus de « Platine A/B » répété dans chaque carte');
-  assert.ok(MODAL.includes('ligne émeraude = Platine A') && MODAL.includes('ligne bleue = Platine B'), 'la correspondance couleur ↔ platine est expliquée une fois');
-  assert.ok(MODAL.includes('border: 1px dashed #8c6d3f'), 'creux de respiration contrasté (liseré ≥ 3:1), jamais noir sur noir');
-  assert.ok(MODAL.includes('.vz-swatch.rest { background: repeating-linear-gradient(45deg, #4a3c2a'), 'hachurage « respiration » à deux tons discernables (≥ 1,7:1, était 1,2:1)');
-  // ALC-346ter : la vision graphique déborderait du panneau (moitiés B rognées) si la note restait
-  // en `white-space: nowrap` : son minimum de contenu vaut 1084 px et les colonnes ne cèdent pas.
-  assert.ok(MODAL.includes('.vz-note { white-space: normal'), 'la note pédagogique se replie au lieu d’imposer sa largeur');
-  assert.equal((MODAL.match(/flex min-h-0 min-w-0 flex-col/g) ?? []).length, 2, 'les deux colonnes du corps peuvent céder (min-w-0)');
+test('polissage : plus de doublons, états lisibles, actions secondaires discrètes (ALC-385)', () => {
+  // Un seul verdict de chevauchement, et un seul : celui de la bande de commande.
+  // ALC-385 : le verdict séparé disparaît — l'alerte de chevauchement vit DANS l'interrupteur.
+  assert.ok(!MODAL.includes('Zéro chevauchement vocal'), 'plus de second verdict à côté de l’interrupteur');
+  assert.ok(MODAL.includes('aria-label="Anti-chevauchement vocal"') && MODAL.includes("data-alert={summary.overlapBars > 0"), 'l’interrupteur porte le nom ET l’alerte');
+  // Suppression discrète au repos, rouge au survol.
+  assert.ok(MODAL.includes('class="vz-act danger"') && MODAL.includes('.vz-act.danger:hover { color: #ffb4ab;'), 'suppression discrète au repos, rouge au survol');
+  assert.ok(MODAL.includes('class="vz-act"') && MODAL.includes('Dupliquer le bloc'), 'duplication à côté de la suppression, même discrétion');
+  // Filtre : neutre au repos, coloré une fois actif — la même loi qu'avant.
+  // ALC-422 : l'état vient de la loi (`filterInfoOf` → type borné `none | hpf | lpf`), et le détail
+  // chiffré s'affiche sous le bouton.
+  assert.ok(MODAL.includes('data-state={f.type}') && MODAL.includes(".vz-filter[data-state='hpf']"), 'filtre neutre au repos, teinté une fois actif');
+  assert.ok(MODAL.includes('class="vz-filter-detail"'), 'fréquence et rampe réelles sous le micro-bouton');
+  assert.ok(MODAL.includes('onclick={() => cycleFilter(i, row.deck)}') && !MODAL.includes('<select'), 'micro-bouton cyclique, plus de menu');
+  // Une seule légende de couleurs, collée à la mini-carte.
+  assert.ok(MODAL.includes('class="vz-swatch {item.kind}"') && MODAL.includes('class="vz-legend"'), 'légende unique, dérivée de MAP_LEGEND');
+  assert.ok(!MODAL.includes('vz-deck-name'), 'plus de « Platine A/B » répété dans chaque rangée');
+  // La respiration se lit comme la légende : une trame, pas un vide.
+  assert.ok(MODAL.includes('data-k={kind}') && MODAL.includes('mapSegmentKind('), 'cinq états de segment, décidés par la loi');
+  assert.ok(MODAL.includes("repeating-linear-gradient(45deg, #241d16 0 3px"), 'trame de respiration à deux tons discernables');
+  assert.ok(MODAL.includes("[data-k='sil']") && MODAL.includes("data-silent={contentOf(i) === 'silence'"), 'silence tramé, pastilles toujours actives');
+  // Aucun texte secondaire ne doit plus imposer sa largeur : la modale n'a plus de note pédagogique.
+  assert.ok(!MODAL.includes('vz-note'), 'plus de note de bas de colonne');
 });
 
 test('JSON : à la demande seulement, export conservé en pied de modale', () => {

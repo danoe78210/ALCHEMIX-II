@@ -3,9 +3,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   computeBarEnergyMap,
+  computeVocalSpans,
   DEFAULT_BLOCK_BARS,
   MAX_BLOCKS,
+  MAX_VOCAL_SPANS,
+  VOCAL_ACTIVITY_THRESHOLD,
   type BarEnergyBlock,
+  type VocalSpan,
 } from '$lib/utils/barEnergyMap';
 
 /** Construit une enveloppe d'un échantillon par bloc (valeur constante par bloc). */
@@ -141,4 +145,105 @@ test('ALC-298 : tous les champs IPC sortent en entiers (bug `expected u8`, flott
 
   // La valeur produite pour le premier bloc du stem `vocals` (2.18276 avant arrondi) vaut 2.
   assert.equal(blocks[0].vocals, 2);
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════
+// ALC-412 — plages chantées réelles (`computeVocalSpans`), résolution d'UNE mesure.
+// L'enveloppe est construite à un échantillon par mesure : `durationSec = mesures × barSec` et
+// `env.length = mesures`, donc chaque fenêtre de mesure tombe exactement sur un échantillon.
+// bpm 120 → barSec = 2 s.
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════
+
+/** Enveloppe « une valeur par mesure » (bpm 120 → 2 s la mesure). */
+function envPerBar(values: number[]): { bpm: number; durationSec: number; stemEnvelopes: { vocals: Float32Array } } {
+  return {
+    bpm: 120,
+    durationSec: values.length * 2,
+    stemEnvelopes: { vocals: Float32Array.from(values) },
+  };
+}
+
+function assertSpansShape(spans: VocalSpan[]): void {
+  for (const s of spans) {
+    assert.ok(Number.isInteger(s.startBar), `startBar non entier: ${s.startBar}`);
+    assert.ok(Number.isInteger(s.endBar), `endBar non entier: ${s.endBar}`);
+    assert.ok(s.startBar >= 1, `startBar < 1: ${s.startBar}`);
+    assert.ok(s.endBar >= s.startBar, `endBar < startBar: ${s.endBar} < ${s.startBar}`);
+  }
+  for (let i = 1; i < spans.length; i++) {
+    assert.ok(spans[i].startBar > spans[i - 1].endBar, 'plages triées et disjointes');
+  }
+}
+
+test('ALC-412 : deux strophes séparées par un silence de 4 mesures → exactement 2 plages', () => {
+  // Mesures 1..4 chantées, 5..8 muettes, 9..16 chantées.
+  const spans = computeVocalSpans(envPerBar([1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1]));
+  assert.deepEqual(spans, [
+    { startBar: 1, endBar: 4 },
+    { startBar: 9, endBar: 16 },
+  ]);
+  assertSpansShape(spans);
+  assert.ok(VOCAL_ACTIVITY_THRESHOLD >= 1 && VOCAL_ACTIVITY_THRESHOLD < 100);
+});
+
+test('ALC-412 : une micro-respiration de 1 mesure ne coupe pas la phrase (fusion)', () => {
+  // Une seule mesure muette en 5 : la phrase reste 1..8.
+  const merged = computeVocalSpans(envPerBar([1, 1, 1, 1, 0, 1, 1, 1, 1, 1]));
+  assert.deepEqual(merged, [{ startBar: 1, endBar: 10 }]);
+  // Deux mesures muettes en revanche séparent bien deux plages (respiration réelle).
+  const split = computeVocalSpans(envPerBar([1, 1, 1, 1, 0, 0, 1, 1, 1, 1]));
+  assert.deepEqual(split, [
+    { startBar: 1, endBar: 4 },
+    { startBar: 7, endBar: 10 },
+  ]);
+  assertSpansShape(split);
+});
+
+test('ALC-412 : seuil d’activité — sous 18 % du pic, une mesure n’est pas chantée', () => {
+  // Pic à 1 → une mesure à 0,17 du pic est sous le seuil ; à 0,19 elle est au-dessus.
+  const below = computeVocalSpans(envPerBar([1, 0.17, 0.17, 1]));
+  assert.deepEqual(below, [
+    { startBar: 1, endBar: 1 },
+    { startBar: 4, endBar: 4 },
+  ]);
+  const above = computeVocalSpans(envPerBar([1, 0.19, 0.19, 1]));
+  assert.deepEqual(above, [{ startBar: 1, endBar: 4 }]);
+});
+
+test('ALC-412 : signal silencieux, enveloppe absente, vide ou nulle → tableau vide (jamais d’erreur)', () => {
+  assert.deepEqual(computeVocalSpans(envPerBar([0, 0, 0, 0, 0, 0, 0, 0])), []);
+  assert.deepEqual(computeVocalSpans({ bpm: 120, durationSec: 32 }), []);
+  assert.deepEqual(computeVocalSpans({ bpm: 120, durationSec: 32, stemEnvelopes: { vocals: [] } }), []);
+  assert.deepEqual(computeVocalSpans({ bpm: 120, durationSec: 0, stemEnvelopes: { vocals: [1, 1] } }), []);
+  assert.deepEqual(computeVocalSpans({ bpm: 120, durationSec: -3, stemEnvelopes: { vocals: [1, 1] } }), []);
+  // Le repli `fallbackEnvelope` (waveform globale) n'est JAMAIS utilisé : il ne dit rien de la voix.
+  assert.deepEqual(
+    computeVocalSpans({ bpm: 120, durationSec: 32, fallbackEnvelope: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1] }),
+    []
+  );
+});
+
+test('ALC-412 : mesures ENTIÈRES >= 1 et plafond de 32 plages sur un signal tout chanté', () => {
+  const long = computeVocalSpans(envPerBar(Array.from({ length: 4000 }, () => 1)));
+  assert.equal(long.length, 1, 'un seul bloc chanté continu');
+  assert.deepEqual(long, [{ startBar: 1, endBar: 4000 }]);
+  assertSpansShape(long);
+
+  // 40 plages disjointes (1 mesure chantée / 3 muettes) → plafonné à 32, premières conservées.
+  const stutter = Array.from({ length: 160 }, (_, i) => (i % 4 === 0 ? 1 : 0));
+  const capped = computeVocalSpans(envPerBar(stutter));
+  assert.equal(capped.length, MAX_VOCAL_SPANS);
+  assert.equal(MAX_VOCAL_SPANS, 32);
+  assert.deepEqual(capped[0], { startBar: 1, endBar: 1 });
+  assert.equal(capped[31].startBar, 125);
+  assertSpansShape(capped);
+
+  // bpm non fini ou nul → repli 120 sans division par zéro.
+  const fallbackBpm = computeVocalSpans({
+    bpm: Number.NaN,
+    durationSec: 16,
+    stemEnvelopes: { vocals: [1, 1, 1, 1, 1, 1, 1, 1] },
+  });
+  assert.deepEqual(fallbackBpm, [{ startBar: 1, endBar: 8 }]);
+  assertSpansShape(fallbackBpm);
 });

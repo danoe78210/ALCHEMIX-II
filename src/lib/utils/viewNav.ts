@@ -1,7 +1,10 @@
 // ALC-191 : navigation centrale du guide Mashup — logique PURE, testable sous `node --test`
 // (le store Svelte 5, runes, n'est pas importable sous Node). Le store délègue ici.
 
-export type CenterModuleId = 'camelot' | 'library' | 'organ' | 'beatgrid' | 'stems' | 'fx_rack' | 'live_mix';
+// ALC-480 : 'wave_studio' remplace 'beatgrid' dans la NAVIGATION VISIBLE. L'identifiant 'beatgrid'
+// reste dans le type (la vue et son code sont gelés, intacts) mais n'est plus un cran du Barillet :
+// aucun onglet, aucun raccourci, aucun renvoi automatique ne le propose.
+export type CenterModuleId = 'camelot' | 'library' | 'organ' | 'wave_studio' | 'beatgrid' | 'stems' | 'fx_rack' | 'live_mix';
 export type CenterView = CenterModuleId | 'guide';
 export type GuideTab = 'camelot' | 'beatgrid' | 'library' | 'stems';
 
@@ -19,7 +22,7 @@ export const CENTER_MODULES: readonly CenterModule[] = [
   { id: 'camelot', index: '01', label: 'ROUE DE CAMELOT', shortLabel: 'CAMELOT' },
   { id: 'library', index: '02', label: 'LIBRAIRIE', shortLabel: 'LIBRAIRIE' },
   { id: 'organ', index: '03', label: 'ORGUE DE BARBARIE', shortLabel: 'ORGUE' },
-  { id: 'beatgrid', index: '04', label: 'BEATGRID', shortLabel: 'BEATGRID' },
+  { id: 'wave_studio', index: '04', label: 'WAVE STUDIO', shortLabel: 'WAVE STUDIO' },
   { id: 'stems', index: '05', label: 'STEMS IA', shortLabel: 'STEMS IA' },
   { id: 'fx_rack', index: '06', label: 'RACK FX', shortLabel: 'RACK FX' },
   { id: 'live_mix', index: '07', label: 'MIX LIVE', shortLabel: 'MIX LIVE' },

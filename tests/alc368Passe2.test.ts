@@ -56,7 +56,10 @@ test('ALC-368 §3.2 — la colonne du registre porte le double codage et les tro
   assert.ok(ROLL.includes('min="-24"') && ROLL.includes('max="6"'), 'bornes du volume en dB');
   // Valeurs exactes de la maquette pour les deux touches.
   const msCss = ROLL.slice(ROLL.indexOf('.vz-reg-ms {'), ROLL.indexOf(".vz-reg-ms[aria-pressed='true']"));
-  assert.ok(msCss.includes('padding: 2px 6px;') && msCss.includes('font-size: 11px;'), 'M / S : padding 2 px 6 px, corps 11 px');
+  // ALC-389 : M et S deviennent des cibles de 24 px (WCAG 2.2 AA) — le padding de 2/6 px les
+  // laissait à ~18 px de haut, sous le seuil tactile.
+  assert.ok(msCss.includes('width: 24px;') && msCss.includes('height: 24px;'), 'M / S : cible de 24 px');
+  assert.ok(msCss.includes('font-size: 11px;'), 'M / S : corps 11 px conservé');
   assert.ok(ROLL.includes(".vz-reg-ms[aria-pressed='true'] { background: #8c6a2f; color: #0e0b09;"), 'état actif laiton sur fond sombre');
 });
 
@@ -106,11 +109,19 @@ test('ALC-368 §1 — recalage sur les valeurs exactes de la maquette', () => {
 test('ALC-368 §2.2 — le chrono de la Platine B ne peut plus se tronquer', () => {
   assert.ok(DECK_B.includes('class="rounded-lg min-w-0 shrink-0 whitespace-nowrap tabular-nums'), 'conteneur borné, insécable, chiffres tabulaires');
   // ALC-375 : le volume passe par la loi PARTAGÉE (même unité, même signe, même virgule partout).
-  assert.ok(DECK_B.includes('const volumeDisplay = $derived(deckVolumeDbText(deck.volumeDb));'), 'volume exprimé en dB par la loi unique');
+  // ALC-428 : le volume se règle au POTENTIOMÈTRE et s'écrit toujours par la loi unique ALC-375 —
+  // `deckVolumeDbText` est passée au composant, aucune vue ne reformate « +3.0 dB » à la main.
+  assert.ok(DECK_B.includes('valueText={deckVolumeDbText}'), 'volume exprimé en dB par la loi unique');
+  assert.ok(!/volumeDb\.toFixed\(1\)/.test(DECK_B), 'aucun format de volume recopié dans la vue');
   // Le BPM effectif n’est plus répété sur la façade : il reste sur la pastille, le pitch garde son infobulle.
   // Le BPM effectif reste sur la pastille de façade ; la rangée de PITCH n'en porte plus aucun, et la
   // seule autre occurrence est l'étiquette de tag ID3 (donnée de source, pas un afficheur).
   assert.ok(!/pitchPercent >= 0 \? '\+' : ''\}\{deck\.pitchPercent\}% \(\{effectiveBpm/.test(DECK_B), 'la rangée de pitch ne répète plus le BPM');
-  assert.equal((DECK_B.match(/effectiveBpm\.toFixed\(1\)\} BPM/g) ?? []).length, 2, 'façade (1) + étiquette ID3 (1), aucune autre');
-  assert.ok(DECK_B.includes('title={deck.filePath ? `Pitch ${deck.pitchPercent >= 0 ? \'+\' : \'\'}${deck.pitchPercent} % · ${deck.baseBpm.toFixed(1)} → ${effectiveBpm.toFixed(1)} BPM`'), 'la chaîne base → effectif reste accessible en infobulle');
+  // Exactement DEUX sites, tous deux assumés : la pastille de façade et l'infobulle du potentiomètre
+  // de cadence (ALC-428). La rangée de réglage elle-même n'écrit plus jamais le BPM.
+  assert.equal((DECK_B.match(/effectiveBpm\.toFixed\(1\)\} BPM/g) ?? []).length, 2, 'pastille + infobulle du pot, aucune autre');
+  // ALC-428 : la chaîne base → effectif n'est pas perdue — elle est l'infobulle du potentiomètre de
+  // cadence, et c'est le composant partagé qui la rend (`title={hint}`).
+  assert.match(DECK_B, /hint=\{deck\.filePath[\s\S]{0,220}?\$\{deck\.baseBpm\.toFixed\(1\)\} → \$\{effectiveBpm\.toFixed\(1\)\} BPM/, 'la chaîne base → effectif reste accessible');
+  assert.ok(src('components/VzPot.svelte').includes('title={hint}'), 'l’infobulle est rendue par le composant');
 });

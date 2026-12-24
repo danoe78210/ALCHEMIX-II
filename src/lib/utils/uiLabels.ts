@@ -2,7 +2,7 @@
  * ALC-354 : DICTIONNAIRE UNIQUE DES LIBELLÉS — une seule entrée par texte visible de l'interface.
  *
  * Raison d'être : l'audit du 15 déc. 2026 (capture 1772×1372, vue 03 • ORGUE) a montré du FR et de
- * l'EN dans la MÊME zone — « MASTER CLOCK SYNC » à côté de « MOTEUR AUDIO · PRÊT », « CLÉ A minor »
+ * l'EN dans la MÊME zone — « MASTER CLOCK SYNC » (devenu « HORLOGE MAÎTRE ») à côté de « MOTEUR AUDIO · PRÊT », « CLÉ A minor »
  * à côté de « CLÉ CAMELOT 8A · Mineur », « POWER OFF », et une trace technique « playStream OK ·
  * rate=0.5 ». Toute chaîne visible ajoutée ou modifiée passe par ici : changer une formulation ne
  * demande alors qu'une édition, et aucun composant ne réinvente sa propre variante.
@@ -17,8 +17,8 @@ export const UI_LABELS = {
   headerEngine: 'MOTEUR AUDIO',
   headerEngineReady: '48 KHZ · PRÊT',
   headerEngineAnalyzing: 'ANALYSE MIR EN COURS',
-  headerSync: 'SYNC CLOCK MAÎTRE',
-  headerSyncAnalyzing: 'SYNC EN COURS…',
+  headerSync: 'HORLOGE MAÎTRE',
+  headerSyncAnalyzing: 'CALAGE HORLOGE EN COURS…',
   headerSyncLocked: 'TEMPOS ALIGNÉS ✓',
   headerSyncWaitingTrack: 'EN ATTENTE DE PISTE',
   headerSyncMasterA: (bpm: number) => `MAÎTRE : PLATINE A (${bpm.toFixed(1)} BPM)`,

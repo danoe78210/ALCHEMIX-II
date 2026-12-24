@@ -30,7 +30,7 @@ src/                      # Frontend SvelteKit
 src-tauri/                # Backend Rust / Tauri
   src/commands/           # load_audio_file, open_audio_file, detect_tempo_camelot…
   capabilities/           # Permissions (dialog, fs…)
-project-tracker/          # Kanban + journaux de travail (board.html, ticket.html)
+docs/                     # Spécifications vivantes, manuel, audits
 ```
 
 ## 🎚️ Fonctionnalités clés
@@ -78,8 +78,9 @@ release et le workflow GitHub Actions.
 
 ## 📊 Suivi de projet
 
-- `project-tracker/board.html` : Kanban (filtres par agent, micro-tâches, live sync).
-- `project-tracker/ticket.html?id=ALC-XXX` : journal de travail horodaté par ticket.
+Le dépôt ne porte **aucun suivi de tickets** : l'état du travail se lit dans le code livré et
+`docs/SPECIFICATIONS.md`. L'ancien Kanban (tickets et journaux) est archivé hors dépôt, en lecture
+seule.
 
 ## 📜 Licence / Auteur
 

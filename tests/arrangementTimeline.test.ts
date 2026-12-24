@@ -131,44 +131,16 @@ test('blocs hors champ : comptés au-dessus et en dessous, jamais devinés', () 
   assert.equal(nan.hiddenBelow, tl.rows.length);
 });
 
-test('modale : chronologie verticale, bascule conservée vers les pistes horizontales', () => {
-  // Bascule : verticale par défaut, horizontale toujours disponible.
-  assert.ok(MODAL.includes("let previewMode = $state<'vertical' | 'horizontal'>('vertical')"), 'vue verticale par défaut');
-  assert.ok(MODAL.includes('data-testid={`preview-mode-${mode.id}`}') && MODAL.includes("id: 'vertical' as const") && MODAL.includes("id: 'horizontal' as const"), 'bascule à deux états');
-  assert.ok(MODAL.includes('aria-pressed={previewMode === mode.id}'), 'état de la bascule exposé');
-  assert.ok(MODAL.includes('data-testid="preview-chrono"'), 'vue horizontale conservée (aucune commande retirée)');
-  // Ligne par bloc : hauteur issue de la loi, gouttière mesure + durée + libellé.
-  assert.ok(MODAL.includes('data-testid="preview-vertical"') && MODAL.includes('data-testid="preview-vertical-scroll"'));
-  assert.ok(MODAL.includes('style="top:{row.topPx}px; height:{row.heightPx}px"'), 'position et hauteur posées depuis la loi pure');
-  assert.ok(MODAL.includes('class="vz-row-gutter"') && MODAL.includes('>M{row.bar}<') && MODAL.includes('>{row.bars} mes<'), 'gouttière : mesure et durée');
-  assert.ok(MODAL.includes('<span class="vz-row-label" title={row.label}>{row.label}</span>'), 'libellé du bloc dans la gouttière, texte entier dans le title');
-  // Moitiés A / B côte à côte, dans une seule ligne.
-  assert.ok(MODAL.includes('class="vz-half {side.tone}"'), 'deux moitiés par ligne (Platine A / Platine B)');
-  assert.ok(/\{ deck: 'A' as const, tone: 'a' \}, \{ deck: 'B' as const, tone: 'b' \}/.test(MODAL), 'A à gauche (émeraude), B à droite (bleu)');
-  // Règle de temps et fin de liste.
-  assert.ok(MODAL.includes('{#each vertical.ticks as tick (tick.bar)}') && MODAL.includes('class="vz-tick-label">M{tick.bar}<'), 'règle de temps graduée');
-  assert.ok(MODAL.includes('class="vz-vert-fade"') && MODAL.includes('hiddenBelow > 0'), 'dégradé de fin conditionné au dépassement');
-  assert.ok(MODAL.includes('data-testid="preview-more"') && MODAL.includes('bloc{hiddenBelow > 1 ? \'s\' : \'\'} hors champ'), 'indicateur des blocs hors champ');
-  // Gouttière progressive : heure de départ et libellé sur deux lignes seulement si la ligne est haute.
-  assert.ok(/\.vz-row-clock \{\s*display:\s*none/s.test(MODAL), 'heure de départ masquée par défaut');
-  assert.ok(/\.vz-row\.is-roomy \.vz-row-clock \{\s*display:\s*block/s.test(MODAL), 'heure de départ rendue sur une ligne haute');
-  assert.ok(MODAL.includes('class:is-roomy={row.heightPx >= TIMELINE_ROW_ROOMY_PX}'), 'seuil de densité issu de la loi');
-
-  // En-tête collant des deux moitiés : la moitié gauche est NOMMÉE Platine A, sans survol.
-  assert.ok(MODAL.includes('class="vz-vert-head"'), 'en-tête de colonnes');
-  assert.ok(MODAL.includes('A · Platine A') && MODAL.includes('B · Platine B'), 'colonnes A / B nommées');
-  assert.ok(/\.vz-vert-head \{[^}]*position:\s*sticky/s.test(MODAL), 'en-tête collant pendant le défilement');
-  // Dépassement signalé DANS LES DEUX SENS (haut et bas), jamais une estimation.
-  assert.ok(MODAL.includes('data-testid="preview-above"') && MODAL.includes("bloc{hiddenAbove > 1 ? 's' : ''} au-dessus"), 'compteur de blocs au-dessus du cadre');
-  assert.ok(/\.vz-vert-fade\.top\s*\{/.test(MODAL), 'dégradé de tête symétrique');
-
-  // Plancher 34 px : la ligne bascule en UNE rangée (trois lignes empilées débordent et sont rognées).
-  assert.ok(MODAL.includes(".vz-row.is-compact .vz-row-gutter {"), 'gouttière dense sur une rangée');
-  assert.ok(/\.vz-row\.is-compact \.vz-row-gutter \{[^}]*flex-direction:\s*row/s.test(MODAL), 'mesure, durée et libellé côte à côte au plancher');
-  assert.ok(/\.vz-row\.is-compact \.vz-half \{[^}]*flex-direction:\s*row/s.test(MODAL), 'capsule et couches côte à côte au plancher');
-  assert.ok(/\.vz-row\.is-compact \.vz-row-label \{[^}]*text-overflow:\s*ellipsis/s.test(MODAL), 'libellé dense tronqué à l’ellipse, texte entier dans le title');
-
-  // Surbrillance partagée par rang avec la liste de gauche.
-  assert.ok(MODAL.includes("data-active={activeIndex === row.index ? 'true' : 'false'}"), 'même index actif que la liste');
-  assert.ok(MODAL.includes('onclick={() => focusBlock(row.index)}') && MODAL.includes('onmouseenter={() => focusBlock(row.index, false)}'), 'liaison dans les deux sens');
+test('modale : une seule vue — la mini-carte remplace les deux orientations (ALC-385)', () => {
+  // Le choix d'orientation disparaît AVEC la seconde vue : il n'y a plus deux affichages à tenir.
+  assert.ok(!MODAL.includes('previewMode'), 'plus d’état d’orientation dans le composant');
+  assert.ok(!MODAL.includes('data-testid={`preview-mode-${mode.id}`}'), 'plus de bascule à deux états');
+  assert.ok(MODAL.includes('class="vz-strip"') && MODAL.includes('class="vz-map-seg"'), 'une seule vue : la mini-carte');
+  // Les segments restent issus de la loi pure : aucune durée recalculée dans la vue.
+  assert.ok(MODAL.includes('#each spans as span (span.index)'), 'les segments viennent de la loi pure');
+  assert.ok(MODAL.includes('class="vz-bar-chip"') && MODAL.includes('class="vz-dur"'), 'mesure et durée dans la même cellule');
+  assert.ok(/\{ deck: 'A' as const, tone: 'a' \}, \{ deck: 'B' as const, tone: 'b' \}/.test(MODAL), 'A puis B, émeraude puis bleu');
+  // Le lien carte ↔ liste est un clic, pas une synchronisation à l’œil.
+  assert.ok(MODAL.includes('onclick={() => selectFromMap(span.index)}'), 'clic sur la carte = aller au bloc');
+  assert.ok(MODAL.includes("data-active={activeIndex === i ? 'true' : 'false'}"), 'la rangée montre qu’elle est sélectionnée');
 });

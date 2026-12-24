@@ -4,7 +4,7 @@
   // ALC-354 : état réactif unique (écart de tempo nommé + compatibilité harmonique de la Roue).
   import { consoleState } from '$lib/stores/consoleState.svelte';
   import { UI_LABELS } from '$lib/utils/uiLabels';
-  import { deckVolumeDbText } from '$lib/utils/consoleDisplay'; // ALC-375 : volume en dB, loi unique
+  import { deckVolumeDbText, ecartHorsLecture, ECART_HORS_LECTURE_LABEL } from '$lib/utils/consoleDisplay'; // ALC-375 / ALC-516
 
   /**
    * ALC-355 : le bandeau est un PUR AFFICHEUR — la valeur lui est DONNÉE et remonte par `onChange`.
@@ -83,7 +83,7 @@
     <span class="font-label-sm text-[10px] uppercase tracking-widest text-[#b9a68c]">{UI_LABELS.mixDeckA}</span>
     <span class="font-mono text-[11px] font-bold text-emerald-400 tabular-nums whitespace-nowrap">{volDbA}</span>
     <div class="w-full min-w-0 max-w-[8rem]">
-        <MarqueeText text={titleA + (keyA ? ` — ${keyA}` : '')} innerClass="text-[10px] text-on-surface-variant" />
+        <MarqueeText text={titleA + (keyA ? ` — ${keyA}` : '')} title={titleA + (keyA ? ` — ${keyA}` : '')} innerClass="text-[10px] text-on-surface-variant" />
       </div>
   </button>
 
@@ -137,7 +137,11 @@
          native par-dessus, exactement le défaut que l'audit reprochait). Le verdict complet reste
          en infobulle et en nom accessible ; l'écran porte la clé, l'intervalle et le pictogramme. -->
     <div class="flex flex-col gap-0.5 text-[10px] font-mono tabular-nums min-w-0" data-testid="mix-sync-indicators">
-      <span class="text-[#b9a68c] whitespace-nowrap" title={consoleState.syncGapLabel} data-testid="mix-gap">{consoleState.syncKnown ? consoleState.syncGapLabel : 'ÉCART DE TEMPO — EN ATTENTE'}</span>
+      <span class="text-[#b9a68c] whitespace-nowrap" title={consoleState.syncGapLabel} data-testid="mix-gap">{!consoleState.syncKnown
+          ? 'ÉCART DE TEMPO — EN ATTENTE'
+          : ecartHorsLecture({ transportA: mixerStore.deckA.transport, transportB: mixerStore.deckB.transport, partition: !!mixerStore.activeArrangementScore })
+            ? ECART_HORS_LECTURE_LABEL
+            : consoleState.syncGapLabel}</span>
       <span
         class="font-bold whitespace-nowrap {consoleState.syncGap.verdict?.cls ?? 'text-[#b9a68c]'}"
         title={consoleState.harmonyLabel}
@@ -159,7 +163,7 @@
     <span class="font-label-sm text-[10px] uppercase tracking-widest text-[#b9a68c]">{UI_LABELS.mixDeckB}</span>
     <span class="font-mono text-[11px] font-bold text-[#38bdf8] tabular-nums whitespace-nowrap">{volDbB}</span>
     <div class="w-full min-w-0 max-w-[8rem] ml-auto">
-        <MarqueeText text={titleB + (keyB ? ` — ${keyB}` : '')} innerClass="text-[10px] text-on-surface-variant" />
+        <MarqueeText text={titleB + (keyB ? ` — ${keyB}` : '')} title={titleB + (keyB ? ` — ${keyB}` : '')} innerClass="text-[10px] text-on-surface-variant" />
       </div>
   </button>
 </div>

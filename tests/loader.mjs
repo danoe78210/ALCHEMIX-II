@@ -24,5 +24,12 @@ export async function resolve(specifier, context, nextResolve) {
     const mock = new URL('./mocks/tauri-core.mjs', import.meta.url);
     return nextResolve(mock.href, context);
   }
+  // ALC-428 : un import RELATIF sans extension (`./rollWaveform`) est résolu par le bundler, pas par
+  // l'ESM de Node. Le loader applique la même règle que pour `$lib` : on ajoute `.ts` quand le
+  // spécifieur est relatif et sans extension, sinon la loi partagée reste intestable hors bundler.
+  if (typeof specifier === 'string' && /^\.\.?\//.test(specifier) && !/\.[a-z0-9]+$/i.test(specifier)) {
+    const base = context.parentURL ? new URL(specifier, context.parentURL) : null;
+    if (base) return nextResolve(base.href + '.ts', context);
+  }
   return nextResolve(specifier, context);
 }

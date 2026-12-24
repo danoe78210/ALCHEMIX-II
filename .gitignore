@@ -76,3 +76,6 @@ docs/exports/
 
 # ALC-380 : rendus audio de travail (jamais livrés dans le dépôt)
 renders/
+
+# --- Project-tracker : supprimé du dépôt (archivé hors dépôt, ../_archive-alchemix-tracker/) ---
+project-tracker/

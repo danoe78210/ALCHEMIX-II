@@ -1,0 +1,85 @@
+{
+  "version": "1.0",
+  "title": "80s Funk-Pop × 90s Hip-Hop Hook-Substitution & Dance Break (Ghostbusters × Men in Black — 1B)",
+  "archetype": "funkpop80s-hiphop90s-hook-duet",
+  "creativeConcept": "Marier un groove Funk-Pop 80s (A) avec un flow Rap/Hip-Hop 90s (B) en ouvrant par un appel-réponse de hooks, en isolant les couplets rap sur le groove sec, puis en glissant un break percussif sans harmonies avant le climax et l'outro dialogue.",
+  "masterBpm": 115.5,
+  "crossfader": 0.5,
+  "deckA": {
+    "role": "rhythmic-bed",
+    "startBar": 1
+  },
+  "deckB": {
+    "role": "vocal-lead",
+    "entryBar": 9,
+    "sourceStartBar": 1
+  },
+  "eq": {
+    "duckTarget": "A.other",
+    "duckFreqHz": 1950,
+    "duckGainDb": -3.5,
+    "duckQ": 1.2,
+    "hpfHz": 115
+  },
+  "timeline": [
+    {
+      "bar": 1,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": [],
+      "label": "Intro Groove Funk-Pop 80s 1B (8 mes)"
+    },
+    {
+      "bar": 9,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other", "vocals"],
+      "deckB": ["vocals"],
+      "label": "Hook Appel-Réponse Détourné & Refrain 1 (16 mes)"
+    },
+    {
+      "bar": 25,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "label": "Couplet 1 Rap Isolé sur Groove Sec (16 mes)"
+    },
+    {
+      "bar": 41,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other", "vocals"],
+      "deckB": ["vocals"],
+      "label": "Refrain 2 Contrapuntique (8 mes)"
+    },
+    {
+      "bar": 49,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "label": "Couplet 2 Rap Continu (16 mes)"
+    },
+    {
+      "bar": 65,
+      "action": "STEMS",
+      "deckA": ["drums", "bass"],
+      "deckB": ["vocals"],
+      "filterA": { "type": "hpf", "freqHz": 200, "rampBeats": 4 },
+      "label": "Dance Break Percussif Allégé (8 mes)"
+    },
+    {
+      "bar": 73,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other", "vocals"],
+      "deckB": ["vocals"],
+      "filterA": { "type": "none", "freqHz": 16000, "rampBeats": 1 },
+      "label": "Climax — Refrain 3, Couplet 3 & Refrain Final (24 mes)"
+    },
+    {
+      "bar": 97,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other", "vocals"],
+      "deckB": ["vocals"],
+      "filterA": { "type": "lpf", "freqHz": 1500, "rampBeats": 16 },
+      "label": "Outro Appel-Réponse & Chute Propre (8 mes)"
+    }
+  ]
+}

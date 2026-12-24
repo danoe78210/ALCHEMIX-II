@@ -71,8 +71,9 @@ test('ALC-376 : chaque rôle de l’Orgue porte sa matière', () => {
   assert.match(ORGAN, /<VzKey\n\s*expand\n\s*cap="brass"\n\s*tier=\{arrScore \? 'hero' : 'secondary'\}/);
   // ARRÊT M1 — action destructive
   assert.match(ORGAN, /<VzKey\n\s*tier="secondary"\n\s*cap="oxblood"\n\s*icon="stop"/);
-  // ÉDITER / ZOOM — la touche mise en avant du bloc cylindre
-  assert.match(ORGAN, /<VzKey\n\s*tier="secondary"\n\s*cap="brass"\n\s*icon="zoom_in"/);
+  // ÉDITER — ALC-389 : action SECONDAIRE (ivoire). Le laiton est réservé à GÉNÉRER PARTITION :
+  // deux touches laiton de même poids se disputaient la vedette dans la même barre.
+  assert.match(ORGAN, /<VzKey\n\s*tier="secondary"\n\s*cap="ivory"\n\s*icon="edit_note"/);
   // COLLER — fonction courante
   assert.match(ORGAN, /<VzKey\n\s*tier="secondary"\n\s*cap="ivory"\n\s*icon="content_paste"/);
   // GÉNÉRER PARTITION — performance
@@ -103,22 +104,36 @@ for (const [file, deck] of [
     assert.equal(roles.filter((r) => r === 'stop').length, 1);
   });
 
-  test(`ALC-376 (${file}) : LECTURE laiton ronde 56, ARRÊT cuir 44, sauts en creux`, () => {
-    // LECTURE : cercle parfait + laiton + triangle gravé (arête claire sous le glyphe)
-    assert.match(deck, /\.deck-key\[data-role='play'\] \{\n\s*height: 56px;\n\s*width: 56px;/);
-    assert.match(deck, /\.deck-key\[data-role='play'\] \{[^}]*border-radius: 50%;/);
-    assert.match(deck, /linear-gradient\(180deg, #f8e3ab, #cfa851 55%, #8f6d31\)/);
-    assert.match(deck, /filter: drop-shadow\(0 1\.5px 0 rgba\(255, 246, 214, 0\.45\)\)/);
-    // ARRÊT : carré oxblood, 44 px
-    assert.match(deck, /\.deck-key\[data-role='stop'\] \{\n\s*height: 44px;\n\s*width: 44px;/);
-    assert.match(deck, /linear-gradient\(180deg, #8e3a36, #5f2125 55%, #41171b\)/);
-    // RECUL / AVANCE : capot en creux (ombre portée vers le haut)
-    assert.match(deck, /\.deck-key\[data-role='cue'\] \{[^}]*height: 34px;[^}]*inset 0 3px 6px rgba\(0, 0, 0, 0\.95\)/);
-    // CHARGER / ÉJECTER : ivoire, à l'écart du cluster
-    assert.match(deck, /\.deck-key\[data-role='session'\] \{[^}]*height: 28px;[^}]*linear-gradient\(180deg, #f8eeda, #e6d4ad 52%, #c9b184\)/);
-    // les deux touches rondes perdent leur libellé À L'ŒIL mais le gardent pour les lecteurs d'écran
-    assert.match(deck, /\.deck-key\[data-role='play'\] \.deck-key-label,\n\s*\.deck-key\[data-role='stop'\] \.deck-key-label \{\n\s*position: absolute;/);
-    assert.match(deck, /clip-path: inset\(50%\)/);
+  // ALC-384 — la forme n'est plus une affaire de rôle : les six touches partagent UNE anatomie,
+  // UN rayon et DEUX gabarits. L'ancienne assertion figeait quatre silhouettes différentes (cercle 56,
+  // carré 44/6 px, creux 34 px, capot plat 28 px) : c'était la mise en forme qui avait tort, pas la
+  // décision produit. Ce test protège désormais l'invariant d'uniformité.
+  test(`ALC-384 (${file}) : une seule forme — un rayon, une anatomie, deux gabarits`, () => {
+    // 1. un seul rayon pour toutes les touches : celui du système, comme VzKey et l'Orgue
+    const puits = deck.slice(deck.indexOf('  .deck-key {'), deck.indexOf('  .deck-key > *'));
+    assert.match(puits, /border-radius: var\(--vz-radius\);/, 'le rayon doit venir du système');
+    assert.doesNotMatch(puits, /border-radius:\s*50%/, 'aucune touche ne redevient un cercle');
+    // 2. un seul gabarit transport (46 px) ; la session est le seul second gabarit (34 px)
+    assert.match(puits, /height: 46px;/);
+    assert.match(deck, /\.deck-key\[data-role='session'\] \{ height: 38px; padding: 8px 6px 0; \}/);
+    // 3. une seule anatomie de capot : le jeu du système et la même face bombée
+    assert.match(deck, /\.deck-key::before \{\n\s*content: '';\n\s*position: absolute;\n\s*inset: var\(--vz-cap-gap\);/);
+    assert.match(deck, /border-radius: calc\(var\(--vz-radius\) - 2px\);/);
+    assert.match(deck, /radial-gradient\(130% 100% at 32% 14%/);
+    // 4. la matière ne se déclare qu'en tokens, jamais en dégradé local
+    assert.match(deck, /--cap-mid: var\(--vz-cap-ivory-mid\);/);
+    assert.match(deck, /--cap-mid: var\(--vz-cap-brass-mid\);/);
+    assert.match(deck, /--cap-mid: var\(--vz-cap-oxblood-mid\);/);
+    for (const dur of ['#f8e3ab', '#8e3a36', '#f8eeda, #e6d4ad']) {
+      assert.ok(!deck.includes(dur), `dégradé local interdit sur une touche : ${dur}`);
+    }
+    // 5. le puits est creusé et la légende gravée, comme partout ailleurs
+    assert.match(deck, /inset 0 2px 5px rgba\(0, 0, 0, 0\.92\)/);
+    assert.match(deck, /text-shadow: 0 1px 0 rgba\(255, 255, 255, 0\.34\), 0 -1px 0 rgba\(0, 0, 0, 0\.35\)/);
+    // 6. les six touches montrent leur libellé : plus de légende masquée à l'œil
+    assert.doesNotMatch(deck, /clip-path: inset\(50%\)/);
+    // 7. la LED sertie n'apparaît que si elle dit quelque chose (platine vide, lecture enclenchée)
+    assert.match(deck, /\.deck-key:not\(\.deck-key-armed\):not\(\[aria-pressed='true'\]\)::after \{ display: none; \}/);
   });
 }
 

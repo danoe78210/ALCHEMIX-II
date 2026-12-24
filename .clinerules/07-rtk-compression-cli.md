@@ -29,5 +29,5 @@ En cas de besoin d'une **trace brute complète** pour un débogage profond, util
 La génération `rtk init --agent cline --dry-run` confirme que RTK cible un artefact racine
 `.clinerules` (awareness full — pas de hook Cline). Conformément à la gouvernance, les
 instructions RTK sont intégrées ici dans **`.clinerules/07-rtk-compression-cli.md`**, sans écraser
-les règles existantes `01-architecte-technique`, `02-kanban-et-journaux`, `03-ui-ux-et-depot`,
+les règles existantes `01-architecte-technique`, `03-ui-ux-et-depot`,
 `04-dj-mashup-architect`, `05-developpeur-senior-innovant`, `06-specifications-vivantes`.

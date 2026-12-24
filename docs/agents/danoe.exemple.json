@@ -1,0 +1,109 @@
+{
+  "version": "1.0",
+  "title": "Mashup 8A × 1A",
+  "masterBpm": 96.2,
+  "crossfader": 0.5,
+  "deckA": {
+    "role": "rhythm",
+    "startBar": 1
+  },
+  "deckB": {
+    "role": "vocal",
+    "startBar": 1,
+    "entryBar": 9,
+    "sourceStartBar": 1
+  },
+  "eq": {
+    "duckTarget": "A.other",
+    "duckFreqHz": 2000,
+    "duckGainDb": -3,
+    "duckQ": 1.2,
+    "hpfHz": {
+      "A": 115,
+      "B": 115
+    }
+  },
+  "timeline": [
+    {
+      "bar": 1,
+      "deckA": ["drums", "bass", "other"],
+      "deckB": [],
+      "crossfader": 0.5,
+      "filterA": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "filterB": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "label": "Intro OST thème"
+    },
+    {
+      "bar": 9,
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "crossfader": 0.5,
+      "filterA": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "filterB": { "type": "hpf", "freqHz": 280, "rampBeats": 4 },
+      "label": "Entrée voix B"
+    },
+    {
+      "bar": 17,
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "crossfader": 0.5,
+      "filterA": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "filterB": { "type": "hpf", "freqHz": 280, "rampBeats": 4 },
+      "label": "Couplet A + voix B"
+    },
+    {
+      "bar": 25,
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals", "other"],
+      "crossfader": 0.5,
+      "filterA": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "filterB": { "type": "hpf", "freqHz": 280, "rampBeats": 4 },
+      "label": "Refrain climax"
+    },
+    {
+      "bar": 41,
+      "deckA": ["drums", "bass", "other"],
+      "deckB": [],
+      "crossfader": 0.5,
+      "filterA": { "type": "lpf", "freqHz": 3200, "rampBeats": 4 },
+      "filterB": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "label": "Break OST solo"
+    },
+    {
+      "bar": 49,
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "crossfader": 0.5,
+      "filterA": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "filterB": { "type": "hpf", "freqHz": 280, "rampBeats": 4 },
+      "label": "Reprise voix"
+    },
+    {
+      "bar": 65,
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals", "other"],
+      "crossfader": 0.5,
+      "filterA": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "filterB": { "type": "hpf", "freqHz": 280, "rampBeats": 4 },
+      "label": "Refrain final"
+    },
+    {
+      "bar": 81,
+      "deckA": ["drums", "bass", "other"],
+      "deckB": [],
+      "crossfader": 0.5,
+      "filterA": { "type": "lpf", "freqHz": 3200, "rampBeats": 4 },
+      "filterB": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "label": "Pont instrumental"
+    },
+    {
+      "bar": 89,
+      "deckA": ["drums", "bass", "other"],
+      "deckB": [],
+      "crossfader": 0.5,
+      "filterA": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "filterB": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "label": "Outro OST"
+    }
+  ]
+}

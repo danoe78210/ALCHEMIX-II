@@ -29,6 +29,8 @@ import {
   type StemControlState,
   type StemKey,
   type StemMuteMap,
+
+  vetosSolo, // ALC-510 : vetos induits par un solo
 } from '$lib/utils/consoleDisplay';
 import { UI_LABELS } from '$lib/utils/uiLabels';
 
@@ -181,14 +183,30 @@ class ConsoleState {
     const d = this.deckOf(id);
     if (!this.stemsAvailable(id)) return;
     d.stemMutes = muteStemControl(d.stemMutes as StemMuteMap, stem, muted) as DeckState['stemMutes'];
+    mixerStore.noterMuteManuel(id, stem, muted); // ALC-505 : veto manuel opposé aux automates
     mixerStore.applyStemMutes(id);
   }
 
   /** ALC-368 : pose DIRECTE du solo (« lui seul audible ») ; le relâcher remet tout le monde audible. */
+  /** ALC-510 : l'état des vetos AVANT le solo, par platine — pour ne rendre que ce que le solo a pris. */
+  private _avantSolo: Record<DeckId, { stem: StemKey; avant: Partial<Record<StemKey, boolean>> } | null> = {
+    A: null,
+    B: null,
+  };
+
   setStemSolo(id: DeckId, stem: StemKey, solo: boolean): void {
     const d = this.deckOf(id);
     if (!this.stemsAvailable(id)) return;
+    // L'état d'avant le solo est figé à l'ARMEMENT : c'est lui qui distingue un veto induit d'un mute
+    // manuel explicite.
+    const avant = solo ? { ...mixerStore.mutesManuels[id] } : (this._avantSolo[id]?.avant ?? {});
     d.stemMutes = soloStemControl(d.stemMutes as StemMuteMap, stem, solo) as DeckState['stemMutes'];
+    // ALC-510 : seuls les vetos INDUITS par le solo sont posés (armement) puis levés (désarmement).
+    for (const [k, v] of Object.entries(vetosSolo(stem, avant, solo))) {
+      mixerStore.noterMuteManuel(id, k as StemKey, v as boolean);
+    }
+    this._avantSolo[id] = solo ? { stem, avant } : null;
+    mixerStore.setSoloArme(id, solo ? stem : null); // ALC-511 : la cause du mute devient affichable
     mixerStore.applyStemMutes(id);
   }
 
@@ -213,6 +231,7 @@ class ConsoleState {
     if (!this.stemsAvailable(id)) return;
     const next = cycleStemControl(d.stemMutes as StemMuteMap, stem);
     d.stemMutes = next as DeckState['stemMutes'];
+    mixerStore.noterMuteManuel(id, stem, !!d.stemMutes[stem]); // ALC-505
     mixerStore.applyStemMutes(id);
   }
 
@@ -220,6 +239,8 @@ class ConsoleState {
   resetStems(id: DeckId): void {
     const d = this.deckOf(id);
     d.stemMutes = { vocals: false, drums: false, bass: false, other: false };
+    // ALC-505 : « TOUT » lève les vetos manuels — le geste dit que rien n'est coupé à la main.
+    for (const k of ['vocals', 'drums', 'bass', 'other'] as const) mixerStore.noterMuteManuel(id, k, false);
     mixerStore.applyStemMutes(id);
   }
 

@@ -10,11 +10,17 @@
   import { onDestroy } from 'svelte';
   import { mixerStore, type DeckId } from '$lib/stores/mixer.svelte';
   import { measureIndexForTime } from '$lib/utils/beatgrid';
-  import { scorePositionBar } from '$lib/utils/arrangementPhase'; // ALC-361 : horloge du rouleau
+  // ALC-391 : mesure de SCORE → mesure de FICHIER (loi d'ALC-311) — sans elle la courbe de B montrait
+  // un autre passage du morceau que celui qu'on entend.
+  import { scoreIdentity, scorePositionBar, sampleReadoutWindow, scoreWaveReadout } from '$lib/utils/arrangementPhase'; // ALC-429 : identité de partition // ALC-361→428 : horloge du rouleau + relevé d'enveloppe unique
   import { snapBar } from '$lib/components/orgue/orgueAdapter'; // ALC-368 : aimantation du rouleau
-  import { blockSourceWindow, sampleEnvelopeWindow, waveformPath, waveformPointCount, normalizeEnvelopeGlobal, sampleBlockWaveform, projectCueStemsForVocalOnly, waveformBarsPath, scaleLaneSamples, lanePeakP95, ROLL_WAVE_MAX_AMPLITUDE } from '$lib/utils/rollWaveform'; // ALC-371→374
+  import { blockSourceWindow, sampleEnvelopeWindow, normalizeEnvelopeGlobal, sampleBlockWaveform, projectCueStemsForVocalOnly, waveformBarsPath, scaleLaneSamples, lanePeakP95, WaveWindowCache, waveWindowKey, ROLL_WAVE_CACHE_MAX } from '$lib/utils/rollWaveform'; // ALC-371→374, ALC-392, ALC-429 : cache des fenêtres
   import { arrangementStateLine } from '$lib/utils/arrangementLiveState'; // ALC-364 : ce que fait la partition
   import { vocalBreathAudit } from '$lib/utils/vocalBreath'; // ALC-352 : la voix respire-t-elle ?
+  // ALC-424 : lois pures de la couche « Phrase & Souffle » (zones de fonction, enveloppe miroir, sas).
+  import { phraseCueSpans, phraseZones, phraseSasBands, phraseMarkers, phrasePresence, phraseTransients, mirroredEnvelopePath, phraseTooltip, phraseZoneAt, phraseProbeBars, PHRASE_LAYER_HEIGHT_PX, type PhraseZone, type PhraseSas } from '$lib/utils/phraseBreath'; // ALC-424→428 : présence mesurée (crête vs souffle)
+  // ALC-425 : parité temporelle — la conversion position → mesure emploie les secondes de la PLATINE.
+  import { clockDeltaMs, clockTraceLine, CLOCK_TRACE_WARN_MS } from '$lib/utils/arrangementPhase';
   // ALC-314 : formatage HUMAIN du Rouleau (lignes de rôle lisibles + phrase de conduite) — module pur.
   // ALC-352 : lois pures du CARTON PERFORÉ (8 registres) — la vue ne recalcule ni géométrie ni vocabulaire.
   import { UI_LABELS } from '$lib/utils/uiLabels';
@@ -66,7 +72,7 @@
   } from './orgue/orgueAdapter';
   import RollPlayhead from './orgue/RollPlayhead.svelte';
   import EventTooltip from './orgue/EventTooltip.svelte';
-  import { alternationSummary, axisBarsForScore, clampRollWindowStart, rollFollowStart, rollOverviewSpans, rollStartFromRatio, rollThumbGeometry, rollWheelStart, rollWindowBars, beatSecOf, chapterBarLabel, deckBarsOf, formatDeckStemsSummary, formatRollCommentary, registerLegendText, scoreChapterBounds, scoreExtentBars, scoreRegisterRows, scoreStructureChips, shortChapterLabel, voiceTurnLabelAtBar, type ChapterBarLabel, type RegisterRow, type RollCueLike, type RollFilterType } from '$lib/utils/rollDisplay';
+  import { alternationSummary, axisBarsForScore, scoreExtentBarsWithTail, clampRollWindowStart, rollFollowStart, rollOverviewSpans, rollStartFromRatio, rollThumbGeometry, rollWheelStart, rollWindowBars, beatSecOf, chapterBarLabel, deckBarsOf, formatDeckStemsSummary, formatRollCommentary, registerLegendText, scoreChapterBounds, scoreExtentBars, scoreRegisterRows, scoreStructureChips, shortChapterLabel, voiceTurnLabelAtBar, type ChapterBarLabel, type RegisterRow, type RollCueLike, type RollFilterType } from '$lib/utils/rollDisplay';
   // ALC-326 : nature PURE des transitions entre chapitres (réglette fine sur le Rouleau).
   import { arrangementBarSeconds, chapterTransitionKind, CHAPTER_TRANSITION_LABELS, type ChapterTransitionKind } from '$lib/audio/stemMix';
 
@@ -372,12 +378,17 @@
     for (let b = labelStep; b <= total; b += labelStep) bars.add(b);
     return [...bars].sort((a, b) => a - b);
   });
-  /** Pas d'étiquetage : la plus petite valeur lisible qui laisse ~34 px entre deux étiquettes. */
+  /**
+   * Pas d'étiquetage — ALC-389 : le repère du DJ est la PHRASE de 4 mesures. On numérote donc
+   * toutes les 4 mesures (M1, M5, M9…) dès que la place le permet, et on ne descend à 8, 16 ou 32
+   * que si 4 ne tient pas dans les ~34 px disponibles par étiquette. L'ancienne règle partait du pas
+   * le plus petit possible : sur une fenêtre étroite, la règle n'affichait plus que ses deux bords.
+   */
   const labelStep = $derived.by(() => {
     const total = Math.max(1, axis);
     const maxLabels = Math.max(2, Math.floor(Math.max(120, axisW) / 34));
-    const raw = Math.ceil(total / maxLabels);
-    return [1, 2, 4, 8, 16, 32, 64].find((s) => s >= raw) ?? 64;
+    const needed = Math.ceil(total / maxLabels);
+    return needed <= 4 ? 4 : needed <= 8 ? 8 : needed <= 16 ? 16 : needed <= 32 ? 32 : 64;
   });
   /** Renfort toutes les 4 mesures (repère du DJ), jamais une ligne par mesure sur un long morceau. */
   const quadLines = $derived.by(() => {
@@ -567,8 +578,10 @@
     // ALC-314 : même fonction pure que le bandeau d'action unifié du Beatgrid → UN SEUL compteur.
     // ALC-347 : la borne de fin est l'étendue RÉELLE de la partition (loi partagée, durée finie) —
     // le dernier bloc ne s'étale plus jusqu'à la fin du morceau.
+    // ALC-430 (lot 2) : la QUEUE du dernier repère compte — l'axe va jusqu'à la fin réelle (bornée par
+    // la durée effective), pas jusqu'à la nominale d'un chapitre.
     axisBarsForScore({
-      lastChapterEnd: scoreExtentBars(score?.timeline ?? [], totalBars),
+      lastChapterEnd: scoreExtentBarsWithTail(score?.timeline ?? [], totalBars),
       barsA: deckBars('A'),
       barsB: deckBars('B'),
       totalBars,
@@ -733,6 +746,33 @@
 
 
   /**
+   * ALC-429 — RENDU TEMPS RÉEL DU CARTON.
+   *
+   * Trois mécanismes, une seule intention : ne jamais ré-agréger les bins pendant qu'on défile.
+   *  1. CACHE (`WaveWindowCache`) : une fenêtre demandée deux fois n'est agrégée qu'une fois ; la clé
+   *     porte l'identité de la partition, la platine, le registre, la fenêtre ET la résolution.
+   *  2. GEL DE GESTE : pendant un zoom, une molette ou un panoramique, la couche narrative rend sa
+   *     dernière image au lieu de recalculer ; la lame dorée reste pilotée en `transform` (rAF, 60 fps).
+   *  3. RÉGIME LÉGER pendant la lecture : résolution réduite et décorations de transition figées.
+   */
+  const waveCache = new WaveWindowCache();
+  const scoreId = $derived(scoreIdentity(score));
+  const perfLite = $derived(mixerStore.arrangementScorePlaying === true);
+  let gestureFreeze = $state(false);
+  let _gestureTimer: number | undefined;
+  let frozenPhraseLayer: ReturnType<typeof computePhraseLayer> | null = null;
+
+  /** Marque un geste de navigation : le rendu des enveloppes se fige le temps du geste (+ 180 ms). */
+  function markWaveGesture(ms = 180) {
+    gestureFreeze = true;
+    if (_gestureTimer !== undefined) window.clearTimeout(_gestureTimer);
+    _gestureTimer = window.setTimeout(() => {
+      _gestureTimer = undefined;
+      gestureFreeze = false;
+    }, ms);
+  }
+
+  /**
    * ALC-371 : ENVELOPPES RÉELLES par platine. Lues UNE fois par changement d'état (séparation prête,
    * piste chargée), jamais par bloc : `$derived` ne recalcule que si `stemsStatus`, la durée ou les
    * pics changent. En mono / Vocal Only, `stems` est nul et la silhouette retombe sur l'enveloppe
@@ -763,6 +803,189 @@
   });
 
   /**
+   * ALC-428 — MESURE D'UNE ZONE VOCALE : UNE fenêtre, UN relevé (`scoreWaveReadout`), UN échantillonnage.
+   *
+   * Le pic, la présence (crête vs souffle) et l'enveloppe miroir de la même zone sortent des mêmes
+   * points : ils ne peuvent donc plus diverger, ni d'un bloc à l'autre, ni au franchissement d'une
+   * frontière (M9, M33, M49). La fenêtre vidée par le DJ ou sans enveloppe ne rend rien (`null`) —
+   * on ne déclare jamais un bloc vide sans mesure.
+   */
+  function phraseMeasure(
+    deck: 'A' | 'B',
+    bar: number,
+    bars: number,
+    cache: Map<string, number[]>
+  ): { peak: number | null; presence: 'empty' | 'weak' | 'full' | null; shape: 'decay' | 'swell' | 'bed' | 'flat' | null } | null {
+    const data = deck === 'A' ? deckWaveData.A : deckWaveData.B;
+    const lane = data.lanes.vocals;
+    if (!lane || lane.proxy || !lane.source.length || !data.duration) return null;
+    const readout = scoreWaveReadout({
+      deck,
+      scoreBar: bar,
+      bars,
+      sourceStartBar: score?.deckB?.sourceStartBar ?? 1,
+      clock: mixerStore.rollClockFor(deck),
+      nativeDurationSeconds: data.duration,
+      envelopeLength: lane.source.length,
+      lite: perfLite,
+    });
+    if (!readout) return null;
+    // ALC-429 : la fenêtre demandée deux fois (re-rendu, geste) n'est agrégée qu'une fois.
+    const cacheKey = waveWindowKey({
+      scoreId,
+      deck,
+      lane: 'vocals',
+      startBar: readout.startBar,
+      endBar: readout.endBar,
+      sampleCount: readout.sampleCount,
+      envelopeLength: lane.source.length,
+    });
+    const cached = waveCache.get(cacheKey);
+    const points = cached ?? waveCache.set(cacheKey, sampleReadoutWindow(readout, lane.source));
+    if (!points.length) return null;
+    cache.set(`${deck}:${bar}`, points);
+    const presence = phrasePresence(points);
+    return {
+      peak: presence ? presence.peak : null,
+      presence: presence ? presence.level : null,
+      // ALC-430 (lot 2) : la sculpture mesurée accompagne le niveau (le rendu la lit, il ne la devine pas).
+      shape: presence ? presence.shape : null,
+    };
+  }
+
+  /**
+   * ALC-424 — COUCHE « PHRASE & SOUFFLE ». Elle superpose à l'axe une lecture narrative : les zones de
+   * fonction (socle, voix, respiration, final) et l'enveloppe vocale réelle, miroir des stems. Tout
+   * vient de `$lib/utils/phraseBreath` (loi pure) ; la vue ne fait que l'alimenter avec les enveloppes
+   * déjà chargées et l'horloge réelle par platine. Aucune boucle rAF, aucune donnée inventée.
+   */
+  interface PhraseLayerView {
+    zones: PhraseZone[];
+    sas: PhraseSas[];
+    envelopes: { deck: 'A' | 'B'; d: string; startBar: number; bars: number }[];
+    markers: {
+      key: string;
+      deck: 'A' | 'B';
+      attackBar: number;
+      attackBars: number;
+      peak: number;
+      tailBar: number | null;
+      tailBars: number | null;
+    }[];
+    /** ALC-429 : attaques locales mesurées dans la zone (aucune sur une enveloppe de repli). */
+    transients: { key: string; deck: 'A' | 'B'; leftPct: string; widthPct: string; strength: number }[];
+  }
+
+  function computePhraseLayer(): PhraseLayerView {
+    const cues = (score?.timeline ?? []) as { bar: number; deckA?: string[]; deckB?: string[] }[];
+    if (!cues.length || !axis) return { zones: [], sas: [], envelopes: [], markers: [], transients: [] };
+    const spans = phraseCueSpans(cues, axis);
+    // ALC-428 : les points MESURÉS sont mis en cache par (platine, repère) — l'enveloppe miroir les
+    // relit tels quels au lieu de ré-échantillonner sa propre fenêtre.
+    const measured = new Map<string, number[]>();
+    const input = spans.map((span) => {
+      const cue = cues.find((c) => Math.round(c.bar) === span.bar);
+      const stemsA = cue?.deckA ?? [];
+      const stemsB = cue?.deckB ?? [];
+      const mA = stemsA.includes('vocals') ? phraseMeasure('A', span.bar, span.bars, measured) : null;
+      const mB = stemsB.includes('vocals') ? phraseMeasure('B', span.bar, span.bars, measured) : null;
+      return {
+        bar: span.bar,
+        stemsA,
+        stemsB,
+        peakA: mA?.peak ?? null,
+        presenceA: mA?.presence ?? null,
+        shapeA: mA?.shape ?? null,
+        peakB: mB?.peak ?? null,
+        presenceB: mB?.presence ?? null,
+        shapeB: mB?.shape ?? null,
+        // Veto DJ : la voix est écrite par la partition mais coupée sur la platine (mute réel du store).
+        djMutedA: stemsA.includes('vocals') && !!mixerStore.getDeck('A').stemMutes.vocals,
+        djMutedB: stemsB.includes('vocals') && !!mixerStore.getDeck('B').stemMutes.vocals,
+      };
+    });
+    const zones = phraseZones(input, axis);
+    // Enveloppe MIROIR par zone chantée — mêmes points que le pic, remis à l'échelle de la piste
+    // (95e centile) pour que deux zones d'une même platine ne sautent pas d'une échelle à l'autre.
+    const envelopes: { deck: 'A' | 'B'; d: string; startBar: number; bars: number }[] = [];
+    for (const zone of zones) {
+      if (!zone.vocalDeck) continue;
+      const data = zone.vocalDeck === 'A' ? deckWaveData.A : deckWaveData.B;
+      const lane = data.lanes.vocals;
+      if (!lane || lane.proxy || !lane.source.length || !data.duration) continue;
+      // ALC-428 : les points de la zone sont ceux DÉJÀ mesurés (même fenêtre, même horloge, même
+      // résolution). À défaut — zone sans mesure — on passe par la loi de relevé, jamais par une fenêtre
+      // recomposée à la main.
+      const cached = measured.get(`${zone.vocalDeck}:${zone.startBar}`);
+      const readout = cached
+        ? null
+        : scoreWaveReadout({
+            deck: zone.vocalDeck,
+            scoreBar: zone.startBar,
+            bars: zone.bars,
+            sourceStartBar: score?.deckB?.sourceStartBar ?? 1,
+            clock: mixerStore.rollClockFor(zone.vocalDeck),
+            nativeDurationSeconds: data.duration,
+            envelopeLength: lane.source.length,
+          });
+      const points = cached ?? (readout ? sampleReadoutWindow(readout, lane.source) : []);
+      if (!points.length) continue;
+      // L'échelle vient du 95ᵉ centile de la PISTE (une seule valeur) : aucune normalisation par bloc.
+      const d = mirroredEnvelopePath(scaleLaneSamples(points, lane.p95));
+      if (d) envelopes.push({ deck: zone.vocalDeck, d, startBar: zone.startBar, bars: zone.bars });
+    }
+    // ALC-429 : ATTAQUES LOCALES — repérées sur les points DÉJÀ mesurés de la zone (même fenêtre, même
+    // résolution), et jamais sur une enveloppe de repli. Le trait tombe là où le chant commence.
+    const transients: { key: string; deck: 'A' | 'B'; leftPct: string; widthPct: string; strength: number }[] = [];
+    for (const zone of zones) {
+      if (!zone.vocalDeck) continue;
+      const points = measured.get(`${zone.vocalDeck}:${zone.startBar}`);
+      if (!points || !points.length) continue;
+      const laneMono = (zone.vocalDeck === 'A' ? deckWaveData.A : deckWaveData.B).lanes.vocals?.proxy ?? true;
+      if (laneMono) continue;
+      for (const tr of phraseTransients(points)) {
+        const posBar = zone.startBar - 1 + tr.position * zone.bars;
+        transients.push({
+          key: `${zone.vocalDeck}-${zone.startBar}-${Math.round(tr.position * 100)}`,
+          deck: zone.vocalDeck,
+          leftPct: pct(posBar),
+          // Largeur d'un trait : une fraction de mesure, jamais moins que le trait CSS (`min-width`).
+          widthPct: pct(Math.max(0.05, axis / 900)),
+          strength: tr.strength,
+        });
+      }
+    }
+    // ALC-426 : marqueurs d'attaque et de queue, dérivés des seuls états déjà calculés (aucun recalcul).
+    const markers = zones
+      .map((zone) => {
+        const marks = phraseMarkers(zone);
+        if (!marks.attack && !marks.tail) return null;
+        return {
+          key: `${zone.startBar}-${zone.vocalDeck}`,
+          deck: zone.vocalDeck as 'A' | 'B',
+          attackBar: marks.attack?.bar ?? zone.startBar,
+          attackBars: marks.attack?.bars ?? 0,
+          peak: marks.attack?.peak ?? 0,
+          tailBar: marks.tail?.bar ?? null,
+          tailBars: marks.tail?.bars ?? null,
+        };
+      })
+      .filter((m): m is NonNullable<typeof m> => m !== null);
+    return { zones, sas: phraseSasBands(zones), envelopes, markers, transients };
+  }
+
+  /**
+   * ALC-429 : pendant un geste, la couche rend sa DERNIÈRE image (aucune agrégation de bins) ; le
+   * dérivé recalcule dès que le geste se relâche, parce que `gestureFreeze` fait partie de ses entrées.
+   */
+  const phraseLayer = $derived.by((): PhraseLayerView => {
+    if (gestureFreeze && frozenPhraseLayer) return frozenPhraseLayer;
+    const built = computePhraseLayer();
+    frozenPhraseLayer = built;
+    return built;
+  });
+
+  /**
    * ALC-371 : chemin SVG de la silhouette D'UN BLOC. La fenêtre temporelle vient de la loi pure
    * `blockSourceWindow` (M1 de la partition = ancre de la platine, chaque mesure = `barSec` au BPM
    * effectif — pitch compris), et l'échantillonnage de `sampleEnvelopeWindow`. Aucune boucle rAF :
@@ -782,22 +1005,42 @@
     // sur l'endroit du fichier que le rouleau affiche.
     // ALC-373 : UNE seule loi — `sampleBlockWaveform` applique la formule du ticket
     // (`barAtX → barToSourceSeconds → binIndex`) avec le tempo maître ET le ratio de lecture réels.
-    const clock = mixerStore.rollClockFor(seg.deck);
-    if (!clock) return { d: '', proxy: false };
-    const widthPx = (seg.bars / axis) * paperW;
-    const points = sampleBlockWaveform({
-      startBar: seg.bar,
-      endBar: seg.bar + seg.bars,
-      sampleCount: waveformPointCount(widthPx),
-      envelope: env,
+    // ALC-391 : la courbe se dessine sur une mesure de FICHIER. La platine A est indexée sur le score
+    // (`barA(s) = s`), la platine B est décalée de `sourceStartBar` (`barB(s) = sourceStartBar + s − 1`).
+    // ALC-428 : le relevé EST la loi — ancre, ratio, décalage de source et résolution sortent de
+    // `scoreWaveReadout`, exactement comme pour la couche Phrase & Souffle.
+    const readout = scoreWaveReadout({
+      deck: seg.deck,
+      scoreBar: seg.bar,
+      bars: seg.bars,
+      sourceStartBar: score?.deckB?.sourceStartBar ?? 1,
+      clock: mixerStore.rollClockFor(seg.deck),
       nativeDurationSeconds: data.duration,
-      anchorSec: clock.downbeatSeconds,
-      masterBpm: clock.masterBpm,
-      effectivePlaybackRate: clock.playbackRate,
+      widthPx: (seg.bars / axis) * paperW,
+      envelopeLength: env.length,
+      lite: perfLite,
     });
+    if (!readout) return { d: '', proxy: false };
+    // ALC-429 : une travée redessinée pendant un défilement relit sa fenêtre au lieu de la ré-agréger.
+    const cacheKey = waveWindowKey({
+      scoreId,
+      deck: seg.deck,
+      lane: lane.proxy ? 'mono' : seg.stem,
+      startBar: readout.startBar,
+      endBar: readout.endBar,
+      sampleCount: readout.sampleCount,
+      envelopeLength: env.length,
+    });
+    const points = waveCache.get(cacheKey) ?? waveCache.set(cacheKey, sampleReadoutWindow(readout, env));
     // ALC-374 : 95ᵉ centile de la PISTE (une seule valeur, déjà calculée par `deckWaveData`) puis
     // compression sqrt et plafond 0,70 — un `<path>` unique de barres verticales.
-    return { d: waveformBarsPath(scaleLaneSamples(points, lane.p95)), proxy: lane.proxy };
+    // ALC-392 : sur une enveloppe de REPLI (pics grossiers d'une platine non séparée), les valeurs
+    // saturent près du maximum et la courbe devient une bande. On ne renormalise PAS par bloc : une
+    // échelle par bloc ferait sauter la courbe d'un bloc à l'autre, ce qu'ALC-373 interdit. On applique
+    // une GAMMA unique à la piste (même loi pour tous ses blocs) : la dynamique revient, l'échelle reste
+    // continue. `sqrt` de `scaleLaneSamples` aplatit ; le gamma 1,6 la compense.
+    const shaped = lane.proxy ? points.map((v) => Math.pow(Math.max(0, Math.min(1, v)), 1.6)) : points;
+    return { d: waveformBarsPath(scaleLaneSamples(shaped, lane.p95)), proxy: lane.proxy };
   }
 
   function scrubRatio(e: MouseEvent | PointerEvent): number {
@@ -843,6 +1086,7 @@
     if (!d) return;
     stopFollow();
     const step = Math.max(1, Math.round(windowBars / 4));
+    markWaveGesture();
     viewStart = rollWheelStart(viewStart, d > 0 ? 1 : -1, axis, windowBars, step);
   }
   function onTrackKey(e: KeyboardEvent) {
@@ -929,14 +1173,44 @@
     // l'armement de la boucle) — jamais à chaque trame.
     let perfEls: HTMLElement[] = [];
     let perfScan = 0;
+    // ALC-425 : points de contrôle déjà tracés (jamais deux fois, jamais par trame).
+    let tracedPoints = new Set<string>();
     const paint = () => {
       const pos = mixerStore.getPlayer(deckId)?.position;
       if (el && pos != null && Number.isFinite(pos)) {
+        // ALC-425 : secondes de FICHIER de CETTE platine — `barSeconds` (l'axe, calé sur A) ne vaut que
+        // pour A ; l'employer pour B faisait courir sa courbe et sa lame au rythme du fichier de A.
         const bar = clock
-          ? scorePositionBar(pos, clock.downbeatSeconds, clock.barSeconds)
+          ? scorePositionBar(pos, clock.downbeatSeconds, clock.deckBarSeconds)
           : 1 + pos / (4 * (beatOf(deckId) || SAFEBEAT));
         // §1 : à t = 0 la mesure M1 tombe sous la barre fixe ; le ruban défile dès la première trame.
         const start = Math.max(1, bar) - windowBars * ORGUE_READ_LINE_RATIO;
+        // ALC-425 — TRACE DE CALAGE : entrée, milieu et sortie de la zone chantée sous la lame. Le temps
+        // ATTENDU vient de la loi partagée (`barToSourceSeconds` sur la mesure du repère), le temps RÉEL
+        // du média ; l'écart en ms dit si la voix et sa courbe regardent le même instant. Silencieuse en
+        // production (drapeau de télémétrie), jamais émise deux fois pour le même point.
+        if (ROLL_TELEMETRY_DEV && clock && Number.isFinite(pos)) {
+          const zone = phraseZoneAt(phraseLayer.zones, bar);
+          const probe = zone && zone.vocalDeck === deckId
+            ? phraseProbeBars(zone).find((p) => p.bar === Math.round(bar))
+            : undefined;
+          const key = probe && zone ? `${zone.startBar}:${probe.cause}` : null;
+          if (probe && zone && key && !tracedPoints.has(key)) {
+            tracedPoints.add(key);
+            const expectedSec = mixerStore.arrangementSourceSecAtBar(deckId, probe.bar);
+            if (expectedSec != null) {
+              const line = clockTraceLine({
+                bar: probe.bar,
+                deck: deckId,
+                expectedSec,
+                actualSec: pos,
+                cause: probe.cause,
+              });
+              if (Math.abs(clockDeltaMs(expectedSec, pos)) > CLOCK_TRACE_WARN_MS) console.warn(line);
+              else console.log(line);
+            }
+          }
+        }
         const px = orguePaperTransform(start, pxPerBar);
         el.style.setProperty('--roll-shift-direct', `${px}px`);
         // ALC-368 : `--p` de CHAQUE perforation — la part déjà passée sous la lame dorée, exactement
@@ -987,7 +1261,7 @@
     const id = clock?.deck ?? target;
     const d = deckOf(id);
     const pos = livePos ?? (Number.isFinite(d.elapsedSeconds) ? d.elapsedSeconds : 0);
-    if (clock) return Math.max(1, scorePositionBar(pos, clock.downbeatSeconds, clock.barSeconds));
+    if (clock) return Math.max(1, scorePositionBar(pos, clock.downbeatSeconds, clock.deckBarSeconds));
     const beat = beatOf(id);
     return Math.max(1, 1 + (Number.isFinite(pos) ? pos : 0) / (4 * (beat > 0 ? beat : SAFEBEAT)));
   });
@@ -1149,7 +1423,11 @@
   const hoverClockText = $derived(
     hoverBar === null
       ? ''
-      : `M${hoverBar} · ${formatMixClock(Math.max(0, (hoverBar - 1) * (mixerStore.rollClock?.barSeconds ?? 2.5)))}`
+      : phraseTooltip({
+          bar: hoverBar,
+          secondsPerBar: mixerStore.rollClock?.barSeconds ?? 2.5,
+          zone: phraseZoneAt(phraseLayer.zones, hoverBar),
+        })
   );
 
   /* ══ ALC-368-11 — ÉDITION DIRECTE DU ROULEAU ═══════════════════════════════════════════════════
@@ -1425,6 +1703,8 @@
 
 <div
   class="vz-roll flex flex-col min-h-[112px] flex-1 rounded border border-[#4f4539] bg-[#120d0a] overflow-hidden"
+  data-perf={perfLite ? 'lite' : 'full'}
+  data-wave-gesture={gestureFreeze ? 'frozen' : 'live'}
   style="--roll-shift:{shiftBinding}px;--roll-paper:{paperW}px"
   aria-label="Rouleau de partition — la partition défile devant la barre de lecture de l’orgue de Barbarie"
 >
@@ -1516,7 +1796,9 @@
         <span class="vz-roll-arrow" aria-hidden="true">→</span>
         <span class="vz-roll-next">fin de partition</span>
       {:else}
-        <span class="vz-roll-next">{commentary}</span>
+        <!-- ALC-389 : le libellé de conduite peut être tronqué à 1366 px (ellipse) — l'infobulle
+             porte alors le texte entier, il n'est jamais perdu. -->
+        <span class="vz-roll-next" title={commentary}>{commentary}</span>
       {/if}
     </span>
     <!-- ALC-320 : STRUCTURE lisible du plan OST × vocal — Intro / Entrée Voix / Refrain-Montée /
@@ -1581,6 +1863,7 @@
     <!-- ALC-365 : ÉCHELLES DE ZOOM sur la MÊME LIGNE que la tête et la section — 4 MES · 8 MES ·
          16 MES · GLOBAL ; la fenêtre visible et le pouce du ruban en découlent. -->
     <span class="vz-roll-zoom" role="group" aria-label={UI_LABELS.rollZoomGroupAria}>
+      <span class="vz-roll-zoom-cap" aria-hidden="true">VUE</span>
       {#each ORGUE_ZOOM_LEVELS as z (z)}
         {@const on = z === 'global' ? windowBars >= axis : zoom === z}
         <button
@@ -1591,21 +1874,25 @@
           title={z === 'global'
             ? `Ajustement global — fenêtre de ${axis} mesures (toute la partition)`
             : UI_LABELS.rollZoomKeyTitle(z, axis)}
-          onclick={() => (zoom = z === 'global' ? axis : z)}
+          onclick={() => { markWaveGesture(); zoom = z === 'global' ? axis : z; }}
         >{orgueZoomLabel(z)}</button>
       {/each}
     </span>
-    <!-- ALC-368-11 : bascule du mode de suivi (CONTINU = défilement fluide, PAR PAGE = sauts de page). -->
+    <!-- ALC-368-11 : bascule du mode de suivi (CONTINU = défilement fluide, PAR PAGE = sauts de page).
+         ALC-389 : elle ne paraît QUE si le suivi est actif — l'interrupteur SUIVI de la barre de
+         l'Orgue reste la seule commande ON/OFF ; deux boutons pour un même concept, c'était un de trop. -->
+    {#if follow}
     <button
       type="button"
-      class="vz-roll-zoom-key {followMode === 'page' ? 'on' : ''}"
+      class="vz-roll-zoom-key vz-roll-follow-mode {followMode === 'page' ? 'on' : ''}"
       data-testid="roll-follow-mode"
       aria-pressed={followMode === 'page'}
       title={followMode === 'page'
         ? 'Suivi PAR PAGE — la fenêtre saute d’une page entière ; cliquer pour repasser en CONTINU'
         : 'Suivi CONTINU — la fenêtre défile en continu sous la barre de lecture ; cliquer pour passer PAR PAGE'}
       onclick={toggleFollowMode}
-    >SUIVI · {followMode === 'page' ? 'PAR PAGE' : 'CONTINU'}</button>
+    >{followMode === 'page' ? 'PAGE' : 'CONT.'}</button>
+    {/if}
     {#if loop}
       <button
         type="button"
@@ -1698,6 +1985,86 @@
          même défilement (`transform: translateX`), à l'échelle exacte `paperW = axis × pxParMesure` :
          une distance dans le papier EST une durée musicale, au pixel près. -->
     <div class="vz-roll-paper">
+    <!-- ALC-424 — COUCHE « PHRASE & SOUFFLE » : au-dessus des huit registres du carton, elle donne la
+         lecture narrative de la partition — zones de fonction (Socle / Voix / Respiration / Final),
+         rampes de sas aux bascules de voix, et l'enveloppe VOCALE RÉELLE en miroir (émeraude = A,
+         bleu = B). Un bloc annoncé chanté dont l'enveloppe ne porte rien, ou coupé par le DJ, est
+         hachuré et atténué : plus de « bloc menteur ». Le carton perforé reste dessous, inchangé. -->
+    <div class="phrase-breath-layer" data-testid="phrase-breath-layer" aria-hidden="true">
+      {#each phraseLayer.zones as zone (zone.startBar)}
+        <span
+          class="phrase-zone"
+          data-role={zone.role}
+          data-rms-empty={zone.rmsEmpty ? 'true' : undefined}
+          data-dj-muted={zone.djMuted ? 'true' : undefined}
+          data-weak={zone.weak ? 'true' : undefined}
+          data-shape={zone.shape ?? undefined}
+          data-testid={`phrase-zone-${zone.startBar}`}
+          style="left:{pct(zone.startBar - 1)};width:{pct(zone.bars)};"
+        >{zone.label}</span>
+      {/each}
+      {#each phraseLayer.sas as band (band.bar + band.kind)}
+        <span
+          class="phrase-sas"
+          data-kind={band.kind}
+          data-testid={`phrase-sas-${band.bar}`}
+          style="left:{pct(Math.max(0, band.bar - 1 - band.bars / 2))};width:{pct(band.bars)};"
+        ></span>
+      {/each}
+      <!-- ALC-426 — repères discrets : l'ATTAQUE de phrase (tick coloré) et la QUEUE de réverbération
+           (dégradé qui s'éteint). Aucun texte : le rouleau se lit, il ne se récite pas. -->
+      {#each phraseLayer.markers as mark (mark.key)}
+        <span
+          class="phrase-attack {mark.deck === 'A' ? 'a' : 'b'}"
+          data-testid={`phrase-attack-${mark.attackBar}`}
+          style="left:{pct(mark.attackBar - 1)};width:{pct(mark.attackBars)};"
+          title={`Attaque de phrase à M${mark.attackBar} — crête mesurée ${Math.round(mark.peak * 100)} %`}
+        ></span>
+        {#if mark.tailBar !== null}
+          <span
+            class="phrase-tail {mark.deck === 'A' ? 'a' : 'b'}"
+            data-testid={`phrase-tail-${mark.tailBar}`}
+            style="left:{pct(mark.tailBar - 1)};width:{pct(mark.tailBars ?? 1)};"
+            title={`Queue de réverbération de M${mark.tailBar} à M${mark.tailBar + (mark.tailBars ?? 1) - 1}`}
+          ></span>
+        {/if}
+      {/each}
+      <!-- ALC-429 : ATTAQUES LOCALES — un trait franc, à l'endroit mesuré du début de chant. La rampe
+           dit « la phrase commence ici », le trait dit « le chant attaque ICI », le hachurage dit la
+           retombée : trois lectures, aucune courbe inventée. -->
+      {#each phraseLayer.transients as tr (tr.key)}
+        <span
+          class="phrase-transient {tr.deck === 'A' ? 'a' : 'b'}"
+          data-testid={`phrase-transient-${tr.key}`}
+          data-strength={tr.strength.toFixed(2)}
+          style="left:{tr.leftPct}%;width:{tr.widthPct}%;"
+          title={`Attaque locale (force ${Math.round(tr.strength * 100)} % de la crête de la phrase)`}
+        ></span>
+      {/each}
+      {#each phraseLayer.envelopes as env (env.deck + '-' + env.startBar)}
+        <svg
+          class="vocal-envelope-svg"
+          data-deck={env.deck}
+          style="left:{pct(env.startBar - 1)};width:{pct(env.bars)};"
+          viewBox="0 0 1000 1000"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <path
+            class={env.deck === 'A' ? 'vocal-env-a' : 'vocal-env-b'}
+            data-testid={`phrase-envelope-${env.deck}-${env.startBar}`}
+            d={env.d}
+          />
+        </svg>
+      {/each}
+      {#if hasDeck && playheadBar}
+        <span
+          class="playhead-blade"
+          data-testid="phrase-playhead-blade"
+          style="--playhead-x:{(playheadBar - 1) * pxPerBar}px"
+        ></span>
+      {/if}
+    </div>
     <!-- ALC-368-11 : ZONE DE BOUCLE — bande de laiton à deux poignées redimensionnables, sur l'axe
          du papier (elle défile avec lui). Sa fin relance la tête sur sa première mesure. -->
     {#if loop}
@@ -1945,6 +2312,11 @@
                 title={UI_LABELS.stemRowGain(`${laneStem.label} (Platine ${row.deck})`, stemGainDbText(consoleState.stemGainDb(row.deck, row.stem)))}
                 oninput={(e) => consoleState.setStemGainDb(row.deck, row.stem, Number((e.currentTarget as HTMLInputElement).value))}
                 onclick={(e) => e.stopPropagation()}
+                ondblclick={(e) => {
+                  // ALC-389 : double-clic = retour au neutre (0 dB), comme les faders de platine.
+                  e.stopPropagation();
+                  consoleState.setStemGainDb(row.deck, row.stem, 0);
+                }}
               />
               <span class="vz-reg-db" aria-hidden="true">{stemGainDbText(consoleState.stemGainDb(row.deck, row.stem))}</span>
             </span>
@@ -1953,10 +2325,23 @@
                le PAPIER de la piste : il défile avec le reste du rouleau, par la MÊME transformation. -->
           <div class="vz-reg-axis">
           <div class="vz-reg-paper">
+          <!-- ALC-389/426 : SILENCE — un bloc existe, mais ce registre n'y joue rien. La trame tramée et
+               le trait pointillé le disent SANS répéter le mot sur chaque ligne : le texte ne reste que
+               là où un événement musical existe (les picots et leurs libellés). -->
+          {#each chapters as c (c.bar)}
+            {#if ((row.deck === 'A' ? c.stemsA : c.stemsB) ?? []).length === 0}
+              <span
+                class="vz-perf-silence {row.deck === 'A' ? 'a' : 'b'}"
+                style="left:{pct(c.bar - 1)};width:{pct(c.bars)};"
+                data-testid={`register-silence-${row.deck}-${row.stem}-${c.bar}`}
+                title={`M${c.bar} — ${row.full} : ce registre ne joue rien (silence écrit par la partition)`}
+              ></span>
+            {/if}
+          {/each}
           {#each row.segments as seg (seg.key)}
             {@const wave = segWave(seg)}
             <span
-              class="vz-perf {seg.deck === 'A' ? 'a' : 'b'}{seg.active ? '' : ' off'}{seg.breath ? ' breath' : ''}{cutByScore ? ' cut' : ''}{isSelected(seg.deck, seg.stem, seg.bar, seg.bar + seg.bars - 1) ? ' sel' : ''}{litKeys.has(seg.key) ? ' lit' : ''}"
+              class="vz-perf {seg.deck === 'A' ? 'a' : 'b'}{seg.active ? '' : ' off'}{seg.breath ? ' breath' : ''}{isSelected(seg.deck, seg.stem, seg.bar, seg.bar + seg.bars - 1) ? ' sel' : ''}{litKeys.has(seg.key) ? ' lit' : ''}"
               style="left:{pct(seg.bar - 1)};width:{pct(seg.bars)};"
               data-selected={isSelected(seg.deck, seg.stem, seg.bar, seg.bar + seg.bars - 1) ? 'true' : 'false'}
               data-lit={litKeys.has(seg.key) ? 'true' : 'false'}
@@ -1969,7 +2354,7 @@
               role="presentation"
               onmouseenter={() => setHover(segmentHover(row, seg).text, segmentHover(row, seg).title)}
               onmouseleave={clearHover}
-            >{#if wave.d && seg.active && !cutByScore && laneState !== 'muted' && !seg.breath}<svg
+            >{#if wave.d && seg.active && laneState !== 'muted' && !seg.breath}<svg
                 class="vz-perf-wave{wave.proxy ? ' proxy' : ''}"
                 viewBox="0 0 100 100"
                 preserveAspectRatio="none"
@@ -2084,7 +2469,9 @@
           <span class="vz-roll-ov" style="left:{pct(sp.start - 1)};width:{pct(sp.bars)};--ov:{sp.intensity};" title={sp.label}></span>
         {/each}
       </div>
-      <span class="vz-roll-head-mark" style="left:{pct(playMeasure - 1)};" aria-hidden="true"></span>
+      <span class="vz-roll-head-mark" style="left:{pct(playMeasure - 1)};" aria-hidden="true">
+        <span class="vz-roll-head-bar" data-testid="roll-head-bar">M{Math.max(1, Math.round(playMeasure))}</span>
+      </span>
       <span
         class="vz-roll-thumb"
         data-testid="roll-scroll-thumb"
@@ -2169,7 +2556,7 @@
   .vz-roll-anchor {
     flex: 0 0 auto;
     font-family: ui-monospace, monospace;
-    font-size: 10px;
+    font-size: 11px;
     letter-spacing: 0.04em;
     color: var(--vz-gold, #c9a24a);
     background: rgba(18, 13, 10, 0.55);
@@ -2180,11 +2567,7 @@
     font-variant-numeric: tabular-nums;
   }
   .vz-roll-arrow { flex: 0 0 auto; color: rgba(214, 200, 184, 0.5); }
-  .vz-roll-next {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .vz-roll-next { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
     white-space: nowrap;
     font-family: ui-monospace, monospace;
     font-size: 11px;
@@ -2217,7 +2600,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     font-family: ui-monospace, monospace;
-    font-size: 10px;
+    font-size: 11px;
     color: #ecd9ad;
     background: rgba(237, 191, 122, 0.08);
     border: 1px solid rgba(237, 191, 122, 0.28);
@@ -2232,7 +2615,7 @@
     border-radius: 3px;
     background: rgba(237, 191, 122, 0.1);
     font-family: ui-monospace, monospace;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
     letter-spacing: 0.1em;
     text-transform: uppercase;
@@ -2265,9 +2648,9 @@
     /* ALC-358 : à 1366×768 la vue ne fait que 625 px de bandeau pour 482 px de conduite — mesuré :
        1 px de trop suffisait à faire apparaître un point de suspension sur les DEUX titres. Le corps
        passe à 10 px dans ce seul gabarit : les deux titres restent écrits en entier (≈ 449 px), et
-       l'infobulle garde le texte source. */
+       l'infobulle garde le texte source. ALC-389 : 11 px, plancher de lisibilité de la vue Orgue. */
     .vz-roll-now,
-    .vz-roll-next { font-size: 10px; }
+    .vz-roll-next { font-size: 11px; }
   }
 
   /* ── Bande graduée des mesures (ALC-303) ──────────────────────────────────────────────────── */
@@ -2280,7 +2663,7 @@
   /* ALC-369 : colonne élargie de +10 px pour que « +0,0 dB » s'affiche sans couper le B. */
   /* ALC-371 : 8 rem — l'identité (pastille + badge + icône + nom) ET les trois commandes en dB tiennent
      sans jamais rogner la valeur. */
-  .vz-roll { --orgue-head-w: 8rem; --vz-roll-ruler-h: 14px; }
+  .vz-roll { --orgue-head-w: 9.5rem; --vz-roll-ruler-h: 14px; }
   .vz-roll-ruler {
     position: relative;
     flex: 0 0 auto;
@@ -2344,7 +2727,7 @@
   .vz-roll-chapter-span {
     flex: 0 0 auto;
     font-family: ui-monospace, monospace;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.04em;
@@ -2386,7 +2769,7 @@
   .vz-roll-scrub-cap {
     flex: 0 0 auto;
     font-family: ui-monospace, monospace;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
     letter-spacing: 0.1em;
     color: #b9a68c;
@@ -2394,7 +2777,7 @@
   .vz-roll-scrub-win {
     flex: 0 0 auto;
     font-family: ui-monospace, monospace;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
     color: #edcf9a;
     font-variant-numeric: tabular-nums;
@@ -2425,7 +2808,49 @@
     opacity: calc(0.25 + 0.6 * var(--ov, 0.25));
     pointer-events: none;
   }
+  /* ALC-389 : la mesure courante est ÉCRITE sous la tête de lecture — on situera toujours la tête,
+     même quand la règle est peu étiquetée. La pastille est décorative (aria-hidden via le parent). */
+  .vz-roll-head-bar {
+    /* ALC-430 (lot 2) — RUBAN NU : plus aucun cadre ni pastille derrière le numéro de mesure. Le
+       chiffre se lit seul (laiton clair, ombre portée pour tenir sur le ruban), en chiffres tabulaires
+       à 11 px ; la position exacte est portée par le MICRO-TICK de la marque (`::after`). */
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 6;
+    padding: 0;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: #edcf9a;
+    text-shadow: 0 1px 0 #0b0806, 0 0 5px rgba(18, 13, 10, 0.95);
+    font-family: var(--font-label-sm, ui-monospace, monospace);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  /* Le micro-tick : une seule trace, verticale, à la mesure exacte du ruban. */
+  .vz-roll-head-mark::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    bottom: 1px;
+    width: 1px;
+    height: 6px;
+    transform: translateX(-0.5px);
+    background: #edbf7a;
+    box-shadow: 0 0 4px rgba(237, 191, 122, 0.7);
+    pointer-events: none;
+  }
   .vz-roll-head-mark {
+    overflow: visible;
     position: absolute;
     top: 0;
     bottom: 0;
@@ -2463,11 +2888,10 @@
   /* ALC-358 : crans de zoom de la fenêtre — même facture que la touche SUIVI du même ruban. */
   /* ALC-368 : rail SEGMENTÉ LAITON des crans de zoom (même facture que le rail ZOOM du Beatgrid) —
      28 px de haut, corps 11 px, laiton au repos / or clair sur le cran actif. */
-  .vz-roll-zoom {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    flex: 0 0 auto;
+  /* ALC-389 : la bascule de mode de suivi passe EN TÊTE de la ligne d'en-tête — au bord droit elle
+     était rognée par le cadre (« SUIVI · C… »). Le libellé garde la place centrale, le zoom l'ancre. */
+  .vz-roll-follow-mode { order: -1; flex: 0 0 auto; }
+  .vz-roll-zoom { display: inline-flex; align-items: center; gap: 2px; flex: 0 0 auto;
     padding: 1px;
     border-radius: 5px;
     border: 1px solid rgba(140, 109, 63, 0.55);
@@ -2495,6 +2919,168 @@
 
   .vz-roll-body { position: relative; display: flex; flex-direction: column; min-height: 0; cursor: crosshair; outline: none; }
   .vz-roll-body:focus-visible { box-shadow: inset 0 0 0 2px rgba(237, 191, 122, 0.6); }
+  /* ══ ALC-424 — COUCHE « PHRASE & SOUFFLE » ═══════════════════════════════════════════════════════
+     Conteneur de la piste narrative, au-dessus des registres du carton (hors rAF réactif : elle suit
+     l'état, pas le temps). Charte Venezia 1889, plancher typographique 11 px (ALC-385). */
+  .phrase-breath-layer {
+    position: relative;
+    flex: none;
+    height: 54px;
+    background: #120d0a;
+    border-bottom: 1px solid #4f4539;
+    overflow: hidden;
+    user-select: none;
+  }
+  /* Bandes de fonction (Socle / Voix / Respiration / Final) — une travée = une zone de la loi pure. */
+  .phrase-zone {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    display: flex;
+    align-items: flex-start;
+    padding: 4px 8px;
+    border-right: 1px solid rgba(237, 191, 122, 0.16);
+    font-family: var(--font-label-sm, ui-monospace, monospace);
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .phrase-zone[data-role='base']    { background: rgba(16, 185, 129, 0.06); color: #a7f3d0; }
+  .phrase-zone[data-role='vocal-a'] { background: rgba(16, 185, 129, 0.10); color: #a7f3d0; }
+  .phrase-zone[data-role='vocal-b'] { background: rgba(59, 130, 246, 0.10); color: #bfdbfe; }
+  .phrase-zone[data-role='breath']  { background: rgba(237, 191, 122, 0.05); color: #e5d5b5; }
+  .phrase-zone[data-role='outro']   { background: rgba(32, 26, 23, 0.85);   color: #c8b9a6; }
+
+  /* Sas d'entrée / sortie vocale : une rampe lisible, jamais une arête sèche. */
+  .phrase-sas {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    pointer-events: none;
+    background: linear-gradient(
+      90deg,
+      rgba(59, 130, 246, 0) 0%,
+      rgba(59, 130, 246, 0.24) 50%,
+      rgba(59, 130, 246, 0) 100%
+    );
+  }
+
+  /* Enveloppe vocale réelle (SVG miroir RMS : émeraude = A, bleu = B). Une travée = une zone chantée :
+     la courbe ne peut pas glisser d'un repère à l'autre. */
+  .vocal-envelope-svg {
+    position: absolute;
+    top: 0;
+    height: 100%;
+    pointer-events: none;
+  }
+  .vocal-env-a { fill: rgba(16, 185, 129, 0.28); stroke: #10b981; stroke-width: 1.25; }
+  .vocal-env-b { fill: rgba(59, 130, 246, 0.34); stroke: #3b82f6; stroke-width: 1.35; }
+
+  /* ALC-426 — ATTAQUE ET QUEUE : la crête chantée se marque au début, la retombée s'éteint à la fin. */
+  /* ALC-429 — RÉGIME LÉGER (partition en lecture) : les rampes de transition, purement décoratives
+     (l'information reste dans la teinte des zones et l'infobulle), sont figées pour libérer le thread
+     UI/GPU ; la couche Phrase & Souffle, l'enveloppe vocale et la lame dorée restent intactes. */
+  .vz-roll[data-perf='lite'] .phrase-sas {
+    display: none;
+  }
+  .vz-roll[data-perf='lite'] .vz-perf-silence::after {
+    display: none;
+  }
+
+  .phrase-attack {
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    border-radius: 2px;
+    pointer-events: none;
+  }
+  .phrase-attack.a { background: linear-gradient(90deg, rgba(16, 185, 129, 0.55), rgba(16, 185, 129, 0.05)); }
+  .phrase-attack.b { background: linear-gradient(90deg, rgba(59, 130, 246, 0.6), rgba(59, 130, 246, 0.05)); }
+  /* ALC-429 — attaque LOCALE : un trait net et court, la seule marque « dure » de la couche. */
+  .phrase-transient {
+    position: absolute;
+    top: 3px;
+    bottom: 3px;
+    min-width: 1.5px;
+    pointer-events: none;
+    border-radius: 1px;
+  }
+  .phrase-transient.a { background: #10b981; box-shadow: 0 0 6px rgba(16, 185, 129, 0.75); }
+  .phrase-transient.b { background: #00A3FF; box-shadow: 0 0 6px rgba(0, 163, 255, 0.75); }
+  .phrase-transient[data-strength='1.00'],
+  .phrase-transient[data-strength^='0.9'] { opacity: 1; }
+  /* La force mesurée commande l'éclat : une attaque franche se voit, une attaque de passage se devine. */
+  .phrase-transient { opacity: 0.72; }
+  .phrase-transient[data-strength='1.00'],
+  .phrase-transient[data-strength^='0.9'],
+  .phrase-transient[data-strength^='0.8'] { opacity: 1; }
+  .phrase-transient[data-strength^='0.3'],
+  .phrase-transient[data-strength^='0.4'] { opacity: 0.55; }
+
+  .phrase-tail {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    pointer-events: none;
+    opacity: 0.75;
+  }
+  .phrase-tail.a { background: repeating-linear-gradient(-45deg, rgba(16, 185, 129, 0.16) 0 3px, transparent 3px 9px); }
+  .phrase-tail.b { background: repeating-linear-gradient(-45deg, rgba(59, 130, 246, 0.18) 0 3px, transparent 3px 9px); }
+
+  /* ALC-425 — VOIX FAIBLE : crête réelle sous le seuil de présence (queue de réverbération, retombée,
+     souffle de fin). La courbe reste, la présence baisse : on ne lit plus un « bloc plein ». */
+  .phrase-zone[data-weak='true'] {
+    color: #cbbfa8;
+    background-blend-mode: soft-light;
+  }
+  /* ALC-430 (lot 2) — SCULPTURE lue sur le profil MESURÉ de la fenêtre :
+     · `decay` : l'attaque porte l'énergie et la queue s'effondre → coin qui s'éteint vers la droite ;
+     · `swell` : la voix monte → le dégradé s'allume vers la droite (crescendo) ;
+     · `bed`   : nappe plate → une ligne pointillée, aucun relief inventé ;
+     · `flat`  : voix pleine → rien de plus (l'enveloppe parle).
+     Aucune de ces écritures n'ajoute de courbe : elles nuancent la teinte, l'enveloppe reste celle des
+     points réels du stem. */
+  .phrase-zone[data-shape='decay'] {
+    background-image: linear-gradient(90deg, rgba(237, 191, 122, 0.16), rgba(237, 191, 122, 0) 78%);
+  }
+  .phrase-zone[data-shape='swell'] {
+    background-image: linear-gradient(90deg, rgba(237, 191, 122, 0.04), rgba(237, 191, 122, 0.18));
+  }
+  .phrase-zone[data-shape='bed'] {
+    background-image: repeating-linear-gradient(90deg, rgba(200, 185, 166, 0.22) 0 2px, transparent 2px 7px);
+  }
+  .phrase-zone[data-weak='true'] ~ .vocal-envelope-svg .vocal-env-a { fill: rgba(16, 185, 129, 0.16); }
+  .phrase-zone[data-weak='true'] ~ .vocal-envelope-svg .vocal-env-b { fill: rgba(59, 130, 246, 0.18); }
+
+  /* État « bloc menteur » : partition active mais RMS quasi nul, ou stem muté par le DJ. */
+  .phrase-zone[data-rms-empty='true'],
+  .phrase-zone[data-dj-muted='true'] {
+    opacity: 0.32;
+    background-image: repeating-linear-gradient(
+      -45deg,
+      transparent,
+      transparent 6px,
+      rgba(237, 191, 122, 0.08) 6px,
+      rgba(237, 191, 122, 0.08) 7px
+    );
+  }
+
+  /* Lame dorée fixe (pilotée en transform, sur la position réelle de l'horloge audio). */
+  .playhead-blade {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: #edbf7a;
+    box-shadow: 0 0 10px rgba(237, 191, 122, 0.65);
+    transform: translate3d(var(--playhead-x, 0px), 0, 0);
+    will-change: transform;
+    pointer-events: none;
+  }
+
   /* ── ALC-352 : CARTON PERFORÉ — grille, cartouches, huit registres, picots ────────────────── */
   .vz-reg-grid {
     position: absolute;
@@ -2623,7 +3209,7 @@
     background: rgba(14, 11, 9, 0.88);
     color: #c9a24a;
     font-family: 'JetBrains Mono', monospace;
-    font-size: 9px;
+    font-size: 11px;
     font-weight: 700;
     white-space: nowrap;
     pointer-events: none;
@@ -2632,7 +3218,7 @@
     margin-left: auto;
     color: #e9c877;
     font-family: 'JetBrains Mono', monospace;
-    font-size: 9px;
+    font-size: 11px;
     font-weight: 700;
     white-space: nowrap;
   }
@@ -2650,7 +3236,7 @@
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
     color: #c9a24a;
     font-family: 'JetBrains Mono', monospace;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
     letter-spacing: 0.02em;
     white-space: nowrap;
@@ -2744,7 +3330,7 @@
     border-radius: 3px;
     background: rgba(14, 11, 9, 0.7);
     color: var(--vz-ivory, #eadbb8);
-    font-size: 10px;
+    font-size: 11px;
     text-align: center;
   }
   .vz-reg-ico { flex: 0 0 auto; font-size: 13px; color: var(--vz-gold, #c9a24a); }
@@ -2761,7 +3347,12 @@
      en laiton #8c6a2f sur #0e0b09. */
   .vz-reg-ms {
     flex: 0 0 auto;
-    padding: 2px 6px;
+    /* ALC-389 : cible de 24 px (WCAG 2.2 AA) — M et S étaient des pastilles de ~18 px. */
+    width: 24px;
+    height: 24px;
+    display: grid;
+    place-items: center;
+    padding: 0;
     border: 1px solid rgba(140, 106, 47, 0.75);
     border-radius: 3px;
     background: linear-gradient(180deg, #241d18 0%, #120d0a 100%);
@@ -2776,9 +3367,11 @@
   .vz-reg-ms:hover:not([aria-disabled='true']) { filter: brightness(1.18); }
   .vz-reg-ms:focus-visible { outline: 2px solid #edbf7a; outline-offset: 1px; }
   .vz-reg-ms[aria-disabled='true'] { opacity: 0.45; cursor: not-allowed; }
-  .vz-reg-gain { flex: 1 1 0%; min-width: 0; width: 0; height: 10px; margin: 0; accent-color: var(--vz-gold, #c9a24a); cursor: ew-resize; }
+  /* ALC-389 : la glissière de gain était réduite à `width: 0` — elle existait mais personne ne la voyait.
+     Elle garde une largeur mini de 44 px et une cible de 14 px de haut (double-clic = retour à 0 dB). */
+  .vz-reg-gain { flex: 1 1 0%; min-width: 44px; width: 44px; height: 14px; margin: 0; accent-color: var(--vz-gold, #c9a24a); cursor: ew-resize; }
   /* ALC-371 : valeur en dB — largeur RÉSERVÉE (3,7 em) et jamais rétrécie : « +0,0 dB » tient en entier. */
-  .vz-reg-db { flex: 0 0 auto; min-width: 3.7em; text-align: right; font-size: 10px; color: var(--vz-muted, #9c8c70); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .vz-reg-db { flex: 0 0 auto; min-width: 3.7em; text-align: right; font-size: 11px; color: var(--vz-muted, #9c8c70); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .vz-reg-lane.empty { opacity: 0.62; }
   .vz-reg-lane { position: relative; overflow: hidden; container-type: size; pointer-events: auto; }
   /* BANDEAU D'EN-TÊTE de la piste : fond d'ébène + filet de laiton, posé SOUS l'icône et le badge de
@@ -2875,14 +3468,14 @@
      plus sourde, pour qu'on ne la confonde pas avec une voix séparée. */
   .vz-perf-wave.proxy path { stroke: rgba(201, 162, 74, 0.55); }
   /* Aucune courbe sur un registre coupé ou une respiration : le filet de 1 px reste seul (ALC-352). */
-  .vz-perf.off .vz-perf-wave, .vz-perf.breath .vz-perf-wave, .vz-perf.cut .vz-perf-wave { display: none; }
+  /* ALC-390 : `.vz-perf.cut` n'existe plus — la marque « coupée par la partition » valait pour le bloc
+     COURANT mais était appliquée à TOUT le registre : la voix de la platine B perdait sa silhouette sur
+     les blocs où elle chante pourtant. Un bloc muet est déjà `.off`, un point c'est tout. */
+  .vz-perf.off .vz-perf-wave, .vz-perf.breath .vz-perf-wave { display: none; }
   /* ALC-375 (BLOQUANT) : un registre COUPÉ PAR LA PARTITION ne dessine plus de pavé. Il ne montrait
      qu'un fantôme gris (grayscale d'une piste mutée) qui se lisait « il y a du contenu ici » alors que
      `deckGate` est fermé. Il reste un filet oxblood de 1 px + l'icône `content_cut`. */
-  .vz-perf.cut {
-    background: transparent;
-    box-shadow: inset 0 0 0 1px rgba(181, 72, 58, 0.42);
-  }
+  .vz-perf.a.off.cut, .vz-perf.b.off.cut { background: transparent; box-shadow: inset 0 0 0 1px rgba(181, 72, 58, 0.42); }
   /* ALC-368 : états de piste de la maquette — piste muette (grayscale + atténuation) et piste
      atténuée parce qu'une autre est en solo. */
   .vz-reg-lane.mute .vz-perf { filter: grayscale(1) brightness(0.6); opacity: 0.5; }
@@ -2922,6 +3515,45 @@
     background: repeating-linear-gradient(90deg, rgba(224, 168, 96, 0.4) 0 3px, transparent 3px 6px);
     box-shadow: inset 0 0 0 1px rgba(224, 168, 96, 0.55);
   }
+  /* ALC-389 : trame du silence — deux tons discernables, jamais un NOIR sur noir. Le mot ne
+     s'affiche que si la largeur le permet (overflow hidden, ellipse hors-jeu). */
+  .vz-perf-silence {
+    position: absolute;
+    top: 2px;
+    bottom: 2px;
+    border-radius: 2px;
+    overflow: hidden;
+    pointer-events: none;
+    background: repeating-linear-gradient(45deg, rgba(27, 21, 17, 0.9) 0 4px, rgba(46, 37, 28, 0.9) 4px 8px);
+    box-shadow: inset 0 0 0 1px rgba(59, 49, 37, 0.75);
+  }
+  /* ALC-426 : le silence se lit à la trame et au TRAIT POINTILLÉ, plus par un mot répété sur chaque
+     ligne. Aucun libellé n'est perdu : l'infobulle de la travée dit la mesure et le registre. */
+  .vz-perf-silence.a { border-top: 1px dashed rgba(63, 181, 138, 0.34); }
+  .vz-perf-silence.b { border-top: 1px dashed rgba(62, 143, 196, 0.34); }
+  .vz-perf-silence::after {
+    content: '';
+    position: absolute;
+    right: 4px;
+    top: 50%;
+    width: 12px;
+    height: 1px;
+    transform: translateY(-50%);
+    background: repeating-linear-gradient(90deg, #6b5c49 0 2px, transparent 2px 5px);
+    opacity: 0.7;
+  }
+  .vz-perf-silence-txt {
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-family: var(--font-label-sm, ui-monospace, monospace);
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    color: #a8987a;
+    white-space: nowrap;
+  }
+  .vz-perf:hover { filter: brightness(1.14); }
   .vz-perf-filter {
     position: absolute;
     top: 1px;
@@ -2935,7 +3567,7 @@
     border-radius: 999px;
     background: rgba(18, 13, 10, 0.78);
     font-family: ui-monospace, monospace;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
     letter-spacing: 0.06em;
     color: #e0a860;
@@ -2978,7 +3610,7 @@
     color: #cdbfa6;
     white-space: nowrap;
   }
-  .vz-reg-welcome-sub { font-size: 10px; color: #8f8271; white-space: nowrap; }
+  .vz-reg-welcome-sub { font-size: 11px; color: #8f8271; white-space: nowrap; }
 
   /* Cadre doré : fenêtre zoomée du Beatgrid */
   /* Chapitres de la partition IA */
@@ -3025,7 +3657,7 @@
     min-width: 0;
     padding: 0 5px;
     font-family: ui-monospace, monospace;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
     letter-spacing: 0.06em;
     color: #ecd9ad;
@@ -3046,7 +3678,7 @@
   .vz-roll-struct-lead {
     flex: 0 0 auto;
     font-family: ui-monospace, monospace;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
     letter-spacing: 0.1em;
     color: #7d6b52;
@@ -3073,7 +3705,7 @@
   .vz-roll-struct-chip {
     position: relative;
     font-family: ui-monospace, monospace;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.03em;
@@ -3125,7 +3757,7 @@
   .vz-roll-struct-more {
     flex: 0 0 auto;
     font-family: ui-monospace, monospace;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
@@ -3144,7 +3776,7 @@
     height: 12px;
     line-height: 10px;
     font-family: ui-monospace, monospace;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
@@ -3166,7 +3798,7 @@
     height: 12px;
     line-height: 10px;
     font-family: ui-monospace, monospace;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
@@ -3207,7 +3839,7 @@
     height: 12px;
     line-height: 10px;
     font-family: ui-monospace, monospace;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
@@ -3219,7 +3851,7 @@
   }
   .vz-roll-double[data-active='A'] { color: #34d399; border-color: #1d6b4c; }
   .vz-roll-double[data-active='B'] { color: #7fb6ff; border-color: #1f4a7a; }
-  .vz-roll-double .material-symbols-outlined { font-size: 10px; line-height: 10px; }
+  .vz-roll-double .material-symbols-outlined { font-size: 11px; line-height: 10px; }
   .vz-roll-double-slot {
     position: absolute;
     top: 19px;
@@ -3311,7 +3943,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     font-family: ui-monospace, monospace;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 600;
     letter-spacing: 0.04em;
     color: var(--vz-caption-strong, #b9a68c);
@@ -3319,7 +3951,7 @@
   .vz-roll-chapter-prov {
     flex: 0 0 auto;
     font-family: ui-monospace, monospace;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
     letter-spacing: 0.08em;
     color: #edcf9a;
@@ -3362,7 +3994,7 @@
     margin: 0;
     padding: 8px 10px;
     font-family: ui-monospace, monospace;
-    font-size: 10px;
+    font-size: 11px;
     color: var(--vz-caption-strong, #b9a68c);
     background: rgba(18, 13, 10, 0.97);
     border: 1px solid rgba(140, 109, 63, 0.6);
@@ -3392,7 +4024,7 @@
     border-radius: 3px;
     background: rgba(224, 168, 96, 0.12);
     font-family: 'JetBrains Mono', monospace;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
     letter-spacing: 0.08em;
     color: #e0a860;

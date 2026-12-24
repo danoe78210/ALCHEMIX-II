@@ -8,9 +8,10 @@
   import HorologicalDrawer from '$lib/components/HorologicalDrawer.svelte'; // ALC-186-2
   // ALC-330 : normalisation PURE des tags ID3 (replis propres, aucun champ vide) — zéro modification Rust.
   import { formatTagRows, normalizeTrackTags, tagSummary } from '$lib/utils/trackTags';
-  import VzSliderRail from '$lib/components/VzSliderRail.svelte'; // ALC-260-2
-  import { pointerFraction } from '$lib/utils/faderAxis'; // ALC-377 : loi unique du curseur (vertical)
+  import VzPot from './VzPot.svelte'; // ALC-428 : potentiomètres rotatifs Venezia 1889
   import VzTip from '$lib/components/VzTip.svelte'; // ALC-255 WP15
+  // ALC-415 : sélecteur officiel STD | STUDIO du tiroir STEMS IA (modèle MDX-Net + affinage vocal).
+  import StemQualitySwitch from '$lib/components/StemQualitySwitch.svelte';
   import MechanicalCounter from '$lib/components/MechanicalCounter.svelte'; // ALC-2xx hardware
   import { UI_LABELS } from '$lib/utils/uiLabels'; // ALC-368 : libellés unifiés, français intégral
   // ALC-356 : touches de stems issues de la table centralisée (identité, libellés, glyphes) et nom
@@ -54,21 +55,30 @@
 
   let showRemaining = $state(false);
 
+  /**
+   * ALC-414 — le HALO de la platine suit le son, jamais le seul transport : une platine coupée (mutes
+   * DJ, veto de partition, volume à zéro, crossfader de l'autre côté) reste en veille. Source unique
+   * de vérité : `mixerStore.isDeckAudiblyPlaying` (émeraude sur A, bleu électrique sur B).
+   */
+  const audiblyPlaying = $derived(mixerStore.isDeckAudiblyPlaying(deck.id));
+  const bayGlow = $derived(
+    audiblyPlaying
+      ? 'box-shadow: rgba(14, 165, 233, 0.9) 0px 0px 20px, rgba(14, 165, 233, 0.6) 0px 0px 45px, rgba(14, 165, 233, 0.35) 0px 0px 70px, rgba(14, 165, 233, 0.45) 0px 0px 20px inset, rgba(0, 0, 0, 0.98) 0px 4px 20px inset; border-color: rgba(56, 189, 248, 0.9);'
+      : 'box-shadow: rgba(14, 165, 233, 0.18) 0px 0px 10px, rgba(0, 0, 0, 0.98) 0px 4px 20px inset; border-color: rgba(56, 189, 248, 0.22);'
+  );
+
   const effectiveBpm = $derived(computeEffectiveBpm(deck.baseBpm, deck.pitchPercent));
   const remainingSeconds = $derived(Math.max(0, deck.durationSeconds - deck.elapsedSeconds));
   const displayedTime = $derived(
     showRemaining ? `-${formatTime(remainingSeconds)}` : formatTime(deck.elapsedSeconds)
   );
-  // ALC-260-1 : VOLUME CANAL centré — 0.0 dB exactement à 50 % du rail (gauche ≤ −24 → coupure, droite → +6 dB).
-  const volumeNormalized = $derived(
-    deck.volumeDb <= 0 ? ((deck.volumeDb + 24) / 24) * 50 : 50 + (deck.volumeDb / 6) * 50
-  );
+  // ALC-428 : la course NON LINÉAIRE du VOLUME (0,0 dB pile au milieu, coupure à gauche, +6 dB à droite)
+  // vit désormais dans la loi du potentiomètre (`faderAxis.ts`, taper « fader »). La vue n'en garde
+  // aucune copie : le banc de potentiomètres, le calcul de gain et la valeur affichée lisent la même.
   // ALC-375 : volume en dB par la loi PARTAGÉE (`deckVolumeDbText`) — même unité, même signe et
   // même virgule que la colonne de registres et le bandeau bas. Plus de « 0.0 dB » ici, « +0,0 dB » là.
-  const volumeDisplay = $derived(deckVolumeDbText(deck.volumeDb));
   const lowEqNormalized = $derived(((deck.lowEqDb + 6) / 12) * 100);
   const highEqNormalized = $derived(((deck.highEqDb + 6) / 12) * 100);
-  const pitchNormalized = $derived(((deck.pitchPercent + 8) / 16) * 100);
   // ALC-102 : galvanomètre balistique — aiguille pilotée à 60 fps (attaque ~30 ms / relâchement ~300 ms).
   let displayDb = $state(-20); // niveau adouci (inertie balistique) pilotant l'aiguille
   let peakState = peakStateRest(); // ALC-324 : maintien de crête du témoin PEAK (1,2 s)
@@ -99,10 +109,6 @@
   let stemsDrawerOpen = $state(false);
   let metaDrawerOpen = $state(false);
   // ALC-260-2 : états de glissement — intensifie la lueur des micro-LEDs (80 ms) pendant le drag.
-  let dragVol = $state(false);
-  let dragPitch = $state(false);
-  let dragLow = $state(false);
-  let dragHigh = $state(false);
   const stemsActive = $derived(
     deck.stemsStatus === 'ready' || Object.values(deck.stemMutes).some(Boolean)
   );
@@ -216,16 +222,20 @@
     const playing = deck.transport === 'playing';
     // ALC-324 : balistique PURE partagée — attaque 30 ms (l'aiguille bondit), relâchement 300 ms
     // (retour amorti), butée gauche `METER_REST_DB` dès que la platine ne joue plus.
-    const target = playing ? Math.max(METER_REST_DB, mixerStore.rmsDbB) : METER_REST_DB;
+    // ALC-367-10 : la platine coupée par la partition en lecture est MUETTE — son aiguille doit retomber
+    // au repos, même si le transport tourne (la mesure porte alors le RMS de la source, pas ce qu'on entend).
+    const audible = mixerStore.arrangementDeckIsAudible(deck.id);
+    const target = playing && audible ? Math.max(METER_REST_DB, mixerStore.rmsDbB) : METER_REST_DB;
     displayDb = easeMeterValue(displayDb, target, dt);
 
     // Maintien de crête PEAK : un pic ≥ 0 dBFS allume le témoin et arme 1,2 s de maintien, relancé par
     // tout pic suivant. À l'arrêt, le témoin retombe au repos (aucun voyant figé).
-    peakState = nextPeakState(peakState, playing ? mixerStore.peakDbB : METER_FLOOR_DB, dt);
+    // Même loi pour la crête et le témoin de saturation : une platine coupée ne peut pas montrer de pic.
+    peakState = nextPeakState(peakState, playing && audible ? mixerStore.peakDbB : METER_FLOOR_DB, dt);
     peakLit = peakState.lit;
 
     // ALC-324 : voyant de saturation — crête pleine échelle détectée sur la platine en lecture.
-    clippedLit = playing && mixerStore.clippedB;
+    clippedLit = playing && audible && mixerStore.clippedB;
 
     // Bobines : rotation rAF différentielle (débitrice accélère, réceptrice ralentit).
     if (playing) {
@@ -322,74 +332,9 @@
     player?.dispose();
   });
 
-  const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
-  const pctFromEvent = (e: PointerEvent, el: HTMLElement) =>
-    clamp01((e.clientX - el.getBoundingClientRect().left) / el.getBoundingClientRect().width);
-  /** ALC-377 : lecture VERTICALE — 0 en bas, 1 en haut (le sens du potentiomètre, pas celui de l'écran). */
-  const pctFromEventV = (e: PointerEvent, el: HTMLElement) =>
-    pointerFraction(e.clientX, e.clientY, el.getBoundingClientRect(), 'vertical');
-  function captureVol(e: PointerEvent) {
-    const el = e.currentTarget as HTMLElement;
-    el.setPointerCapture(e.pointerId);
-    dragVol = true;
-    applyVol(e, el);
-  }
-  function applyVol(e: PointerEvent, el: HTMLElement) {
-    // ALC-260-1 : 0.0 dB = centre (50 %) ; gauche −24 (coupure) → 0, droite 0 → +6 dB.
-    const p = pctFromEventV(e, el);
-    deck.volumeDb = Number((p < 0.5 ? -24 + (p / 0.5) * 24 : (p - 0.5) * 12).toFixed(1));
-  }
-  function moveVol(e: PointerEvent) {
-    if ((e.buttons & 1) !== 0) applyVol(e, e.currentTarget as HTMLElement);
-  }
-  function capturePitch(e: PointerEvent) {
-    const el = e.currentTarget as HTMLElement;
-    el.setPointerCapture(e.pointerId);
-    dragPitch = true;
-    applyPitch(e, el);
-  }
-  function applyPitch(e: PointerEvent, el: HTMLElement) {
-    deck.pitchPercent = Number((-8 + pctFromEventV(e, el) * 16).toFixed(2)); // -8..+8 % (rail vertical)
-  }
-  function movePitch(e: PointerEvent) {
-    if ((e.buttons & 1) !== 0) applyPitch(e, e.currentTarget as HTMLElement);
-  }
-  // ALC-139-1 : faders horizontaux EQ (LOW / HIGH) — drag + molette + double-clic reset.
-  function applyLowEq(e: PointerEvent, el: HTMLElement) {
-    deck.lowEqDb = Number((-6 + clamp01((e.clientX - el.getBoundingClientRect().left) / el.getBoundingClientRect().width) * 12).toFixed(1));
-  }
-  function captureLowEq(e: PointerEvent) {
-    // ALC-169 : toute saisie manuelle du LOW EQ interrompt l'AUTO-MIX immédiatement.
-    mixerStore.cancelAutoMix();
-    const el = e.currentTarget as HTMLElement;
-    el.setPointerCapture(e.pointerId);
-    dragLow = true;
-    applyLowEq(e, el);
-  }
-  function moveLowEq(e: PointerEvent) {
-    if ((e.buttons & 1) !== 0) applyLowEq(e, e.currentTarget as HTMLElement);
-  }
-  function onLowEqWheel(e: WheelEvent) {
-    e.preventDefault();
-    mixerStore.cancelAutoMix();
-    deck.lowEqDb = Number(Math.max(-6, Math.min(6, deck.lowEqDb + (e.deltaY < 0 ? 0.5 : -0.5))).toFixed(1));
-  }
-  function captureHighEq(e: PointerEvent) {
-    const el = e.currentTarget as HTMLElement;
-    el.setPointerCapture(e.pointerId);
-    dragHigh = true;
-    applyHighEq(e, el);
-  }
-  function applyHighEq(e: PointerEvent, el: HTMLElement) {
-    deck.highEqDb = Number((-6 + clamp01((e.clientX - el.getBoundingClientRect().left) / el.getBoundingClientRect().width) * 12).toFixed(1));
-  }
-  function moveHighEq(e: PointerEvent) {
-    if ((e.buttons & 1) !== 0) applyHighEq(e, e.currentTarget as HTMLElement);
-  }
-  function onHighEqWheel(e: WheelEvent) {
-    e.preventDefault();
-    deck.highEqDb = Number(Math.max(-6, Math.min(6, deck.highEqDb + (e.deltaY < 0 ? 0.5 : -0.5))).toFixed(1));
-  }
+  // ALC-428 : les faders EQ (horizontaux) et les faders verticaux sont remplacés par des
+  // POTENTIOMÈTRES ROTATIFS (`VzPot.svelte`) — la lecture du geste, la course, le taper et le neutre
+  // vivent dans la loi unique `$lib/utils/faderAxis.ts`. Aucune conversion ne subsiste dans la vue.
 
   // ALC-2xx : impulsion de trappe cassette au chargement / éjection d'une piste.
   let doorLatching = $state(false);
@@ -417,21 +362,50 @@
   @keyframes tapeScroll { from { background-position: 0 0; } to { background-position: 200% 0; } }
   /* ALC-255 WP14 : tiroir Stems IA ≤150px — couleur de canal via --acc / --chip-txt */
   .vz-stems-panel {
-    /* ALC-275-2 : symétrie verticale A/B — hauteur identique verrouillée (--vz-stems-panel-h 142px),
-       état EXTRAIRE STEMS (36px) ≡ état STEMS PRÊTS (16px) → bas des deux platines aligné au pixel. */
+    /* ALC-275-2 : symétrie verticale A/B — hauteur identique verrouillée (--vz-stems-panel-h 246px).
+       ALC-431 : la hauteur porte désormais les DEUX fenêtres du tiroir (SÉPARATION + STEMS EN COURS) ;
+       elle reste verrouillée pour que le bas des deux platines soit aligné au pixel. */
     display: flex;
     flex-direction: column;
     justify-content: space-between;
     gap: 8px;
-    height: var(--vz-stems-panel-h, 142px);
-    min-height: var(--vz-stems-panel-h, 142px);
-    max-height: var(--vz-stems-panel-h, 142px);
+    height: var(--vz-stems-panel-h, 246px);
+    min-height: var(--vz-stems-panel-h, 246px);
+    max-height: var(--vz-stems-panel-h, 246px);
     padding: 10px 12px;
     box-sizing: border-box;
     background: linear-gradient(180deg, #1a1410, #120d0a);
     border: 1px solid var(--acc, #00A3FF);
     border-radius: 8px;
     box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.7);
+  }
+  /* ALC-431 : sous-bloc du tiroir unique — l'intitulé gravé (11 px, plancher du projet) annonce la
+     fenêtre SÉPARATION ; l'intitulé de la fenêtre des registres est le capot « STEMS EN COURS » de
+     `.deck-stem-head`, qui porte le même filet pour que les deux en-têtes s'alignent au pixel. */
+  .vz-stems-block {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 100%;
+    min-height: 0;
+  }
+  .vz-stems-block-title {
+    display: block;
+    font-family: var(--font-label-sm, ui-monospace, monospace);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    line-height: 1.2;
+    text-transform: uppercase;
+    color: var(--vz-brass-text, #edbf7a);
+    border-bottom: 1px solid rgba(237, 191, 122, 0.14);
+    padding-bottom: 2px;
+    white-space: nowrap;
+  }
+  /* Les deux sous-blocs restent dans le MÊME tiroir : un filet les sépare, rien ne les isole. */
+  .vz-stems-block + .vz-stems-block {
+    border-top: 1px solid rgba(237, 191, 122, 0.1);
+    padding-top: 6px;
   }
   /* ALC-256 WP21 : ligne de statut STEMS PRÊTS (16px) — remplace la barre "bouton désactivé" */
   .vz-stem-status {
@@ -491,6 +465,8 @@
   .vz-stem-loading { animation: vz-stem-breathe 1.6s var(--vz-ease, cubic-bezier(0.22, 1, 0.36, 1)) infinite; }
   @keyframes vz-stem-breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.75; } }
   .vz-stem-key {
+    /* ALC-430 (lot 1) — CAPOT DE CONSOLE : rayon court (chanfrein), face bombée, paroi basse,
+       porte-à-faux d'une touche réelle — la même anatomie que les touches de transport. */
     position: relative;
     display: flex;
     flex-direction: column;
@@ -502,9 +478,13 @@
     box-sizing: border-box;
     line-height: 1;
     border: 1px solid var(--vz-key-edge, #665643);
-    border-radius: var(--vz-radius, 6px);
-    background: transparent;
+    border-radius: 4px;
+    background: linear-gradient(180deg, var(--vz-key-top, #2b231d), var(--vz-key-bottom, #17120e));
     color: var(--vz-text-mid, #b8a68a);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 221, 176, 0.1),
+      0 1px 0 rgba(0, 0, 0, 0.85),
+      0 2px 3px rgba(0, 0, 0, 0.45);
     font-size: 11px;
     font-weight: 600;
     letter-spacing: 0.05em;
@@ -513,7 +493,11 @@
     transition: filter 140ms var(--vz-ease, cubic-bezier(0.22, 1, 0.36, 1)), transform var(--vz-t-press, 80ms);
   }
   .vz-stem-key:hover:not([aria-disabled='true']) { filter: brightness(1.08); }
-  .vz-stem-key:active:not([aria-disabled='true']) { transform: translateY(1px); }
+  .vz-stem-key:active:not([aria-disabled='true']) {
+    /* Enfoncement franc : la touche descend dans son puits et perd son porte-à-faux. */
+    transform: translateY(1px);
+    box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.92);
+  }
   .vz-stem-key-on {
     /* ALC-276-3 : ACTIF — relief enfoncé (inset), bordure lumineuse du canal + halo LED */
     border-color: var(--acc, #00A3FF);
@@ -542,16 +526,18 @@
     box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.8);
   }
   .vz-stem-key-muted .vz-stem-led {
+    /* LED ÉTEINTE : aucune lueur, aucun liseré de canal — elle se lit morte, pas atténuée. */
     background: #241d17;
     border-color: #3d3328;
     box-shadow: inset 0 0 2px rgba(0, 0, 0, 0.9);
   }
   .vz-stem-led {
+    /* LED SERTIE : cinq pixels, liseré de laiton, éteinte par défaut (aucune lumière sans état). */
     position: absolute;
     top: 3px;
     right: 4px;
-    width: 4px;
-    height: 4px;
+    width: 5px;
+    height: 5px;
     border-radius: 9999px;
     background: #241d17;
     border: 1px solid #3d3328;
@@ -594,169 +580,253 @@
   @media (prefers-reduced-motion: reduce) {
     .vz-stem-loading { animation: none; }
   }
-  /* ALC-2xx : barre de transport — 6 touches piano encastrées (symétrie A/B au pixel). */
+  /* ══ ALC-384 — UNE SEULE FORME POUR LES SIX TOUCHES ═════════════════════════════════════════
+     Une anatomie, un rayon, deux gabarits. Le puits (la touche), le jeu de 3 px, le capot (face
+     bombée + paroi + porte-à-faux) et la LED sertie — exactement la recette de VzKey, avec les
+     mêmes tokens. Seule la MATIÈRE distingue un rôle : ivoire = fonction, laiton = performance,
+     cuir sang-de-bœuf = action destructive. Aucune touche n'invente sa silhouette. */
   .deck-transport-well {
     --acc: var(--vz-ch-b);
     display: grid;
     width: 100%;
-    gap: 4px;
+    gap: 5px;
     padding: 5px;
   }
-  .deck-key {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 1px;
-    height: 44px;
-    min-width: 0;
-    padding: 10px 2px 4px;
-    font-size: 9px;
-    letter-spacing: 0.04em;
-    line-height: 1;
-  }
-  .deck-key::after {
-    left: 50%;
-    top: 4px;
-    width: 4px;
-    height: 4px;
-    transform: translateX(-50%);
-  }
-  .deck-key-icon { font-size: 16px; line-height: 1; }
-  /* ══ ALC-376 — CLUSTER DE TRANSPORT FAÇON CONSOLE (Venezia) ══════════════════════════════════
-     Deux rangées : le transport sous le pouce (RECUL · AVANCE · LECTURE · ARRÊT), les actions de
-     session à l'écart (CHARGER · ÉJECTER). Chaque rôle porte sa matière : cuir pour l'ARRÊT,
-     laiton massif pour la LECTURE, capot en creux pour les sauts, ivoire pour la session. */
   .deck-transport-main {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 5px;
-    align-items: end;
   }
   .deck-transport-session {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 5px;
-    width: 62%;
-    margin: 5px 0 0 auto;
   }
-  /* — RECUL / AVANCE : capot en creux, on y accède au pouce mais moins souvent — */
-  .deck-key[data-role='cue'] {
-    height: 34px;
-    padding: 4px 2px 3px;
-    border-color: #2a1d12;
-    color: #c9b79a;
-    background: linear-gradient(180deg, #120d09, #1c140d);
-    box-shadow:
-      inset 0 3px 6px rgba(0, 0, 0, 0.95),
-      inset 0 -1px 0 rgba(233, 200, 119, 0.1),
-      0 1px 0 rgba(0, 0, 0, 0.5);
-  }
-  .deck-key[data-role='cue']::after { display: none; }
-  .deck-key[data-role='cue'] .deck-key-icon { font-size: 13px; }
-  .deck-key[data-role='cue'] .deck-key-label { font-size: 8px; }
-  .deck-key[data-role='cue']:active {
-    box-shadow: inset 0 4px 8px rgba(0, 0, 0, 0.98), inset 0 -1px 0 rgba(233, 200, 119, 0.05);
-  }
-  /* — LECTURE : capsule LAITON, cercle parfait, triangle gravé — */
-  .deck-key[data-role='play'] {
-    height: 56px;
-    width: 56px;
-    justify-self: center;
-    padding: 0;
-    border-radius: 50%;
-    border: 1px solid #6b5222;
-    color: #241a10;
-    background:
-      radial-gradient(150% 120% at 32% 12%, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 44%),
-      radial-gradient(circle at 50% 62%, #b98f3f 0 40%, transparent 42%),
-      linear-gradient(180deg, #f8e3ab, #cfa851 55%, #8f6d31);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 252, 235, 0.9),
-      inset 0 -3px 6px rgba(0, 0, 0, 0.5),
-      0 3px 5px rgba(0, 0, 0, 0.6);
-  }
-  .deck-key[data-role='play'] .deck-key-icon {
-    font-size: 24px;
-    filter: drop-shadow(0 1.5px 0 rgba(255, 246, 214, 0.45));
-  }
-  .deck-key[data-role='play']::after {
-    top: 7px;
-    width: 6px;
-    height: 6px;
-  }
-  .deck-key[data-role='play']:active {
-    transform: translateY(2px);
-    box-shadow: inset 0 4px 8px rgba(0, 0, 0, 0.55), 0 1px 2px rgba(0, 0, 0, 0.5);
-  }
-  /* — ARRÊT : carré OXBLOOD — */
-  .deck-key[data-role='stop'] {
-    height: 44px;
-    width: 44px;
-    justify-self: center;
-    padding: 0;
-    border-radius: 6px;
-    border: 1px solid #3a1a1c;
-    color: #f2ddca;
-    background:
-      radial-gradient(150% 120% at 32% 12%, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0) 44%),
-      linear-gradient(180deg, #8e3a36, #5f2125 55%, #41171b);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 205, 190, 0.45),
-      inset 0 -3px 5px rgba(0, 0, 0, 0.55),
-      0 3px 5px rgba(0, 0, 0, 0.6);
-  }
-  .deck-key[data-role='stop'] .deck-key-icon { font-size: 18px; }
-  .deck-key[data-role='stop']::after { display: none; }
-  .deck-key[data-role='stop']:active {
-    transform: translateY(2px);
-    box-shadow: inset 0 4px 8px rgba(0, 0, 0, 0.6), 0 1px 2px rgba(0, 0, 0, 0.5);
-  }
-  /* — CHARGER / ÉJECTER : petits capots ivoire, hors du cluster — */
-  .deck-key[data-role='session'] {
-    height: 28px;
-    padding: 3px 2px 2px;
-    border-color: #a2874f;
+  /* — LE PUITS : la touche elle-même, creusée dans la plaque — */
+  .deck-key {
+    --cap-hi: var(--vz-cap-ivory-hi);
+    --cap-mid: var(--vz-cap-ivory-mid);
+    --cap-lo: var(--vz-cap-ivory-lo);
+    --cap-wall: var(--vz-cap-ivory-wall);
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    height: 46px;
+    min-width: 0;
+    /* la place de la LED sertie est réservée en haut de TOUTES les touches : le contenu
+       ne vient jamais sous le cabochon, et le haut de chaque touche s'aligne au pixel */
+    padding: 8px 4px 0;
+    border: 1px solid var(--cap-wall);
+    border-radius: var(--vz-radius);
+    background: linear-gradient(180deg, #0a0705, #171009);
     color: #2a1d10;
-    background: linear-gradient(180deg, #f8eeda, #e6d4ad 52%, #c9b184);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.8),
-      0 2px 0 #a2874f,
-      0 3px 5px rgba(0, 0, 0, 0.55);
-  }
-  .deck-key[data-role='session']::after { display: none; }
-  .deck-key[data-role='session'] .deck-key-icon { font-size: 12px; }
-  .deck-key[data-role='session'] .deck-key-label { font-size: 8px; letter-spacing: 0.06em; }
-  .deck-key[data-role='session']:active {
-    transform: translateY(2px);
-    box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.45), 0 0 0 rgba(0, 0, 0, 0);
-  }
-  /* Libellés des deux touches rondes : retirés à l'œil, conservés pour les lecteurs d'écran. */
-  .deck-key[data-role='play'] .deck-key-label,
-  .deck-key[data-role='stop'] .deck-key-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    padding: 0;
-    border: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
+    font-family: var(--font-label-sm, ui-monospace, monospace);
+    font-size: 11px; /* ALC-430 (lot 1) : plancher du projet (ALC-385), jamais 9 px */
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    line-height: 1;
     white-space: nowrap;
+    text-transform: uppercase;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transform: none;
+    box-shadow:
+      inset 0 2px 5px rgba(0, 0, 0, 0.92),
+      inset 0 -1px 0 rgba(233, 200, 119, 0.13),
+      0 1px 0 rgba(0, 0, 0, 0.55);
   }
-  /* LOAD discret quand la platine est vide : accent canal + cabochon allumé. */
-  .deck-key-armed { border-color: color-mix(in srgb, var(--acc) 55%, var(--vz-key-edge)); color: var(--acc); }
-  .deck-key-armed::after {
+  /* le capot se pose SOUS la légende : contexte isolé, z-index négatif */
+  .deck-key > * { position: relative; z-index: 1; }
+  /* — LE CAPOT : face bombée, paroi, porte-à-faux — */
+  .deck-key::before {
+    content: '';
+    position: absolute;
+    inset: var(--vz-cap-gap);
+    border-radius: calc(var(--vz-radius) - 2px);
+    background:
+      radial-gradient(130% 100% at 32% 14%, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0) 46%),
+      linear-gradient(180deg, var(--cap-hi) 0%, var(--cap-mid) 52%, var(--cap-lo) 100%);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.85),
+      inset 0 -2px 3px rgba(0, 0, 0, 0.42),
+      0 2px 0 var(--cap-wall),
+      0 3px 6px rgba(0, 0, 0, 0.6);
+    pointer-events: none;
+    z-index: 0;
+    transition: transform var(--vz-t-press) var(--vz-ease);
+  }
+  /* — LA LED : sertie dans le capot, même place sur toutes les touches qui en portent une — */
+  .deck-key::after {
+    content: '';
+    position: absolute;
+    /* le cabochon est un JETON DE COIN, à l'intérieur du capot : centré en haut, il tombe sur
+       l'arête du capot et se lit comme une tache. Dans l'angle, il ne touche jamais le contenu. */
+    left: 6px;
+    top: 6px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background:
+      radial-gradient(circle at 34% 30%, rgba(255, 255, 255, 0.38) 0 1px, rgba(255, 255, 255, 0) 2px),
+      linear-gradient(180deg, #241c16 0%, #120d0a 100%);
+    box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(0, 0, 0, 0.5);
+    pointer-events: none;
+    z-index: 2;
+  }
+  /* une LED ne s'affiche que si elle veut dire quelque chose (platine vide, lecture enclenchée) */
+  .deck-key:not(.deck-key-armed):not([aria-pressed='true'])::after { display: none; }
+  .deck-key-armed::after,
+  .deck-key[aria-pressed='true']::after {
     background:
       radial-gradient(circle at 34% 30%, rgba(255, 255, 255, 0.92) 0 1px, rgba(255, 255, 255, 0) 2px),
       radial-gradient(circle at 50% 55%, color-mix(in srgb, var(--acc) 88%, #fff 12%) 0%, var(--acc) 68%);
-    box-shadow:
-      inset 0 1px 1px rgba(255, 255, 255, 0.45),
-      0 0 6px 1px color-mix(in srgb, var(--acc) 55%, transparent);
+    box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.45), 0 0 6px 1px color-mix(in srgb, var(--acc) 55%, transparent);
   }
+  /* — LA LÉGENDE : gravée sur les capots clairs — */
+  .deck-key .deck-key-icon,
+  .deck-key .deck-key-label {
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.34), 0 -1px 0 rgba(0, 0, 0, 0.35);
+  }
+  .deck-key-icon { font-size: 16px; line-height: 1; }
+  /* — L'APPUI : le capot descend de 2 px et son ombre s'inverse — */
+  .deck-key:active:not(:disabled)::before {
+    transform: translateY(2px);
+    box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  }
+  .deck-key:focus-visible { outline: 2px solid var(--vz-brass-text); outline-offset: 2px; }
+  /* — MATIÈRES PAR RÔLE : les tokens du système, jamais une valeur locale — */
+  .deck-key[data-role='play'] {
+    --cap-hi: var(--vz-cap-brass-hi);
+    --cap-mid: var(--vz-cap-brass-mid);
+    --cap-lo: var(--vz-cap-brass-lo);
+    --cap-wall: var(--vz-cap-brass-wall);
+    color: #241a10;
+  }
+  .deck-key[data-role='play'] .deck-key-icon { font-size: 20px; }
+  .deck-key[data-role='stop'] {
+    --cap-hi: var(--vz-cap-oxblood-hi);
+    --cap-mid: var(--vz-cap-oxblood-mid);
+    --cap-lo: var(--vz-cap-oxblood-lo);
+    --cap-wall: var(--vz-cap-oxblood-wall);
+    color: #f2ddca;
+  }
+  .deck-key[data-role='stop'] .deck-key-icon,
+  .deck-key[data-role='stop'] .deck-key-label {
+    text-shadow: 0 1px 0 rgba(0, 0, 0, 0.7), 0 -1px 0 rgba(255, 220, 190, 0.16);
+  }
+  /* — GABARIT SESSION : même anatomie, même rayon, 34 px — */
+  .deck-key[data-role='session'] { height: 38px; padding: 8px 6px 0; }
+  .deck-key[data-role='session'] .deck-key-icon { font-size: 14px; }
+  /* — DÉSACTIVÉE : le capot perd sa lumière, jamais sa forme — */
+  .deck-key:disabled { cursor: not-allowed; filter: saturate(0.35) brightness(0.72); }
+  .deck-key:disabled::before { opacity: 0.5; }
+  .deck-key:disabled::after { opacity: 0.25; }
+  /* LOAD discret quand la platine est vide : liseré d'accent sur le puits. */
+  .deck-key-armed { border-color: color-mix(in srgb, var(--acc) 55%, var(--cap-wall)); }
   /* ══ ALC-377 — FADERS VERTICAUX (console) ══════════════════════════════════════════════════════
      Deux curseurs côte à côte, course ÉLASTIQUE : c'est eux qui absorbent la hauteur libre du
      panneau, jamais le cluster de transport. Plancher de 84 px pour rester utilisable à 768 px. */
+  .vz-pot-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-evenly;
+    gap: var(--vz-gap, 8px);
+    padding: 2px 0;
+  }
+  /* ALC-429 : le banc de stems remplace l'ancien banc de potentiomètres — même élasticité, donc la
+     barre de transports ne bouge pas et `h-screen overflow-hidden` reste tenu.
+     ALC-431 : ce châssis porte désormais le TIROIR UNIQUE « STEMS IA • SÉPARATION & MIXAGE » ; la
+     hauteur libre qu'il absorbe est celle sur laquelle le volet se déploie (ouverture vers le haut). */
+  /* ALC-430 (lot 1) — CHÂSSIS DE BAIE : matière sombre, FILET LAITON FIN, chanfrein.
+     La barre porte l'accent de SON canal (émeraude en A, bleu électrique en B) : sans cela, la LED
+     retombait sur le repli émeraude des deux côtés. */
+  .deck-stem-bank {
+    --acc: var(--vz-ch-b);
+    --chip-txt: var(--vz-ch-b-text);
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    gap: 5px;
+    padding: 7px 9px;
+    min-height: 78px;
+    position: relative;
+    background: linear-gradient(180deg, #1a1410 0%, #130e0b 42%, #0f0b09 100%);
+    border: 1px solid rgba(237, 191, 122, 0.22);
+    border-radius: var(--vz-radius, 6px);
+    box-shadow:
+      inset 0 1px 0 rgba(237, 191, 122, 0.14),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.9),
+      0 4px 16px rgba(0, 0, 0, 0.78);
+  }
+  /* Le chanfrein : une seconde arête interne, plus sombre, qui arrête l'œil avant le bord du filet. */
+  .deck-stem-bank::before {
+    content: '';
+    position: absolute;
+    inset: 2px;
+    border-radius: 4px;
+    border: 1px solid rgba(0, 0, 0, 0.55);
+    box-shadow: inset 0 1px 0 rgba(255, 221, 176, 0.06);
+    pointer-events: none;
+  }
+  /* Le PUITS : les quatre touches y sont serties, comme sur une baie de console. */
+  .deck-stem-rack {
+    border-radius: 4px;
+    padding: 4px;
+    background: linear-gradient(180deg, #0b0907, #140f0c);
+    box-shadow:
+      inset 0 2px 6px rgba(0, 0, 0, 0.92),
+      inset 0 -1px 0 rgba(237, 191, 122, 0.08);
+  }
+  .deck-stem-keys {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+    width: 100%;
+  }
+  .deck-stem-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    /* ALC-431 : même filet que l'intitulé « SÉPARATION » — les deux en-têtes du tiroir s'alignent. */
+    border-bottom: 1px solid rgba(237, 191, 122, 0.14);
+    padding-bottom: 2px;
+  }
+  .deck-stem-cap {
+    font-family: var(--font-label-sm, ui-monospace, monospace);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--vz-brass-text, #edbf7a);
+  }
+  .deck-stem-status {
+    font-family: var(--font-label-sm, ui-monospace, monospace);
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--vz-text-caption, #a89880);
+    white-space: nowrap;
+  }
+  .deck-stem-status[data-status='ready'] { color: var(--vz-ch-b, #00A3FF); }
+  .deck-stem-hint {
+    font-family: var(--font-label-sm, ui-monospace, monospace);
+    font-size: 11px;
+    color: var(--vz-text-caption, #a89880);
+    opacity: 0.75;
+    white-space: nowrap;
+  }
+  /* Rangée de potentiomètres : QUATRE commandes sur UNE ligne, symétrique et centrée. */
+  .vz-pot-row {
+    align-items: flex-end;
+    justify-content: space-evenly;
+    gap: clamp(2px, 1.2vw, 12px);
+  }
   .deck-faders {
     display: flex;
     justify-content: center;
@@ -766,88 +836,8 @@
     flex: 1;
     min-height: 0;
   }
-  .deck-vcol {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 3px;
-    min-width: 0;
-    min-height: 0;
-  }
-  .deck-vlabel {
-    font-size: 9px;
-    line-height: 1;
-    font-weight: 700;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    color: #c9a24a;
-    white-space: nowrap;
-  }
-  .deck-vslot {
-    position: relative;
-    width: 26px;
-    flex: 1;
-    /* 96 px de course minimale : la colonne de platine est en hauteur AUTO, `flex:1` ne donne
-       rien sans espace libre — le plancher est donc la vraie course, et il égale à peu près
-       la hauteur des deux anciens faders horizontaux empilés (aucun débordement à 768 px). */
-    min-height: 96px;
-    border-radius: 5px;
-    border: 1px solid #241a11;
-    background: linear-gradient(180deg, #0a0705, #171009);
-    box-shadow:
-      inset 0 2px 5px rgba(0, 0, 0, 0.9),
-      inset 0 -1px 0 rgba(233, 200, 119, 0.1);
-    cursor: ns-resize;
-    touch-action: none;
-    user-select: none;
-  }
-  .deck-vslot:focus-visible {
-    outline: 2px solid #edbf7a;
-    outline-offset: 2px;
-  }
-  .deck-vtrack {
-    position: absolute;
-    left: 50%;
-    top: 9px;
-    bottom: 9px;
-    width: 3px;
-    border-radius: 2px;
-    transform: translateX(-50%);
-    background: linear-gradient(180deg, #000, #2a1d12);
-    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.65);
-  }
-  .deck-vcap {
-    position: absolute;
-    left: 50%;
-    width: 24px;
-    height: 15px;
-    border-radius: 3px;
-    transform: translate(-50%, 50%);
-    pointer-events: none;
-    background: linear-gradient(180deg, #f0d79a, #c9a24a 45%, #8c6a2f);
-    box-shadow:
-      0 3px 6px rgba(0, 0, 0, 0.7),
-      inset 0 1px 0 rgba(255, 246, 214, 0.7),
-      inset 0 -2px 3px rgba(0, 0, 0, 0.45);
-  }
-  .deck-vindex {
-    position: absolute;
-    inset: 4px 6px;
-    border-radius: 1px;
-    background: repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.42) 0 1px, transparent 1px 3px);
-  }
-  .deck-vvalue {
-    font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
-    font-size: 10px;
-    line-height: 1;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
 
   /* Faders horizontaux restants (EQ) : curseur est-ouest. */
-  .deck-fader { cursor: ew-resize; }
-  .deck-fader-cap { cursor: ew-resize; }
   /* Micro-sérigraphie discrète sur la baie cassette. */
   .deck-serial {
     position: absolute;
@@ -877,23 +867,22 @@
 </div>
 </div>
 <!-- Smoked Amber Cassette Bay with Electric Blue Glow Border -->
-<div role="button" tabindex="0" onclick={() => handleBrowseTrack()} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleBrowseTrack(); } }} class="cursor-pointer relative bg-[#0d0907] rounded-xl p-space-sm border border-cyan-400/40 shadow-[inset_0_4px_20px_rgba(0,0,0,0.98)] shadow-[0_0_24px_rgba(0,163,255,0.35)] flex flex-col gap-2 hover:shadow-[0_0_0_2px_#edbf7a]" style="box-shadow: rgba(14, 165, 233, 0.9) 0px 0px 20px, rgba(14, 165, 233, 0.6) 0px 0px 45px, rgba(14, 165, 233, 0.35) 0px 0px 70px, rgba(14, 165, 233, 0.45) 0px 0px 20px inset, rgba(0, 0, 0, 0.98) 0px 4px 20px inset; border-color: rgba(56, 189, 248, 0.9);">
+<div role="button" tabindex="0" onclick={() => handleBrowseTrack()} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleBrowseTrack(); } }} class="cursor-pointer relative bg-[#0d0907] rounded-xl p-space-sm border {audiblyPlaying ? 'border-cyan-400/40' : 'border-cyan-400/15'} flex flex-col gap-2 hover:shadow-[0_0_0_2px_#edbf7a]" style={bayGlow}>
 {#if !deck.filePath}
-<div class="font-label-sm text-[9px] uppercase tracking-widest text-[#38bdf8]/70 text-center animate-pulse py-1 pointer-events-none">CLIQUER OU GLISSER UN FICHIER AUDIO</div>
+<div class="font-label-sm text-[11px] uppercase tracking-widest text-[#38bdf8]/70 text-center animate-pulse py-1 pointer-events-none">CLIQUER OU GLISSER UN FICHIER AUDIO</div>
 {/if}
   <!-- Deck B Top Header & Counter Bar -->
-  <div class="flex items-center justify-between px-space-xs z-10 relative {deck.transport === 'playing' ? 'drop-shadow-[0_0_10px_rgba(0,163,255,0.5)]' : ''}">
+  <div class="flex items-center justify-between px-space-xs z-10 relative {audiblyPlaying ? 'drop-shadow-[0_0_10px_rgba(0,163,255,0.5)]' : ''}">
     <div class="pointer-events-none absolute inset-0 rounded-sm" style="background:linear-gradient(135deg,rgba(255,255,255,0.05),transparent 45%);"></div>
-    <div class="flex items-center gap-space-xs">
-      <span class="vz-jewel-lamp" data-tone="blue" aria-hidden="true"></span>
+    <div class="flex items-center gap-space-xs min-w-0 flex-1">
+      <span class="vz-jewel-lamp shrink-0" data-tone="blue" aria-hidden="true"></span>
       <!-- ALC-364 : la place de l'ancien doublon de titre sert désormais à dire L'ÉTAT DE LA PARTITION
                pour ce canal — on lit ici, sans changer de vue, si ce morceau est coupé, socle ou voix. -->
-      <span class="px-1.5 py-0.5 rounded bg-surface-container-highest border border-outline/40 font-mono text-[10px] uppercase tracking-wider whitespace-nowrap"
+      <span class="px-1.5 py-0.5 rounded bg-surface-container-highest border border-outline/40 font-mono text-[11px] uppercase tracking-wider truncate min-w-0 whitespace-nowrap"
         data-testid="deck-partition-role"
         title={`État de la partition pour ce canal — ${partitionRole.title}`}>{partitionRole.text}</span>
     </div>
-    <div class="flex items-center gap-2">
-      <span class="px-1.5 py-0.5 rounded bg-sky-950/80 border border-cyan-400/40 font-mono text-[10px] text-cyan-300 font-bold tracking-wider whitespace-nowrap shrink-0">{#if deck.filePath}{deck.camelotKey} • {effectiveBpm} BPM{:else}— • —.– BPM{/if}</span>
+    <div class="flex items-center gap-2 shrink-0">
       <div class="flex items-center gap-[2px] bg-surface-container-highest px-space-sm py-0.5 rounded shadow-[inset_1px_1px_4px_rgba(0,0,0,0.9)] border border-surface-variant/40">
         <VzTip text="Basculer écoulé / restant">
           <button onclick={() => (showRemaining = !showRemaining)} aria-label="Basculer écoulé / restant"
@@ -931,11 +920,11 @@
       <!-- Top Label Specifications -->
       <div class="flex items-center justify-between border-b border-[#c8b99d] pb-1">
         <div class="flex items-center gap-1.5">
-          <span class="font-label-sm text-[10px] font-bold tracking-widest text-[#0c4a6e] uppercase font-mono">B</span>
+          <span class="font-label-sm text-[11px] font-bold tracking-widest text-[#0c4a6e] uppercase font-mono">B</span>
           <span class="font-serif font-bold text-[11px] tracking-wide text-[#2b2219] truncate min-w-0 max-w-full" title={deck.artist}>{deck.artist ? deck.artist.toUpperCase() : 'SERENISSIMA'}</span>
           
         </div>
-        <div class="flex items-center gap-2 text-[9px] font-mono text-[#544535]">
+        <div class="flex items-center gap-2 text-[11px] font-mono text-[#544535]">
           
           
         </div>
@@ -944,7 +933,7 @@
       <!-- Hand-inscribed Track Title Area -->
       <div class="flex items-center justify-between pt-0.5 px-0.5">
         <div class="min-w-0 flex-1 flex flex-col">
-          <span class="text-[8px] font-mono uppercase text-[#73624f] leading-none">TITRE / OEUVRE</span>
+          <span class="text-[11px] font-mono uppercase text-[#73624f] leading-none">TITRE / OEUVRE</span>
           <MarqueeText text={deck.trackTitle || '—'} innerClass="font-serif font-bold text-[13px] text-[#1a140e] leading-tight tracking-tight" />
         </div>
         <div class="text-right">
@@ -988,7 +977,7 @@
           <div class="w-12 h-3 bg-[#0a0705] rounded-xs border border-[#382b20] flex items-center p-0.5 shadow-inner overflow-hidden">
             <div class="tape-bridge h-1.5 w-full bg-gradient-to-r from-[#3e2111] via-[#522d17] to-[#3e2111] rounded-xs" class:running={deck.transport === 'playing'}></div>
           </div>
-          <span class="vz-jewel-lamp mt-1.5" data-tone="blue" data-on={deck.transport === 'playing' ? 'true' : 'false'} aria-label="Tête de lecture"></span>
+          <span class="vz-jewel-lamp mt-1.5" data-tone="blue" data-on={audiblyPlaying ? 'true' : 'false'} aria-label="Tête de lecture"></span>
         </div>
 
         <!-- Right Spool with 3-Prong Cog & Coiled Tape (More tape on take-up spool) -->
@@ -1026,7 +1015,7 @@
 <!-- Realistic Ballistic Galvanometer VU Meter -->
 <div class="bg-surface-container-high rounded-xl p-space-sm shadow-[0_6px_16px_rgba(0,0,0,0.85)] flex flex-col gap-space-xs relative overflow-hidden">
 <div class="flex items-center justify-between px-space-xs">
-<span class="font-label-sm text-label-sm text-outline uppercase tracking-wider">Acoustic Galvanometer • Deck B</span>
+<span class="font-label-sm text-label-sm text-outline uppercase tracking-wider">Galvanomètre acoustique • Platine B</span>
 <div class="flex items-center gap-space-xs">
 <!-- ALC-324 : témoin PEAK (maintien 1,2 s) ; bascule en CLIP rouge incandescent si la crête vraie
 atteint la pleine échelle. -->
@@ -1070,128 +1059,62 @@ atteint la pleine échelle. -->
 </div>
 </div>
 </div>
-{#if deck.filePath}
-  <!-- ALC-256 WP21 : Tiroir 1 — STEMS IA, grille 4 colonnes strictes, ligne statut STEMS PRÊTS 16px -->
-  <HorologicalDrawer bind:open={stemsDrawerOpen} title="STEMS IA" subtitle="HTDemucs • local" badge={stemsBadge} active={stemsActive} accent="blue" mode={stemsOverflow ? 'overlay' : 'flow'}>
-    <div class="vz-stems-panel">
-      <!-- ALC-332 : piste « (vocal only) » — AUCUNE séparation, AUCUN bouton d'extraction : la seule
-           indication affichée est VOIX (pas de BATT / BASSE / AUTRE), sans alourdir la mise en page. -->
-      {#if vocalOnly.vocalOnly}
-        <div class="vz-stem-status" role="status" data-testid="stem-vocal-only" title={vocalOnly.reason}>
-          <span class="material-symbols-outlined vz-stem-status-icon" aria-hidden="true">mic</span>
-          <span class="vz-stem-status-txt">VOIX seule — aucune séparation</span>
-        </div>
-        <div class="grid grid-cols-1 w-full" data-testid="stem-vocal-only-key">
-          <VzTip text="Piste (vocal only) : le fichier EST la voix — aucune séparation de stems n’est lancée">
-            <button type="button" aria-pressed="true" aria-disabled="true" disabled class="vz-stem-key vz-stem-key-on w-full">
-              <span class="vz-stem-led" aria-hidden="true"></span>
-              <span class="material-symbols-outlined vz-stem-icon" aria-hidden="true">mic</span>
-              <span class="vz-stem-label">VOIX</span>
-            </button>
-          </VzTip>
-        </div>
-      {:else}
-      <!-- Ligne 1 : EXTRAIRE STEMS 36px / ligne de statut 16px quand prêt -->
-      {#if deck.stemsStatus === 'ready'}
-        <div class="vz-stem-status" role="status">
-          <span class="material-symbols-outlined vz-stem-status-icon" aria-hidden="true">check_circle</span>
-          <span class="vz-stem-status-txt">Stems prêts</span>
-        </div>
-      {:else}
-        <VzTip text={deck.stemsStatus === 'separating' ? 'Extraction HTDemucs en cours…' : 'Lancer l’extraction des 4 stems (voix, batterie, basse, autre)'} block>
-          <button type="button"
-            onclick={() => mixerStore.extractDeckStems(deck.id)}
-            disabled={!deck.filePath || deck.stemsStatus === 'separating'}
-            aria-disabled={!deck.filePath || deck.stemsStatus === 'separating'}
-            class="vz-stem-extract {deck.stemsStatus === 'separating' ? 'vz-stem-loading' : ''}">
-            {#if deck.stemsStatus === 'separating'}
-              <span class="material-symbols-outlined vz-icon">sync</span>
-              <span class="vz-label">Extraction {deck.stemsProgress}%…</span>
-              <span class="vz-stem-progress" style="width:{Math.max(0, Math.min(100, deck.stemsProgress))}%"></span>
-            {:else}
-              <span class="material-symbols-outlined vz-icon">bolt</span>
-              <span class="vz-label">Extraire stems</span>
-            {/if}
-          </button>
-        </VzTip>
-      {/if}
-
-      <!-- Ligne 2 : 4 stems latching, grille 4 colonnes strictes et égales (VOIX / BATT / BASSE / AUTRE) -->
-      <div class="grid grid-cols-4 gap-1.5 w-full">
-        {#each stemKeyRows() as [k, label, ico] (k)}
-          {@const stem = k as 'vocals' | 'drums' | 'bass' | 'other'}
-          {@const on = !deck.stemMutes[stem] && (deck.stemGains[stem] ?? 1) > 0.02}
-          {@const ready = deck.stemsStatus === 'ready'}
-          <VzTip text={ready ? `Clic = Mute • Clic droit / Alt+Clic = Solo (${label})` : 'Extraire d’abord les stems'}>
-            <button type="button"
-              onclick={() => mixerStore.hitStem(deck.id, stem)}
-              oncontextmenu={(e) => { e.preventDefault(); mixerStore.soloStem(deck.id, stem); }}
-              aria-pressed={on}
-              aria-disabled={!ready}
-              aria-label={stemControlLabel(stem, on ? 'audible' : 'muted')}
-              disabled={!ready}
-              class="vz-stem-key w-full {on ? 'vz-stem-key-on' : (ready && deck.stemMutes[stem] ? 'vz-stem-key-muted' : '')} {ready ? '' : 'vz-stem-key-disabled'}">
-              <span class="vz-stem-led" aria-hidden="true"></span>
-              <span class="material-symbols-outlined vz-stem-icon" aria-hidden="true">{ico}</span>
-              <span class="vz-stem-label">{label}</span>
-            </button>
-          </VzTip>
-        {/each}
-      </div>
-
-      <!-- Ligne 3 : presets grid-cols-2 (ACAPELLA mic / SANS VOIX mic_off) -->
-      <div class="grid grid-cols-2 gap-1.5 w-full" role="group" aria-label="Préréglages stem">
-        <VzTip text="Garder seulement la voix (tout le reste coupé)" block>
-          <button type="button" onclick={() => mixerStore.setStemPreset(deck.id, 'acapella')} disabled={deck.stemsStatus !== 'ready'} aria-disabled={deck.stemsStatus !== 'ready'} aria-pressed={deck.stemsStatus === 'ready' && !deck.stemMutes.vocals && (deck.stemGains.drums ?? 1) <= 0.02 && (deck.stemGains.bass ?? 1) <= 0.02 && (deck.stemGains.other ?? 1) <= 0.02} class="vz-stem-preset" data-rail="a">
-            <span class="material-symbols-outlined vz-stem-icon" aria-hidden="true">mic</span>
-            <span>ACAPELLA</span>
-          </button>
-        </VzTip>
-        <VzTip text="Garder l’instrumental (voix coupée)" block>
-          <button type="button" onclick={() => mixerStore.setStemPreset(deck.id, 'instrumental')} disabled={deck.stemsStatus !== 'ready'} aria-disabled={deck.stemsStatus !== 'ready'} aria-pressed={deck.stemsStatus === 'ready' && deck.stemMutes.vocals} class="vz-stem-preset" data-rail="b">
-            <span class="material-symbols-outlined vz-stem-icon" aria-hidden="true">mic_off</span>
-            <span>SANS VOIX</span>
-          </button>
-        </VzTip>
-      </div>
-      {/if}
-    </div>
-  </HorologicalDrawer>
-{/if}
 <!-- ALC-137-4 : ÉGALISEUR ANALOGIQUE 2 bandes (LOW EQ / HIGH EQ) pleine largeur -->
 <div class="bg-surface-container-high rounded-xl p-space-sm shadow-[inset_0_2px_6px_rgba(0,0,0,0.8)]">
   <div class="flex items-center justify-between pb-1 border-b border-surface-variant/40 mb-1 px-space-xs">
-    <span class="font-label-sm text-[9px] text-[#edbf7a] uppercase tracking-widest">ÉGALISEUR ANALOGIQUE</span>
-    <span class="font-mono text-[8px] text-outline uppercase">LOW 120 Hz · HIGH 3.2 kHz</span>
+    <span class="font-label-sm text-[11px] text-[#edbf7a] uppercase tracking-widest">COMMANDES DE PLATINE</span>
+    <span class="font-mono text-[11px] text-outline uppercase">LOW 120 Hz · HIGH 3.2 kHz · VOLUME · CADENCE</span>
   </div>
-  <div class="flex flex-col gap-space-xs pt-1 px-space-xs">
-    <div>
-      <div class="flex items-center justify-between">
-        <div class="flex items-center gap-1.5 min-w-0">
-          <span class="font-label-sm text-[9px] text-primary uppercase font-bold tracking-wider">FILTRE GRAVE • LOW EQ 120 Hz</span>
-          {#if mixerStore.autoMixActive && mixerStore.autoBassB !== 0}
-            <span class="flex items-center gap-1 text-[#edbf7a] font-label-sm text-[8px] font-bold tracking-widest uppercase animate-pulse shrink-0">✦ AUTO-EQ</span>
-          {/if}
-        </div>
-        <span class="font-label-md text-[10px] text-primary font-mono font-bold">{deck.lowEqDb >= 0 ? '+' : ''}{deck.lowEqDb.toFixed(1)} dB</span>
-      </div>
-      <div class="vz-fader-slot deck-fader relative h-7 bg-surface-container-lowest rounded flex items-center px-space-sm shadow-[inset_0_2px_6px_rgba(0,0,0,0.95)] cursor-ew-resize touch-none select-none" role="slider" tabindex={0} aria-valuemin={-6} aria-valuemax={6} aria-valuenow={deck.lowEqDb} aria-label="Low EQ" onpointerdown={captureLowEq} onpointermove={moveLowEq} onpointerup={() => (dragLow = false)} onwheel={onLowEqWheel} ondblclick={() => (deck.lowEqDb = 0.0)}>
-        <VzSliderRail value={lowEqNormalized / 100} accent="blue" dragging={dragLow} ticks={[{ at: 0, label: '-6' }, { at: 0.5, label: '0 dB', lum: true }, { at: 1, label: '+6' }]} />
-        <div class="w-full h-1 bg-surface-variant rounded-full"></div>
-        <div class="vz-fader-cap deck-fader-cap absolute -translate-x-1/2 w-7 h-5 rounded flex items-center justify-center pointer-events-none" style="left:{lowEqNormalized}%;"><span class="w-1.5 h-1.5 rounded-full bg-[#00A3FF] shadow-[0_0_6px_#00A3FF]"></span></div>
-      </div>
-    </div>
-    <div>
-      <div class="flex items-center justify-between">
-        <span class="font-label-sm text-[9px] text-tertiary uppercase font-bold tracking-wider">FILTRE AIGU • HIGH EQ 3.2 kHz</span>
-        <span class="font-label-md text-[10px] text-tertiary font-mono font-bold">{deck.highEqDb >= 0 ? '+' : ''}{deck.highEqDb.toFixed(1)} dB</span>
-      </div>
-      <div class="vz-fader-slot deck-fader relative h-7 bg-surface-container-lowest rounded flex items-center px-space-sm shadow-[inset_0_2px_6px_rgba(0,0,0,0.95)] cursor-ew-resize touch-none select-none" role="slider" tabindex={0} aria-valuemin={-6} aria-valuemax={6} aria-valuenow={deck.highEqDb} aria-label="High EQ" onpointerdown={captureHighEq} onpointermove={moveHighEq} onpointerup={() => (dragHigh = false)} onwheel={onHighEqWheel} ondblclick={() => (deck.highEqDb = 0.0)}>
-        <VzSliderRail value={highEqNormalized / 100} accent="blue" dragging={dragHigh} ticks={[{ at: 0, label: '-6' }, { at: 0.5, label: '0 dB', lum: true }, { at: 1, label: '+6' }]} />
-        <div class="w-full h-1 bg-surface-variant rounded-full"></div>
-        <div class="vz-fader-cap deck-fader-cap absolute -translate-x-1/2 w-7 h-5 rounded flex items-center justify-center pointer-events-none" style="left:{highEqNormalized}%;"><span class="w-1.5 h-1.5 rounded-full bg-[#00A3FF] shadow-[0_0_6px_#00A3FF]"></span></div>
-      </div>
-    </div>
+  <div class="vz-pot-row" role="group" aria-label="Quatre commandes — platine B">
+    <!-- ALC-428 : potentiomètres rotatifs Venezia 1889 à la place des faders horizontaux. La loi de
+         course, le taper et le neutre viennent de `faderAxis.ts` ; le réglage manuel du LOW EQ coupe
+         toujours l'AUTO-MIX immédiatement (ALC-169). -->
+    <VzPot
+      bind:value={deck.lowEqDb}
+      min={-6}
+      max={6}
+      step={0.5}
+      label="LOW EQ"
+      unit="dB"
+      accent="sky"
+      testId="deck-pot-low-b"
+      oninput={() => mixerStore.cancelAutoMix()}
+    />
+    <VzPot
+      bind:value={deck.highEqDb}
+      min={-6}
+      max={6}
+      step={0.5}
+      label="HIGH EQ"
+      unit="dB"
+      accent="sky"
+      testId="deck-pot-high-b"
+    />
+  <VzPot
+      bind:value={deck.volumeDb}
+      min={-24}
+      max={6}
+      step={0.5}
+      taper="fader"
+      label="VOLUME"
+      accent="sky"
+      testId="deck-pot-volume-b"
+      valueText={deckVolumeDbText}
+    />
+  <VzPot
+      bind:value={deck.pitchPercent}
+      min={-8}
+      max={8}
+      step={0.1}
+      decimals={2}
+      label="CADENCE"
+      unit="%"
+      accent="sky"
+      testId="deck-pot-pitch-b"
+      hint={deck.filePath
+        ? `Pitch ${deck.pitchPercent >= 0 ? '+' : ''}${deck.pitchPercent} % · ${deck.baseBpm.toFixed(1)} → ${effectiveBpm.toFixed(1)} BPM`
+        : undefined}
+    />
   </div>
 </div>
 <!-- Mechanical Spring-Loaded Playback Controls -->
@@ -1200,34 +1123,34 @@ atteint la pleine échelle. -->
 <div class="vz-piano-well deck-transport-well" role="group" aria-label={UI_LABELS.deckTransportAria('B')}>
 <div class="deck-transport-main">
 <!-- REW : retour rapide -20 s (ALC-122-3) -->
-<button onclick={() => seekDeck(-20)} disabled={!deck.filePath} class="vz-piano-key deck-key" data-channel="b" data-role="cue">
+<button onclick={() => seekDeck(-20)} disabled={!deck.filePath} class="deck-key" data-channel="b" data-role="cue">
 <span class="material-symbols-outlined deck-key-icon">fast_rewind</span>
 <span class="deck-key-label">{UI_LABELS.deckRew}</span>
 </button>
 <!-- FFWD : avance rapide +20 s (ALC-122-3) -->
-<button onclick={() => seekDeck(20)} disabled={!deck.filePath} class="vz-piano-key deck-key" data-channel="b" data-role="cue">
+<button onclick={() => seekDeck(20)} disabled={!deck.filePath} class="deck-key" data-channel="b" data-role="cue">
 <span class="material-symbols-outlined deck-key-icon">fast_forward</span>
 <span class="deck-key-label">{UI_LABELS.deckFfwd}</span>
 </button>
 <!-- PLAY : enclenché (aria-pressed) + cabochon allumé pendant la lecture -->
-<button onclick={() => mixerStore.setTransport(deck.id, 'playing')} disabled={!deck.filePath} aria-pressed={deck.transport === 'playing'} class="vz-piano-key deck-key" data-channel="b" data-role="play">
+<button onclick={() => mixerStore.setTransport(deck.id, 'playing')} disabled={!deck.filePath} aria-pressed={deck.transport === 'playing'} class="deck-key" data-channel="b" data-role="play">
 <span class="material-symbols-outlined deck-key-icon">play_arrow</span>
 <span class="deck-key-label">{UI_LABELS.transportPlay}</span>
 </button>
 <!-- STOP -->
-<button onclick={() => { player?.stop(); mixerStore.stopDeck(deck.id); }} disabled={!deck.filePath} class="vz-piano-key deck-key" data-channel="b" data-role="stop">
+<button onclick={() => { player?.stop(); mixerStore.stopDeck(deck.id); }} disabled={!deck.filePath} class="deck-key" data-channel="b" data-role="stop">
 <span class="material-symbols-outlined deck-key-icon">stop</span>
 <span class="deck-key-label">{UI_LABELS.transportStop}</span>
 </button>
 </div>
 <div class="deck-transport-session">
 <!-- LOAD : charger une piste (ALC-129) — accent canal discret quand la platine est vide -->
-<button onclick={handleBrowseTrack} class="vz-piano-key deck-key {!deck.filePath ? 'deck-key-armed' : ''}" data-channel="b" data-role="session">
+<button onclick={handleBrowseTrack} class="deck-key {!deck.filePath ? 'deck-key-armed' : ''}" data-channel="b" data-role="session">
 <span class="material-symbols-outlined deck-key-icon">folder_open</span>
 <span class="deck-key-label">{UI_LABELS.deckLoad}</span>
 </button>
 <!-- EJECT : décharge la piste (ALC-129) — désactivé tant que vide -->
-<button onclick={() => mixerStore.eject(deck.id)} disabled={!deck.filePath} class="vz-piano-key deck-key" data-channel="b" data-role="session">
+<button onclick={() => mixerStore.eject(deck.id)} disabled={!deck.filePath} class="deck-key" data-channel="b" data-role="session">
 <span class="material-symbols-outlined deck-key-icon">eject</span>
 <span class="deck-key-label">{UI_LABELS.deckEject}</span>
 </button>
@@ -1236,25 +1159,122 @@ atteint la pleine échelle. -->
 </div>
 <!-- ALC-377 : FADERS VERTICAUX — deux curseurs de console côte à côte. La course est élastique
      (elle absorbe la hauteur libre du panneau), l'échelle est gravée à droite, la valeur sous le rail. -->
-<div class="deck-faders bg-surface-container-high rounded-xl shadow-[0_4px_16px_rgba(0,0,0,0.75)]">
-  <div class="deck-vcol">
-    <span class="deck-vlabel">Volume</span>
-    <div class="deck-vslot" role="slider" aria-orientation="vertical" tabindex={0} aria-valuemin={-24} aria-valuemax={6} aria-valuenow={deck.volumeDb} aria-label="Volume" data-testid="deck-volume-fader-b" onpointerdown={captureVol} onpointermove={moveVol} onpointerup={() => (dragVol = false)} ondblclick={() => (deck.volumeDb = 0.0)}>
-      <VzSliderRail orientation="vertical" value={volumeNormalized / 100} accent="emerald" boost dragging={dragVol} ticks={[{ at: 0, label: '−∞' }, { at: 0.25, label: '−12' }, { at: 0.5, label: '0', lum: true }, { at: 0.75, label: '+3' }, { at: 1, label: '+6' }]} />
-      <span class="deck-vtrack" aria-hidden="true"></span>
-      <div class="deck-vcap" style="bottom: {volumeNormalized}%;"><span class="deck-vindex"></span></div>
+<!-- ALC-428 : le banc de potentiomètres remplace les deux faders verticaux — même conteneur, même
+     élasticité (le banc se centre dans la hauteur libre), commandes identiques sur A et B. -->
+<!-- ALC-431 : TIROIR UNIQUE « STEMS IA • SÉPARATION & MIXAGE » — la fenêtre de SÉPARATION (qualité
+     STD | STUDIO, extraction des stems, préréglages ACAPELLA / SANS VOIX) et la fenêtre des REGISTRES
+     ACTIFS (VOIX / BATT / BASSE / AUTRE + « Clic = mute · Clic droit = solo ») vivent dans UN SEUL
+     conteneur, dans cet ordre : aucune commande ni le bloc de transport ne s'intercale entre les deux,
+     et un seul chevron (`stemsDrawerOpen`) pilote l'ensemble. Le volet se déploie VERS LE HAUT en
+     superposition — la barre de transport ne bouge pas et `h-screen overflow-hidden` reste tenu ; le
+     châssis élastique (`.deck-faders.deck-stem-bank`) continue d'absorber la hauteur libre. -->
+<div class="deck-faders deck-stem-bank" data-chassis="stem-rack" role="group" aria-label="Stems — platine B">
+  <HorologicalDrawer
+    bind:open={stemsDrawerOpen}
+    title="STEMS IA • SÉPARATION &amp; MIXAGE"
+    subtitle="HTDemucs • local"
+    badge={stemsBadge}
+    active={stemsActive}
+    accent="blue"
+    direction="up"
+    mode={stemsOverflow ? 'overlay' : 'flow'}>
+    <div class="vz-stems-panel">
+      <!-- SOUS-BLOC 1 — SÉPARATION : qualité du modèle, extraction, préréglages (état réel du store). -->
+      <div class="vz-stems-block" data-block="separation">
+        <span class="vz-stems-block-title">Séparation</span>
+        <StemQualitySwitch deckId="B" accent="blue" />
+        {#if vocalOnly.vocalOnly}
+          <div class="vz-stem-status" role="status" data-testid="stem-vocal-only" title={vocalOnly.reason}>
+            <span class="material-symbols-outlined vz-stem-status-icon" aria-hidden="true">mic</span>
+            <span class="vz-stem-status-txt">VOIX seule — aucune séparation</span>
+          </div>
+          <div class="grid grid-cols-1 w-full" data-testid="stem-vocal-only-key">
+            <VzTip text="Piste (vocal only) : le fichier EST la voix — aucune séparation de stems n’est lancée">
+              <button type="button" aria-pressed="true" aria-disabled="true" disabled class="vz-stem-key vz-stem-key-on w-full">
+                <span class="vz-stem-led" aria-hidden="true"></span>
+                <span class="material-symbols-outlined vz-stem-icon" aria-hidden="true">mic</span>
+                <span class="vz-stem-label">VOIX</span>
+              </button>
+            </VzTip>
+          </div>
+        {:else}
+          <!-- Ligne 1 : EXTRAIRE STEMS 36px / ligne de statut 16px quand prêt -->
+          {#if deck.stemsStatus === 'ready'}
+            <div class="vz-stem-status" role="status">
+              <span class="material-symbols-outlined vz-stem-status-icon" aria-hidden="true">check_circle</span>
+              <span class="vz-stem-status-txt">Stems prêts</span>
+            </div>
+          {:else}
+            <VzTip text={deck.stemsStatus === 'separating' ? 'Extraction HTDemucs en cours…' : 'Lancer l’extraction des 4 stems (voix, batterie, basse, autre)'} block>
+              <button type="button"
+                onclick={() => mixerStore.extractDeckStems(deck.id)}
+                disabled={!deck.filePath || deck.stemsStatus === 'separating'}
+                aria-disabled={!deck.filePath || deck.stemsStatus === 'separating'}
+                class="vz-stem-extract {deck.stemsStatus === 'separating' ? 'vz-stem-loading' : ''}">
+                {#if deck.stemsStatus === 'separating'}
+                  <span class="material-symbols-outlined vz-icon">sync</span>
+                  <span class="vz-label">Extraction {deck.stemsProgress}%…</span>
+                  <span class="vz-stem-progress" style="width:{Math.max(0, Math.min(100, deck.stemsProgress))}%"></span>
+                {:else}
+                  <span class="material-symbols-outlined vz-icon">bolt</span>
+                  <span class="vz-label">Extraire stems</span>
+                {/if}
+              </button>
+            </VzTip>
+          {/if}
+
+          <!-- Ligne 3 : presets grid-cols-2 (ACAPELLA mic / SANS VOIX mic_off) -->
+          <div class="grid grid-cols-2 gap-1.5 w-full" role="group" aria-label="Préréglages stem">
+            <VzTip text="Garder seulement la voix (tout le reste coupé)" block>
+              <button type="button" onclick={() => mixerStore.setStemPreset(deck.id, 'acapella')} disabled={deck.stemsStatus !== 'ready'} aria-disabled={deck.stemsStatus !== 'ready'} aria-pressed={deck.stemsStatus === 'ready' && !deck.stemMutes.vocals && (deck.stemGains.drums ?? 1) <= 0.02 && (deck.stemGains.bass ?? 1) <= 0.02 && (deck.stemGains.other ?? 1) <= 0.02} class="vz-stem-preset" data-rail="a">
+                <span class="material-symbols-outlined vz-stem-icon" aria-hidden="true">mic</span>
+                <span>ACAPELLA</span>
+              </button>
+            </VzTip>
+            <VzTip text="Garder l’instrumental (voix coupée)" block>
+              <button type="button" onclick={() => mixerStore.setStemPreset(deck.id, 'instrumental')} disabled={deck.stemsStatus !== 'ready'} aria-disabled={deck.stemsStatus !== 'ready'} aria-pressed={deck.stemsStatus === 'ready' && deck.stemMutes.vocals} class="vz-stem-preset" data-rail="b">
+                <span class="material-symbols-outlined vz-stem-icon" aria-hidden="true">mic_off</span>
+                <span>SANS VOIX</span>
+              </button>
+            </VzTip>
+          </div>
+        {/if}
+      </div>
+      <!-- SOUS-BLOC 2 — STEMS EN COURS : les quatre registres, leur état de séparation et leur geste
+      (clic = mute, clic droit / Alt+Clic = solo) — la seule barre de stems de la platine. -->
+      <div class="vz-stems-block" data-block="mixage">
+        <div class="deck-stem-head">
+          <span class="deck-stem-cap">Stems en cours</span>
+          <span class="deck-stem-status" data-status={deck.stemsStatus} title={deck.stemsStatus === 'ready' ? 'Quatre registres séparés' : deck.stemsStatus === 'separating' ? 'Extraction en cours…' : deck.stemsStatus === 'error' ? 'Échec de la séparation' : 'Aucune séparation lancée'}>{deck.stemsStatus === 'ready' ? 'PRÊTS' : deck.stemsStatus === 'separating' ? 'EN COURS' : deck.stemsStatus === 'error' ? 'ÉCHEC' : 'NON SÉPARÉ'}</span>
+        </div>
+        <!-- Ligne 2 : 4 stems latching, grille 4 colonnes strictes et égales (VOIX / BATT / BASSE / AUTRE) -->
+        <div class="deck-stem-rack">
+          <div class="deck-stem-keys">
+            {#each stemKeyRows() as [k, label, ico] (k)}
+              {@const stem = k as 'vocals' | 'drums' | 'bass' | 'other'}
+              {@const on = !deck.stemMutes[stem] && (deck.stemGains[stem] ?? 1) > 0.02}
+              {@const ready = deck.stemsStatus === 'ready'}
+              <VzTip text={ready ? `Clic = Mute • Clic droit / Alt+Clic = Solo (${label})` : 'Extraire d’abord les stems'}>
+                <button type="button"
+                  onclick={() => mixerStore.hitStem(deck.id, stem)}
+                  oncontextmenu={(e) => { e.preventDefault(); mixerStore.soloStem(deck.id, stem); }}
+                  aria-pressed={on}
+                  aria-disabled={!ready}
+                  aria-label={stemControlLabel(stem, on ? 'audible' : 'muted')}
+                  disabled={!ready}
+                  class="vz-stem-key w-full {on ? 'vz-stem-key-on' : (ready && deck.stemMutes[stem] ? 'vz-stem-key-muted' : '')} {ready ? '' : 'vz-stem-key-disabled'}">
+                  <span class="vz-stem-led" aria-hidden="true"></span>
+                  <span class="material-symbols-outlined vz-stem-icon" aria-hidden="true">{ico}</span>
+                  <span class="vz-stem-label">{label}</span>
+                </button>
+              </VzTip>
+            {/each}
+          </div>
+        </div>
+        <span class="deck-stem-hint">Clic = mute · Clic droit = solo</span>
+      </div>
     </div>
-    <span class="deck-vvalue text-label-md text-cyan-300 font-mono font-bold tabular-nums">{volumeDisplay}</span>
-  </div>
-  <div class="deck-vcol">
-    <span class="deck-vlabel">Cadence</span>
-    <div class="deck-vslot" role="slider" aria-orientation="vertical" tabindex={0} aria-valuemin={-8} aria-valuemax={8} aria-valuenow={deck.pitchPercent} aria-label="Pitch" data-testid="deck-pitch-fader-b" onpointerdown={capturePitch} onpointermove={movePitch} onpointerup={() => (dragPitch = false)} ondblclick={() => (deck.pitchPercent = 0.0)}>
-      <VzSliderRail orientation="vertical" value={pitchNormalized / 100} accent="emerald" dragging={dragPitch} ticks={[{ at: 0, label: '−8' }, { at: 0.25, label: '−4' }, { at: 0.5, label: '0', lum: true }, { at: 0.75, label: '+4' }, { at: 1, label: '+8' }]} />
-      <span class="deck-vtrack" aria-hidden="true"></span>
-      <div class="deck-vcap" style="bottom: {pitchNormalized}%;"><span class="deck-vindex"></span></div>
-    </div>
-    <span class="deck-vvalue text-label-md text-secondary font-mono font-bold" title={deck.filePath ? `Pitch ${deck.pitchPercent >= 0 ? '+' : ''}${deck.pitchPercent} % · ${deck.baseBpm.toFixed(1)} → ${effectiveBpm.toFixed(1)} BPM` : undefined}>{deck.pitchPercent >= 0 ? '+' : ''}{deck.pitchPercent}%</span>
-  </div>
+  </HorologicalDrawer>
 </div>
 <!-- Télémétrie Rythme & Clef (ALC-128) : placée sous les 2 sliders, avant Info/Pochette -->
 <RhythmKeyTelemetry deck={deck} />
@@ -1273,18 +1293,18 @@ atteint la pleine échelle. -->
   </div>
   <!-- Col 2 : infos compactes (ALC-330 : tags normalisés — replis propres, aucun champ vide) -->
   <div class="min-w-0" title={tagTitle}>
-    <span class="font-label-sm text-[10px] text-outline uppercase tracking-wider block">INFORMATIONS</span>
+    <span class="font-label-sm text-[11px] text-outline uppercase tracking-wider block">INFORMATIONS</span>
     <span class="font-label-md text-[11px] text-on-surface font-bold leading-tight block truncate">{tags.title}</span>
-    <span class="font-body-sm text-[9px] text-on-surface-variant block truncate" data-unknown={!tagRows[0].known}>Artiste : {tags.artist}</span>
-    <span class="font-body-sm text-[9px] text-on-surface-variant block truncate" data-unknown={!tagRows[1].known}>Album : {tags.album}</span>
-    <span class="font-body-sm text-[9px] text-on-surface-variant block truncate" data-unknown={!tagRows[2].known}>Genre : {tags.genre}</span>
-    <span class="font-body-sm text-[9px] text-on-surface-variant block truncate" data-unknown={!tagRows[3].known}>Année : {tags.year}</span>
+    <span class="font-body-sm text-[11px] text-on-surface-variant block truncate" data-unknown={!tagRows[0].known}>Artiste : {tags.artist}</span>
+    <span class="font-body-sm text-[11px] text-on-surface-variant block truncate" data-unknown={!tagRows[1].known}>Album : {tags.album}</span>
+    <span class="font-body-sm text-[11px] text-on-surface-variant block truncate" data-unknown={!tagRows[2].known}>Genre : {tags.genre}</span>
+    <span class="font-body-sm text-[11px] text-on-surface-variant block truncate" data-unknown={!tagRows[3].known}>Année : {tags.year}</span>
   </div>
   <!-- Col 3 : badge technique vertical (valeurs neutres, unités mid) -->
   <div class="flex flex-col gap-1.5 justify-center border-l border-[#4f4539]/40 pl-2">
-    <div class="flex flex-col"><span class="font-label-sm text-[10px] text-outline uppercase">Format</span><span class="font-mono text-[10px] font-bold text-[#f3dfbd]">{deck.codec}</span></div>
-    <div class="flex flex-col"><span class="font-label-sm text-[10px] text-outline uppercase">Échantillon</span><span class="font-mono text-[10px] font-bold text-[#f3dfbd]">{deck.sampleRate}</span></div>
-    <div class="flex flex-col"><span class="font-label-sm text-[10px] text-outline uppercase">Débit</span><span class="font-mono text-[10px] font-bold text-[#f3dfbd]">{deck.bitrate}</span></div>
+    <div class="flex flex-col"><span class="font-label-sm text-[11px] text-outline uppercase">Format</span><span class="font-mono text-[11px] font-bold text-[#f3dfbd]">{deck.codec}</span></div>
+    <div class="flex flex-col"><span class="font-label-sm text-[11px] text-outline uppercase">Échantillon</span><span class="font-mono text-[11px] font-bold text-[#f3dfbd]">{deck.sampleRate}</span></div>
+    <div class="flex flex-col"><span class="font-label-sm text-[11px] text-outline uppercase">Débit</span><span class="font-mono text-[11px] font-bold text-[#f3dfbd]">{deck.bitrate}</span></div>
   </div>
 </div>
 </HorologicalDrawer>

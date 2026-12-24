@@ -1,0 +1,119 @@
+{
+  "version": "1.0",
+  "title": "Greensleeves × Street Spirit — le deuil en deux temps",
+  "archetype": "ost-vocal",
+  "creativeConcept": "Le thème ancien de Greensleeves porte seul les huit premières mesures, puis la voix de Street Spirit entre sur la neuvième : les deux laments se répondent autour d'une même pédale de mi, la voix énonçant ce que le thème vient de chanter. Une respiration instrumentale au centre rend le thème à lui seul (luth et cordes adoucis au passe-bas), avant que la voix revienne pour le climax et qu'une outro nue laisse Greensleeves résoudre seul.",
+  "masterBpm": 96.2,
+  "crossfader": 0.5,
+  "deckA": {
+    "role": "theme",
+    "startBar": 1
+  },
+  "deckB": {
+    "role": "vocal",
+    "startBar": 1,
+    "entryBar": 9,
+    "sourceStartBar": 1
+  },
+  "eq": {
+    "duckTarget": "A.other",
+    "duckFreqHz": 1800,
+    "duckGainDb": -3.5,
+    "duckQ": 1,
+    "hpfHz": {
+      "A": 115,
+      "B": 115
+    }
+  },
+  "gainB": -2,
+  "timeline": [
+    {
+      "bar": 1,
+      "deckA": ["other"],
+      "deckB": [],
+      "crossfader": 0.5,
+      "filterA": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "label": "Thème seul"
+    },
+    {
+      "bar": 9,
+      "deckA": ["bass", "other"],
+      "deckB": ["vocals"],
+      "crossfader": 0.5,
+      "filterA": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "label": "Entrée voix"
+    },
+    {
+      "bar": 17,
+      "deckA": ["bass", "other"],
+      "deckB": ["vocals"],
+      "crossfader": 0.5,
+      "filterA": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "label": "Couplet 1"
+    },
+    {
+      "bar": 25,
+      "deckA": ["bass", "other"],
+      "deckB": ["vocals"],
+      "crossfader": 0.5,
+      "filterA": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "label": "Montée"
+    },
+    {
+      "bar": 33,
+      "deckA": ["bass", "other"],
+      "deckB": [],
+      "crossfader": 0.5,
+      "filterA": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "label": "Respiration"
+    },
+    {
+      "bar": 41,
+      "deckA": ["other"],
+      "deckB": ["vocals"],
+      "crossfader": 0.5,
+      "filterA": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "label": "Reprise légère"
+    },
+    {
+      "bar": 49,
+      "deckA": ["bass", "other"],
+      "deckB": ["vocals"],
+      "crossfader": 0.5,
+      "filterA": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "label": "Dialogue"
+    },
+    {
+      "bar": 57,
+      "deckA": ["other"],
+      "deckB": [],
+      "crossfader": 0.5,
+      "filterA": { "type": "lpf", "freqHz": 2400, "rampBeats": 8 },
+      "label": "Break luth"
+    },
+    {
+      "bar": 65,
+      "deckA": ["bass", "other"],
+      "deckB": ["vocals"],
+      "crossfader": 0.5,
+      "filterA": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "label": "Retour voix"
+    },
+    {
+      "bar": 73,
+      "deckA": ["bass", "other"],
+      "deckB": ["vocals"],
+      "crossfader": 0.5,
+      "filterA": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "label": "Climax"
+    },
+    {
+      "bar": 81,
+      "deckA": ["other"],
+      "deckB": [],
+      "crossfader": 0.5,
+      "filterA": { "type": "lpf", "freqHz": 2200, "rampBeats": 8 },
+      "label": "Outro nue"
+    }
+  ]
+}

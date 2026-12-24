@@ -131,6 +131,49 @@ export function sourceSecToBinIndex(sourceSec: number, nativeDurationSeconds: nu
   return Math.min(len - 1, Math.max(0, Math.floor((sourceSec / dur) * len)));
 }
 
+/**
+ * ALC-392 : `sourceSec → POSITION FRACTIONNAIRE dans peaks[]` (et non plus l'indice entier).
+ *
+ * Défaut constaté à l'écran : sur une platine « vocal only », l'enveloppe de repli est un tableau de
+ * PICS grossier (quelques centaines de valeurs pour tout le morceau). L'ancien échantillonnage prenait
+ * l'indice ENTIER : sur un bloc de 8 mesures, trois points de dessin tombaient dans le même bin et
+ * répétaient la même valeur — la silhouette devenait une BANDE PLEINE striée, sans le phrasé de la voix.
+ * La position fractionnaire rend la valeur réelle, interpolée entre deux bins.
+ */
+export function sourceSecToBinPosition(sourceSec: number, nativeDurationSeconds: number, peakCount: number): number {
+  const dur = Number.isFinite(nativeDurationSeconds) && nativeDurationSeconds > 0 ? nativeDurationSeconds : 0;
+  const len = Number.isFinite(peakCount) && peakCount > 0 ? Math.floor(peakCount) : 0;
+  if (!dur || !len || !Number.isFinite(sourceSec) || sourceSec < 0 || sourceSec >= dur) return -1;
+  // Centre du bin : la valeur `i` décrit l'intervalle [i/len, (i+1)/len), donc sa position vaut i + 0,5.
+  return Math.min(len - 1, Math.max(0, (sourceSec / dur) * len - 0.5));
+}
+
+/** Valeur d'une enveloppe à une position FRACTIONNAIRE, interpolée linéairement (jamais d'escalier). */
+export function envelopeValueAt(envelope: ArrayLike<number>, position: number): number {
+  const len = envelope ? envelope.length : 0;
+  if (!len || !Number.isFinite(position) || position < 0) return 0;
+  const p = Math.min(len - 1, position);
+  const i0 = Math.floor(p);
+  const i1 = Math.min(len - 1, i0 + 1);
+  const t = p - i0;
+  const v0 = Number(envelope[i0]);
+  const v1 = Number(envelope[i1]);
+  const a = Number.isFinite(v0) ? v0 : 0;
+  const b = Number.isFinite(v1) ? v1 : a;
+  return Math.max(0, Math.min(1, a + (b - a) * t));
+}
+
+/**
+ * ALC-392 : nombre de points RÉELLEMENT dessinables sur une fenêtre — jamais plus que de bins
+ * distincts sous la fenêtre. Au-delà, on ne fabriquerait que du remplissage (les mêmes valeurs
+ * répétées) : la courbe afficherait une densité que le fichier n'a pas.
+ */
+export function waveformPointsForWindow(requested: number, binsInWindow: number): number {
+  const want = Number.isFinite(requested) ? Math.max(2, Math.round(requested)) : 24;
+  const have = Number.isFinite(binsInWindow) ? Math.max(1, Math.round(binsInWindow)) : 1;
+  return Math.max(2, Math.min(want, have * 2));
+}
+
 export interface BlockWaveformInput extends BarToSourceParams {
   startBar: number;
   /** Fin EXCLUSIVE du bloc, en mesures. */
@@ -155,10 +198,11 @@ export function sampleBlockWaveform(input: BlockWaveformInput): number[] {
   for (let x = 0; x < n; x++) {
     const barAtX = startBar + (x / n) * (endBar - startBar);
     const secAtX = barToSourceSeconds(barAtX, input);
-    const idx = sourceSecToBinIndex(secAtX, input.nativeDurationSeconds, len);
-    if (idx < 0) { out.push(0); continue; }
-    const v = Number(input.envelope[idx]);
-    out.push(Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0);
+    // ALC-392 : position fractionnaire + interpolation — plus d'escalier de bins sur une enveloppe
+    // grossière (le phrasé de la voix redevient lisible au lieu d'une bande pleine).
+    const pos = sourceSecToBinPosition(secAtX, input.nativeDurationSeconds, len);
+    if (pos < 0) { out.push(0); continue; }
+    out.push(envelopeValueAt(input.envelope, pos));
   }
   return out;
 }
@@ -264,3 +308,103 @@ export function waveformPath(points: readonly number[], amplitude = 0.46): strin
   }
   return `M${top.join('L')}L${bottom.reverse().join('L')}Z`;
 }
+
+/* ────────────────────────────────────────────────────────────────────────────────────────────────
+   ALC-429 — CACHE DES FENÊTRES ÉCHANTILLONNÉES (défilement, zoom, gestes de panoramique).
+   Le coût réel d'une silhouette n'est pas le tracé SVG mais l'AGRÉGATION des bins sur la fenêtre.
+   Pendant un geste, les mêmes fenêtres sont redemandées plusieurs fois (re-rendu, ré-échelle) : les
+   remémorer supprime cette ré-agrégation. La clé porte l'identité de la PARTITION, la platine, le
+   registre, la fenêtre et la RÉSOLUTION — deux lectures identiques ne peuvent pas se confondre avec
+   deux lectures différentes.
+   ─────────────────────────────────────────────────────────────────────────────────────────────── */
+
+/** Nombre d'entrées gardées : large pour un écran, borné pour ne jamais fuir. */
+export const ROLL_WAVE_CACHE_MAX = 256;
+
+/** Identité exploitable d'une fenêtre d'échantillonnage. */
+export interface WaveWindowKeyInput {
+  /** Identité de la partition (`scoreIdentity` — une partition sans id en porte une dérivée). */
+  scoreId: string;
+  deck: 'A' | 'B';
+  /** Registre lu (`vocals`, `drums`, `bass`, `other`) — ou `mono` pour l'enveloppe de repli. */
+  lane: string;
+  /** Mesure de FICHIER de début (déjà résolue par `scoreWaveReadout`). */
+  startBar: number;
+  endBar: number;
+  /** Résolution demandée : elle fait partie de la clé, une courbe grossière n'est pas l'autre. */
+  sampleCount: number;
+  /** Longueur de l'enveloppe source : une nouvelle séparation invalide la clé. */
+  envelopeLength: number;
+}
+
+/** Clé STABLE d'une fenêtre (aucun flottant nu : tout est arrondi avant d'entrer dans la chaîne). */
+export function waveWindowKey(input: WaveWindowKeyInput): string {
+  const r = (v: number, d = 3) => (Number.isFinite(v) ? Number(v.toFixed(d)) : 0);
+  return [
+    input.scoreId || 'none',
+    input.deck,
+    input.lane,
+    r(input.startBar),
+    r(input.endBar),
+    Math.max(1, Math.round(input.sampleCount) || 1),
+    Math.max(0, Math.round(input.envelopeLength) || 0),
+  ].join('|');
+}
+
+export interface WaveCacheStats {
+  hits: number;
+  misses: number;
+  size: number;
+}
+
+/** LRU minimal : `Map` conserve l'ordre d'insertion, donc la première clé est la plus ancienne. */
+export class WaveWindowCache {
+  private readonly store = new Map<string, number[]>();
+  private _hits = 0;
+  private _misses = 0;
+  /**
+   * ALC-429 : champ DÉCLARÉ et affecté dans le constructeur — jamais une propriété de paramètre.
+   * Node exécute les modules TS en `strip-only` (aucune transformation de types) : une propriété de
+   * paramètre n'est pas effaçable, elle fait échouer le chargement sous `node --test`.
+   */
+  private readonly max: number;
+  constructor(max = ROLL_WAVE_CACHE_MAX) {
+    this.max = Math.max(1, Math.round(Number.isFinite(max) ? max : ROLL_WAVE_CACHE_MAX));
+  }
+
+  get(key: string): number[] | null {
+    const hit = this.store.get(key);
+    if (!hit) {
+      this._misses++;
+      return null;
+    }
+    this._hits++;
+    // Réinsertion : la clé redevient la plus récente (comportement LRU).
+    this.store.delete(key);
+    this.store.set(key, hit);
+    return hit;
+  }
+
+  set(key: string, points: number[]): number[] {
+    if (!key) return points;
+    if (this.store.has(key)) this.store.delete(key);
+    this.store.set(key, points);
+    while (this.store.size > Math.max(1, this.max)) {
+      const oldest = this.store.keys().next().value;
+      if (oldest === undefined) break;
+      this.store.delete(oldest);
+    }
+    return points;
+  }
+
+  clear(): void {
+    this.store.clear();
+    this._hits = 0;
+    this._misses = 0;
+  }
+
+  stats(): WaveCacheStats {
+    return { hits: this._hits, misses: this._misses, size: this.store.size };
+  }
+}
+

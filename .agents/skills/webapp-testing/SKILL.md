@@ -32,8 +32,8 @@ Contraintes spécifiques du dépôt `c:\Dev\alchemixII` :
   - `Mix Live` → `MIX LIVE`.
 - **Captures de preuve :** pour chaque écran, produire des captures aux **deux** résolutions
   `1366x768` et `1920x1080` (viewport Playwright), puis vérifier les invariants anti-débordement
-  **dans le même script**. Coller le résultat de l'audit + les chemins des captures dans le journal
-  du ticket (`project-tracker/journals.json`).
+  **dans le même script**. Coller le résultat de l'audit + les chemins des captures dans le bilan
+  de fin de passe.
 
 Exemple type (à adapter selon l'écran cible) :
 

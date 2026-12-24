@@ -1,3 +1,5 @@
+> Routage des agents, réglages LLM et garde-fous de disque (`models/` exclu, caches stems intacts) : voir `.clinerules/00-routage-agents-et-llm.md` (ALC-506).
+
 # Compétence UI / UX (Unslop) & Carte Technique du Dépôt
 
 ## 1. Compétence UI / UX (Unslop)
@@ -17,8 +19,8 @@ Ne pas lancer `list_files` / `search_files` inutilement :
 - **Backend Rust (Tauri 2) :**
   - `src-tauri/src/audio.rs` : Décodage Symphonia, analyse BPM (STFT/onsets/TPS/DP) et clé Camelot (HPCP 36 bacs, profils KS+Temperley+Shaath) avec indice de confiance, extraction pochette (`lofty`).
   - `src-tauri/src/lib.rs` / `main.rs` : Commandes `#[tauri::command]` exposées via IPC (`read_audio_file_bytes`, etc.).
-- **Suivi Kanban :**
-  - `project-tracker/tasks.json` (tickets & micro-tâches), `project-tracker/journals.json` (journaux horodatés `Europe/Paris`), `project-tracker/board.html`.
+- **Suivi du travail :** aucun tableau de tickets, aucun journal horodaté dans le dépôt ; le suivi
+  vit hors dépôt (`../_archive-alchemix-tracker/`, archive de lecture seule).
 
 ## 3. Commandes de validation exactes (Windows PowerShell)
 - Vérification Frontend (TypeScript / Svelte) : `npm run check`
@@ -26,12 +28,12 @@ Ne pas lancer `list_files` / `search_files` inutilement :
 - Tests unitaires moteur audio : `cargo test --manifest-path src-tauri/Cargo.toml --lib`
 
 ## 4. Lectures ciblées & Garde-fou anti-boucle
-- Lire uniquement les plages de lignes nécessaires (`read_file` ciblé) plutôt que des fichiers entiers de plus de 400 lignes (notamment `audio.rs` et `tasks.json`).
+- Lire uniquement les plages de lignes nécessaires (`read_file` ciblé) plutôt que des fichiers entiers de plus de 400 lignes (notamment `audio.rs`).
 - En cas d'échec de compilation répété (2 tentatives sur la même erreur), stopper les modifications hasardeuses, diagnostiquer la cause racine précise et corriger proprement.
 ## Skills methodologiques (obra/superpowers adaptees)
 References concises (aucun sous-agent lourd ni questionnaire superflu) :
 - .agents/skills/systematic-debugging/SKILL.md : a invoquer des qu'un bug / erreur IPC / regression apparait, avant toute modification hasardeuse (cause racine exacte, cycle 4 phases, garde-fou 2 tentatives).
-- .agents/skills/verification-before-completion/SKILL.md : a invoquer avant de cocher completed:true ou de passer un ticket en En revue (preuve d'execution requise adaptee au perimetre).
+- .agents/skills/verification-before-completion/SKILL.md : a invoquer avant de declarer un travail termine (preuve d'execution requise adaptee au perimetre).
 - .agents/skills/tdd-audio-logic/SKILL.md : a invoquer avant toute nouvelle formule Camelot / piste pont / courbe AUTO-MIX / requete SQLite (RED->GREEN->REFACTOR).
 
 ## Compétences Design Engineering (`.agents/skills/`)
@@ -52,3 +54,21 @@ Skills ciblées (issues de `jakubkrehel/skills`) à invoquer selon le besoin, en
 - `docs/SPECIFICATIONS.md` reste l'unique source de vérité versionnée ; le manuel est édité depuis celle-ci (sans redondance).
 
 **Clause de priorité stricte :** `.stitch/DESIGN.md` (*Venezia 1889*) et le cadrage plein écran `h-screen overflow-hidden` restent prioritaires en cas de divergence stylistique avec ces skills.
+
+
+## Skeuomorphisme obligatoire sur tout contrôle (règle absolue — ALC-481)
+
+Tout objet de contrôle interactif — bouton, toggle, fader, slider, crossfader, cue, loop, sélecteur,
+tiroir, pad — est **skeuomorphique** : il porte un relief, une matière et un état VISIBLES.
+
+- **Socle unique** : `VzKey` (capot ivoire / laiton / cuir, LED d'état), rails encastrés, capots rainurés.
+  Un `<button>` nu, un `<input type="range">` natif ou un toggle sans relief ni LED sont **interdits**
+  dans les vues actives.
+- **L'état se lit SUR le contrôle** : LED allumée = actif, capot enfoncé = pressé, rail creusé = valeur.
+  Un état seulement écrit à côté du contrôle ne compte pas.
+- **Relief par couches** : `transform`, `opacity`, `background-image`, pseudo-éléments. **Jamais** une
+  `box-shadow` animée à 60 fps.
+- **`prefers-reduced-motion`** coupe les transitions — le contrôle reste lisible sans elles.
+- **Désactivé = raison écrite** (infobulle), jamais un gris muet.
+- **Garde-fou** : `tests/alc481Skeuo.test.ts` compte les contrôles plats par composant et refuse toute
+  augmentation. Le compte ne peut que descendre.

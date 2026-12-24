@@ -1,0 +1,69 @@
+{
+  "version": "1.0",
+  "title": "Sophisti-Pop × Upbeat 80s Synth-Pop Radio Groove (Smooth Operator — 7A/7B)",
+  "archetype": "sophistipop-synthpop80s-radio-groove",
+  "creativeConcept": "Éclaircir une voix soul/sophisti-pop mineure (B) par un groove synth-pop 80s lumineux en relatif majeur/mineur (A) sur un format radio tendu : intro de 8 mesures, groove ininterrompu, un seul break synthé de 8 mesures à mi-parcours, pont et double refrain final.",
+  "masterBpm": 116.5,
+  "crossfader": 0.5,
+  "deckA": {
+    "role": "rhythmic-bed",
+    "startBar": 1
+  },
+  "deckB": {
+    "role": "vocal-lead",
+    "entryBar": 9,
+    "sourceStartBar": 1
+  },
+  "eq": {
+    "duckTarget": "A.other",
+    "duckFreqHz": 2050,
+    "duckGainDb": -3.0,
+    "duckQ": 1.2,
+    "hpfHz": 115
+  },
+  "timeline": [
+    {
+      "bar": 1,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": [],
+      "label": "Intro Synth-Pop 80s 7A/7B (8 mes)"
+    },
+    {
+      "bar": 9,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "label": "Couplet 1, Pré-Refrain & Refrain 1 — Voix B Continue (40 mes)"
+    },
+    {
+      "bar": 49,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": [],
+      "label": "Break Hook Synthé 80s sans Voix (8 mes)"
+    },
+    {
+      "bar": 57,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "label": "Couplet 2 & Refrain 2 (24 mes)"
+    },
+    {
+      "bar": 81,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "label": "Pont & Relance Vocale (8 mes)"
+    },
+    {
+      "bar": 89,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "filterA": { "type": "lpf", "freqHz": 1600, "rampBeats": 16 },
+      "label": "Double Refrain Final & Fondu Doux (16 mes)"
+    }
+  ]
+}

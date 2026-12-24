@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { formatMixClock } from '$lib/utils/wavEncoder';
+import { phraseClock } from '$lib/utils/phraseBreath';
 
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
 const ROLL = read('../src/lib/components/ArrangementRoll.svelte').replace(/\r\n/g, '\n');
@@ -26,8 +27,15 @@ test('ALC-378 : le survol lit la mesure par la loi du clic, pas par une seconde 
 });
 
 test('ALC-378 : le temps vient du BPM réel du rouleau et du formateur partagé', () => {
-  assert.match(ROLL, /\(hoverBar - 1\) \* \(mixerStore\.rollClock\?\.barSeconds \?\? 2\.5\)/);
-  assert.match(ROLL, /`M\$\{hoverBar\} · \$\{formatMixClock\(/);
+  // ALC-424 : la mesure, l'horloge et le rôle viennent de la loi partagée de la couche « Phrase &
+  // Souffle », alimentée par le `barSeconds` RÉEL du rouleau — la vue ne calcule plus rien.
+  assert.match(ROLL, /secondsPerBar: mixerStore\.rollClock\?\.barSeconds \?\? 2\.5/);
+  assert.match(ROLL, /phraseTooltip\(\{/);
+  assert.match(ROLL, /zone: phraseZoneAt\(phraseLayer\.zones, hoverBar\)/);
+  assert.match(ROLL, /import \{ formatMixClock \} from '\$lib\/utils\/wavEncoder'/);
+  // Le formateur est bien celui du projet (MM:SS, puis HH:MM:SS), réutilisé par la loi de la couche.
+  assert.equal(phraseClock(1, 2.5), '00:00');
+  assert.equal(phraseClock(9, 2.5), '00:20');
   // le formateur est bien celui du projet (MM:SS, puis HH:MM:SS)
   assert.equal(formatMixClock(0), '00:00');
   assert.equal(formatMixClock(79.4), '01:19');

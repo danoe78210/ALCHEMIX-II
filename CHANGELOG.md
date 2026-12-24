@@ -5,6 +5,56 @@ Toutes les modifications notables d'**AlcheMix II** sont documentées dans ce fi
 Le format s'inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/) et respecte
 [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [0.9.0] — 2026-12-24
+
+### 🧹 Gouvernance — le suivi de tickets sort du dépôt
+- **Retrait définitif du Kanban** : `project-tracker/` (tickets, journaux horodatés, `board.html`) est
+  archivé hors dépôt et retiré de l'arbre. Plus aucune obligation de créer un ticket, de cocher une
+  micro-tâche, de tenir `meta.updatedAt` ni d'écrire un journal au fil de l'eau.
+- **Règles d'agent raccourcies** : `.clinerules/02-kanban-et-journaux.md` supprimé ; `AGENTS.md` porte
+  désormais un contrat court (périmètre de fichiers, invariants UI/audio, caches de stems, commandes de
+  validation) ; les règles 00/01/03/05/06/07 et les skills locales (`alchemix-ii`,
+  `verification-before-completion`, `systematic-debugging`, `webapp-testing`) ne parlent plus de tickets.
+- **`docs/SPECIFICATIONS.md` allégé de 56 %** (856 Ko → 372 Ko) : l'historique consolidé par ticket est
+  supprimé, les identifiants de lot disparaissent des titres ; l'architecture, les contrats IPC/DSP et
+  les invariants restent intégralement décrits.
+- **Tests de gouvernance réalignés** : les contrats vérifient l'**absence** de tracker (dossier, règle,
+  mentions dans `AGENTS.md`) au lieu de la présence de statuts ; `boardGovernance` (test du Kanban) retiré.
+
+### 🎛️ Atelier Wave Studio — étapes 4 à 7
+- **Édition non destructive** : anti-clic sur la coupe (fondus de 25 ms, jamais sous un fondu existant),
+  loi de refus de coupe, édition mesurée sur la partition et non sur l'affichage.
+- **Rack FX en trois lots** : types Web Audio réels (`lowpass`/`bandpass`/`highpass`, plus les libellés
+  « LPF »/« BPF »/« HPF » passés bruts au `BiquadFilter`), bande 80 Hz–14 kHz, Dry/Wet par slot, −6 dB
+  avant sommation — `player.ts` et `FxRackView.svelte` corrigés en lots disjoints.
+- **Synchro continue et contrôle live** : la cause d'un `mute` est dite (`raisonMuteStem` : solo > manuel
+  > phrase > automate, codes S·/M·/P·/A) ; plus de bloc silencieux ni de bouton qui allume deux vérités.
+- **Ergonomie et lisibilité** : en-tête en deux groupes, repère centré de platine vide, hiérarchie des
+  waveforms par registre, segments muets sobres, rail continu (fin du chapelet de rectangles), filet
+  neutre laiton à la place du ruban coloré.
+
+### 🎧 Audio, stems et moteur
+- **Repli symétrique du cache des stems** : loi pure + test de comportement ; un cache incomplet ne fait
+  plus passer une piste pour dépourvue de stems (`stemsRate: null` expliqué, pas inventé).
+- **Priorité manuelle sur les automates** : registre `_mutesManuels`, l'action du DJ prime sur l'automate.
+- **Chef d'Orchestre** (`chef_llm.rs`) : garde-fous de partition, contrepoint de silences, réconciliation
+  des claims et annexe factuelle unique ; `library.rs` et `stems.rs` (chaîne de séparation, gates
+  acoustiques) consolidés.
+
+### 🔐 Signature & SmartScreen (Windows)
+- Les deux livrables — `AlcheMix-II-v0.9.0-windows-x64.exe` (autonome) et
+  `AlcheMix-II-v0.9.0-windows-x64-setup.exe` (NSIS) — sont **signés Authenticode** (SHA-256, horodatage
+  RFC 3161 DigiCert) et vérifiés par `signtool verify /pa /v`.
+- Le certificat est un **certificat de développement local** : SmartScreen peut encore afficher
+  « Éditeur inconnu » sur un poste vierge tant qu'un certificat d'autorité reconnue (ou Azure Trusted
+  Signing via le workflow) n'est pas utilisé. La signature garantit l'intégrité du binaire et l'absence
+  de modification après publication, pas la réputation de l'éditeur aux yeux de Microsoft.
+
+### 🚪 Portes de sortie
+- `npm run check` → **0 erreur / 0 warning** · `node --import ./tests/loader.mjs --test tests/` →
+  **1548/1548** · `cargo check` → **0 erreur / 0 avertissement** · `cargo test --lib -- --test-threads=1` →
+  **208/208**.
+
 ## [0.8.0] — 2026-12-18
 
 ### 🎛️ Console Venezia — la façade devient un instrument
@@ -228,8 +278,7 @@ Voir `README.md` § Installation Windows. **Note SmartScreen** : le certificat L
 - Valeurs de test (« DJ Danoë », « Venetian Clockwork ») retirées de l'affichage.
 
 ### ✨ Mises à jour transverses
-- `docs/SPECIFICATIONS.md` & `CHANGELOG.md` tenus à jour ; gouvernance Kanban étendue aux tickets
-  récurrents (règle 5 de `.clinerules/02-kanban-et-journaux.md`).
+- `docs/SPECIFICATIONS.md` & `CHANGELOG.md` tenus à jour à chaque release.
 
 ### 🔏 Signature & SmartScreen
 - **Exécutable signé Authenticode** (Publisher « AlcheMix II ») — certificat local de dev (supprime

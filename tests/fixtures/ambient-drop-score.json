@@ -1,0 +1,92 @@
+{
+  "version": "1.0",
+  "title": "Ambient-to-Drop & Sparse-Verse Dub Breaks (Into the Black — 8A)",
+  "archetype": "ambient-downtempo-dub-breaks",
+  "creativeConcept": "Installer une tension cinématographique sombre par un prologue filtré sans batterie (A.other), faire entrer simultanément le groove et la voix aérienne (B), puis alterner couplets épurés et breaks instrumentaux lourds avant une outro progressive resserrée sur 16 mesures.",
+  "masterBpm": 104.5,
+  "crossfader": 0.5,
+  "deckA": {
+    "role": "rhythmic-bed",
+    "startBar": 1
+  },
+  "deckB": {
+    "role": "vocal-lead",
+    "entryBar": 9,
+    "sourceStartBar": 1
+  },
+  "eq": {
+    "duckTarget": "A.other",
+    "duckFreqHz": 2100,
+    "duckGainDb": -4.0,
+    "duckQ": 1.3,
+    "hpfHz": 120
+  },
+  "timeline": [
+    {
+      "bar": 1,
+      "action": "STEMS",
+      "deckA": ["other"],
+      "deckB": [],
+      "filterA": { "type": "lpf", "freqHz": 1200, "rampBeats": 16 },
+      "label": "Prologue Ambient Filtré 8A (8 mes)"
+    },
+    {
+      "bar": 9,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "filterA": { "type": "none", "freqHz": 16000, "rampBeats": 2 },
+      "label": "Drop Simultané — Couplet 1 Voix B (12 mes)"
+    },
+    {
+      "bar": 21,
+      "action": "STEMS",
+      "deckA": ["drums", "bass"],
+      "deckB": [],
+      "label": "Interlude Groove Basse/Batterie (8 mes)"
+    },
+    {
+      "bar": 29,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "label": "Couplet 2 — Voix B sur Tapis Aéré (12 mes)"
+    },
+    {
+      "bar": 41,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": [],
+      "label": "Grand Break Guitare & Synthés Pleine Puissance (16 mes)"
+    },
+    {
+      "bar": 57,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "label": "Couplet 3 — Retour Intimiste Voix B (12 mes)"
+    },
+    {
+      "bar": 69,
+      "action": "STEMS",
+      "deckA": ["drums", "bass"],
+      "deckB": [],
+      "label": "Respiration Rythmique (8 mes)"
+    },
+    {
+      "bar": 77,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "label": "Couplet Final — Apesanteur Voix B (12 mes)"
+    },
+    {
+      "bar": 89,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": [],
+      "filterA": { "type": "lpf", "freqHz": 900, "rampBeats": 16 },
+      "label": "Outro Dub Progressive Resserrée (16 mes)"
+    }
+  ]
+}

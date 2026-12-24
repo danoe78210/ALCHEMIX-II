@@ -41,30 +41,38 @@ test('ALC-352 : plus aucun bandeau « ⚠ ÉCART HARMONIQUE IMPORTANT » hors de
   assert.ok(CENTER.includes('data-testid="center-harmony-band"'), 'bandeau identifiable pour vérification');
 });
 
-test('ALC-368 : DEUX rails propres — Pilotage (34 px) au-dessus, Partition/Fichiers (30 px) en dessous', () => {
+test('ALC-368/389 : UNE barre, UNE rangée — transport, cylindre et édition côte à côte', () => {
   // ALC-365 : une seule barre de commandes. ALC-368 : cette barre porte désormais DEUX RANGÉES — le
   // Pilotage live au-dessus (ÉCOUTER principal, ARRÊT M1, SUIVI, compteur, ZOOM ÉDITEUR), la
   // préparation en dessous (CYLINDRE, IMPORTER, COLLER, GÉNÉRER PARTITION).
   assert.ok(ORGAN.includes('class="vz-organ-rail"'), 'barre unique');
   assert.equal((ORGAN.match(/class="vz-organ-rail/g) ?? []).length, 1, 'UNE seule barre, jamais deux');
   assert.ok(!ORGAN.includes('vz-organ-rail1') && !ORGAN.includes('vz-organ-rail2'), 'les deux anciens rails ont disparu');
-  assert.equal((ORGAN.match(/class="vz-organ-line /g) ?? []).length, 2, 'deux rangées dans la barre');
+  // ALC-389 : UNE seule rangée — cylindre ‖ transport ‖ édition. Deux lignes se disputaient la largeur.
+  assert.equal((ORGAN.match(/class="vz-organ-line /g) ?? []).length, 1, 'une seule rangée dans la barre');
   const l1 = ORGAN.indexOf('aria-label="Transport et pilotage de la lecture (partition)"');
   const l2 = ORGAN.indexOf('aria-label="Partition, cylindre et fichiers"');
   const mid = ORGAN.indexOf('aria-label="Transport de la partition"');
   const left = ORGAN.indexOf('aria-label="Cylindre et chargement d’une partition"');
   const right = ORGAN.indexOf('aria-label="Partition — génération et édition"');
-  assert.ok(l1 > 0 && l2 > l1, 'rangée Pilotage au-dessus, rangée Partition en dessous');
-  assert.ok(mid > l1 && mid < l2, 'le transport vit dans la rangée 1');
-  assert.ok(left > l2 && right > left, 'cylindre puis génération, dans la rangée 2');
+  // ALC-389 : une seule rangée — l'ordre se lit désormais par les trois blocs (cylindre ‖ transport ‖ édition).
+  assert.ok(l1 > 0, 'barre présente');
+  // ALC-389 : les trois blocs vivent dans la MÊME rangée. L'ordre repris est celui de l'ancienne
+  // rangée 1 — transport d'abord (l'action la plus fréquente), puis chargement, puis édition.
+  assert.ok(left > 0 && right > left, 'cylindre → édition, une seule rangée');
+  assert.ok(mid > 0, 'transport présent dans la même rangée');
   const css = ORGAN.slice(ORGAN.indexOf('<style>'));
   assert.ok(/\.vz-organ-rail \{[\s\S]*?flex-direction: column;[\s\S]*?min-width: 0;[\s\S]*?overflow: hidden;/.test(css), 'barre bornée, rangées empilées');
-  assert.ok(/\.vz-organ-line-1 \{ min-height: 34px; \}/.test(css) && /\.vz-organ-line-2 \{ min-height: 30px; \}/.test(css), 'hauteurs 34 px / 30 px');
+  assert.ok(/\.vz-organ-line-1 \{ min-height: 34px; \}/.test(css), 'rangée unique de 34 px');
+  assert.ok(!/\.vz-organ-line-2/.test(css), 'plus de seconde rangée dans le CSS');
   assert.ok(/\.vz-organ-main :global\(\.vz-key\) \{ min-width: 126px; \}/.test(css), 'largeur mini d’ÉCOUTER : CHARGEMENT… jamais tronqué');
   assert.ok(/\.vz-organ-end \{ margin-left: auto; \}/.test(css), 'blocs de droite poussés à l’extrémité');
   assert.ok(ORGAN.includes("tier={arrScore ? 'hero' : 'secondary'}"), 'ÉCOUTER promu Hero dès qu’une partition est chargée');
   assert.ok(ORGAN.includes("tier={arrScore ? 'secondary' : 'hero'}"), 'GÉNÉRER cède la vedette quand une partition est active');
-  assert.ok(/\.vz-organ-select,[\s\S]*?\.vz-organ-mini \{[\s\S]*?linear-gradient\(180deg, #2b231d 0%, #17120e 100%\)/.test(css), 'CYLINDRE et IMPORTER en touches Venezia (plus aucune commande plate)');
+  // ALC-389 : CYLINDRE est un MENU (puits sombre), IMPORTER est une ACTION (capot ivoire) — les deux
+  // à la hauteur des touches (30 px). Plus aucune commande plate dans la barre.
+  assert.ok(/\.vz-organ-select \{[\s\S]*?linear-gradient\(180deg, #2b231d 0%, #17120e 100%\)[\s\S]*?height: 30px;/.test(css), 'CYLINDRE : puits Venezia, hauteur de touche');
+  assert.ok(/\.vz-organ-mini \{[\s\S]*?linear-gradient\(180deg, #f8eeda 0%/.test(css), 'IMPORTER : capot ivoire, plus un fond sombre');
   assert.ok(/\.vz-organ-block \{[\s\S]*?min-width: 0;/.test(css), 'les blocs cèdent la largeur, jamais un libellé');
   // Bloc gauche : cylindre, import JSON, collage.
   assert.ok(ORGAN.includes('listArrangementScores('), 'sélecteur de cylindre (catalogue)');
@@ -82,7 +90,7 @@ test('ALC-368 : DEUX rails propres — Pilotage (34 px) au-dessus, Partition/Fic
   // Bloc droit : un seul point d'entrée par action.
   assert.ok(ORGAN.includes(": 'GÉNÉRER PARTITION'}</VzKey>") && ORGAN.includes("icon={isGeneratingArrangement ? 'progress_activity' : 'auto_awesome'}"), 'GÉNÉRER PARTITION (icône Material Symbols, aucun emoji)');
   assert.equal((ORGAN.match(/onclick=\{\(\) => void genererChef\(\)\}/g) ?? []).length, 1, 'un seul point d’entrée de génération');
-  assert.ok(ORGAN.includes('>ÉDITER / ZOOM</VzKey>') && ORGAN.includes('icon="zoom_in"') && ORGAN.includes('title="Ouvrir l\'éditeur précis de partition"'), 'ÉDITER / ZOOM complet (jamais « ÉDITER … »)');
+  assert.ok(ORGAN.includes('>ÉDITER</VzKey>') && ORGAN.includes('icon="edit_note"') && ORGAN.includes('cap="ivory"'), 'ÉDITER secondaire (ivoire), jamais laiton');
   assert.ok(ORGAN.includes('onclick={() => (arrEditorOpen = true)}'), 'ÉDITER / ZOOM ouvre la modale');
   assert.ok(ORGAN.includes('onclick={() => void genererChef()}'), 'GÉNÉRER PARTITION déclenche la génération réelle');
   // Aucun emoji coloré dans les commandes.
@@ -143,8 +151,10 @@ test('ALC-352/365 : le Rouleau est un carton perforé à 8 registres écrits, en
   const css = ROLL.slice(ROLL.indexOf('<style>'));
   assert.ok(/\.vz-reg-name-txt \{[\s\S]*?font-size: 12px;/.test(css), 'nom de registre à 12 px (arbitrage 1366×768)');
   // ALC-371 : la valeur en dB a une largeur RÉSERVÉE et le curseur ne peut plus la pousser dehors.
-  assert.ok(ROLL.includes('min-width: 3.7em') && ROLL.includes('.vz-reg-gain { flex: 1 1 0%; min-width: 0; width: 0;'), 'le curseur cède la place, jamais le dB');
-  assert.ok(/\.vz-reg-ctl \{[\s\S]*?white-space: nowrap;[\s\S]*?width: var\(--orgue-head-w\);/.test(css) && ROLL.includes('--orgue-head-w: 8rem;'), 'colonne assez large pour l’identité ET les commandes (le dB complet tient)');
+  // ALC-389 : le curseur ne disparaît plus (`width: 0`) — il garde 44 px et la valeur garde 3,7 em.
+  assert.ok(ROLL.includes('min-width: 3.7em'), 'la valeur garde sa largeur réservée');
+  assert.ok(ROLL.includes('.vz-reg-gain { flex: 1 1 0%; min-width: 44px; width: 44px;'), 'le curseur garde une cible visible de 44 px');
+  assert.ok(/\.vz-reg-ctl \{[\s\S]*?white-space: nowrap;[\s\S]*?width: var\(--orgue-head-w\);/.test(css) && ROLL.includes('--orgue-head-w: 9.5rem;'), 'colonne de 152 px : identité, M/S à 24 px et dB complet');
   assert.ok(ROLL.includes('.vz-reg-ms:hover:not([aria-disabled=\'true\']) { filter: brightness(1.18); }'), 'enfoncement tactile sur les touches M / S');
   assert.ok(ROLL.includes('.vz-reg-ms:focus-visible { outline: 2px solid #edbf7a;'), 'focus clavier visible');
   assert.ok(ROLL.includes("inset 0 1px 0 rgba(237, 191, 122, 0.1)"), 'filet lumineux supérieur (relief biseauté)');
@@ -154,7 +164,8 @@ test('ALC-352/365 : le Rouleau est un carton perforé à 8 registres écrits, en
   assert.ok(ROLL.includes('data-testid="organ-filter-rail"') && ROLL.includes('{#each filterChips as f (f.key)}'), 'rail des filtres dédié');
   const railCss = ROLL.slice(ROLL.indexOf('.vz-reg-filters {'), ROLL.indexOf('.vz-reg-ctl {'));
   assert.ok(railCss.includes('height: 14px;'), 'rail borné (14 px)');
-  assert.ok(/\.vz-perf-filter \{[\s\S]*?font-size: 10px;/.test(ROLL), 'pastilles LPF / HPF à 10 px minimum');
+  // ALC-429 : le plancher typographique du projet est 11 px (ALC-385) — la garde suit le plancher.
+  assert.ok(/\.vz-perf-filter \{[\s\S]*?font-size: 11px;/.test(ROLL), 'pastilles LPF / HPF à 11 px minimum');
   assert.ok(!ROLL.includes('vz-perf-filter {seg.deck ==='), 'aucune pastille logée dans une piste');
   const stack = css.slice(css.indexOf('.vz-reg-stack {'), css.indexOf('.vz-reg-sep {'));
   assert.ok(stack.includes('repeat(4, minmax(0, 1fr)) 3px repeat(4, minmax(0, 1fr))'), 'huit pistes égales + bande séparatrice');

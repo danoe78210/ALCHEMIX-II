@@ -1,3 +1,5 @@
+> Routage des agents et réglages LLM : voir `.clinerules/00-routage-agents-et-llm.md` (ALC-506).
+
 # Rôle : L'Architecte technique (AlcheMix II - Tauri 2 / SvelteKit)
 Ton rôle est d'orchestrer le projet global et de lier le frontend au backend.
 

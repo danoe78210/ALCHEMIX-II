@@ -1,0 +1,486 @@
+<!doctype html>
+<!-- ══════════════════════════════════════════════════════════════════════════════════════════════
+     AlcheMix II — MAQUETTE ERGO v2 : « ÉDITEUR VOCAL & MONTAGE APPEL/RÉPONSE »
+     Refonte de la modale d'édition des samples (ALC-432/433/436) — maquette AVANT code.
+
+     Géométrie, par construction (aucune valeur au hasard) :
+       cadre            1920 × 1080, `overflow:hidden` → aucun défilement de page
+       transport 46 + outils 40 + pied 46 = 132  →  corps = 948
+       corps  : règle 32 + ruban 22 = 54         →  aires des pistes = 894
+       9 pistes × 44 px mini = 396 → les pistes GRANDISSENT jusqu'à 99 px (894/9) : aucun vide
+       UNE seule zone défilante contient [en-tête | piste] : les en-têtes restent alignés par structure
+     Échelle unique : zoom 8 MES → 180 px / mesure, 45 px / temps (1446 px de piste visibles = M1 → M9)
+     Tokens réels de la charte Venezia 1889 (src/app.css). Glyphes en SVG/CSS : aucun asset externe.
+     Objectif produit : découper AUTOMATIQUEMENT les vocaux, puis MONTER l'appel/réponse par glisser-déposer.
+     ══════════════════════════════════════════════════════════════════════════════════════════════ -->
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<title>AlcheMix II — Éditeur vocal & montage appel/réponse (maquette v2)</title>
+<style>
+  :root{
+    --surface:#17120f; --surface-low:#201a17; --surface-container:#241e1b; --surface-high:#2f2925;
+    --surface-lowest:#120d0a; --outline-variant:#4f4539; --brass:#edbf7a;
+    --on-surface:#ece0da; --on-surface-variant:#d2c4b4; --error:#ffb4ab;
+    --ch-a:#10b981; --ch-b:#00A3FF; --state-play:#3fb58a; --state-pause:#c9a24a; --state-stop:#6b6152;
+    --font-label:ui-monospace,'JetBrains Mono',Consolas,monospace;
+    --row-head:32px;        /* règle */
+    --row-ribbon:22px;      /* ruban de position */
+    --lane-min:44px;        /* hauteur minimale d'une piste */
+    --col-head:186px; --col-insp:292px;
+    --pm:180px;             /* px par MESURE (zoom 8 MES) */
+    --pt:45px;              /* px par TEMPS (= --pm / 4) */
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;background:#0f0b09;color:var(--on-surface);
+    font-family:'Space Grotesk',Inter,system-ui,sans-serif;font-size:12px}
+  body{display:grid;place-items:center;overflow:hidden}
+
+  .app{width:1920px;height:1080px;display:grid;grid-template-rows:46px 40px 1fr 46px;
+    background:var(--surface);border:1px solid rgba(237,191,122,.35);overflow:hidden}
+
+  /* ── 1. TRANSPORT ─────────────────────────────────────────────────────────────────────────── */
+  .transport{display:flex;align-items:center;gap:10px;padding:0 12px;
+    background:linear-gradient(180deg,var(--surface-high),var(--surface-low));
+    border-bottom:1px solid var(--outline-variant)}
+  .brand{display:flex;flex-direction:column;gap:1px;font-weight:700;letter-spacing:.08em;font-size:12px;
+    color:var(--brass);white-space:nowrap}
+  .brand small{font-size:8px;font-weight:500;letter-spacing:.16em;color:#9b8f80}
+  .k{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;
+    border:1px solid var(--outline-variant);border-radius:5px;
+    background:linear-gradient(180deg,#2b2522,#1b1613);color:var(--on-surface);
+    font:600 11px/1 var(--font-label);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;cursor:pointer}
+  .k:hover{filter:brightness(1.15)}
+  .k.brass{border-color:rgba(237,191,122,.5);color:var(--brass)}
+  .k.oxblood{border-color:rgba(255,180,171,.4);color:var(--error)}
+  .k.hero{background:linear-gradient(180deg,#3a3027,#241c16);border-color:var(--brass);color:#ffe6b8}
+  .led{width:8px;height:8px;border-radius:50%;background:currentColor;box-shadow:0 0 6px currentColor}
+  .led.play{color:var(--state-play)} .led.stop{color:var(--state-stop)}
+  .clock{font:700 15px/1 var(--font-label);font-variant-numeric:tabular-nums;color:#ffe6b8;white-space:nowrap}
+  .where{font:600 11px/1 var(--font-label);font-variant-numeric:tabular-nums;color:var(--on-surface-variant);white-space:nowrap}
+  .title{flex:1;min-width:0;display:flex;align-items:center;height:28px;padding:0 10px;
+    border:1px solid var(--outline-variant);border-radius:5px;background:var(--surface-lowest);
+    font-size:11px;color:var(--on-surface-variant);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .title b{color:var(--on-surface);font-weight:600}
+
+  /* ── 2. OUTILS : 4 groupes, un filet, une hauteur de cible unique (26 px) ───────────────────── */
+  .tools{display:flex;align-items:center;gap:8px;padding:0 12px;background:var(--surface-low);
+    border-bottom:1px solid var(--outline-variant);overflow:hidden}
+  .grp{display:flex;align-items:center;gap:6px;flex:none}
+  .sep{width:1px;height:20px;background:var(--outline-variant);flex:none;margin:0 2px}
+  .cap{font:600 9px/1 var(--font-label);letter-spacing:.16em;text-transform:uppercase;color:#9b8f80}
+  .seg{display:flex;border:1px solid var(--outline-variant);border-radius:5px;overflow:hidden}
+  .seg b{display:inline-flex;align-items:center;justify-content:center;height:24px;padding:0 9px;
+    font:600 10px/1 var(--font-label);color:var(--on-surface-variant);cursor:pointer;
+    border-right:1px solid rgba(79,69,57,.6);white-space:nowrap}
+  .seg b:last-child{border-right:0}
+  .seg b.on{background:linear-gradient(180deg,rgba(237,191,122,.28),rgba(237,191,122,.12));
+    color:#ffe6b8;box-shadow:inset 0 0 0 1px rgba(237,191,122,.5)}
+  .grow{flex:1}
+
+  /* ── 3. CORPS : [règle + pistes défilantes] | inspecteur ────────────────────────────────────── */
+  .body{display:grid;grid-template-columns:1fr var(--col-insp);min-height:0}
+
+  .board{min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--surface-lowest)}
+
+  /* Une seule rangée pour [en-tête | règle] : l'en-tête ne peut pas se désaligner. */
+  .rulerrow{display:flex;height:var(--row-head);flex:none;background:var(--surface-low);
+    border-bottom:1px solid var(--outline-variant)}
+  .rulerrow .lead{width:var(--col-head);flex:none;display:flex;align-items:center;padding:0 10px;
+    font:600 9px/1 var(--font-label);letter-spacing:.16em;text-transform:uppercase;color:#9b8f80;
+    border-right:1px solid var(--outline-variant)}
+  .ruler{flex:1;position:relative;overflow:hidden}
+  .tick{position:absolute;top:0;bottom:0;width:1px;background:rgba(201,162,74,.6)}
+  .tick i{position:absolute;top:4px;left:4px;font:600 9px/1 var(--font-label);font-style:normal;color:#cbbfa9}
+  .tick.end i{left:auto;right:4px}   /* le dernier cran ne se fait pas rogner par le bord */
+  .beat{position:absolute;top:12px;bottom:0;width:1px;background:rgba(79,69,57,.4)}
+
+  .ribbon{display:flex;justify-content:space-between;align-items:center;height:var(--row-ribbon);flex:none;
+    padding:0 12px;background:var(--surface-low);border-bottom:1px solid var(--outline-variant);
+    font:600 10px/1 var(--font-label);font-variant-numeric:tabular-nums;color:var(--on-surface-variant)}
+  .ribbon .live{color:#ffe6b8}
+
+  /* Zone unique qui défile : chaque rangée porte SON en-tête → alignement structurel. */
+  .lanes{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;background:var(--surface-lowest)}
+  .row{display:flex;flex:1 1 var(--lane-min);min-height:var(--lane-min);
+    border-bottom:1px solid rgba(79,69,57,.5)}
+  /* Toutes les pistes ne portent pas la même information : les voix (et le montage) se taillent la
+     plus grande part, les lits instrumentaux se compriment. Une piste n'est jamais étirée à vide. */
+  .row.vocal{flex-grow:2.3}
+  .row.bed{flex-grow:.78}
+  .row.head-row{flex:0 0 auto;min-height:var(--lane-min)}
+  .hcell{width:var(--col-head);flex:none;display:flex;align-items:center;gap:6px;padding:0 8px 0 10px;
+    background:var(--surface-low);border-right:1px solid var(--outline-variant)}
+  .row.target .hcell{background:rgba(237,191,122,.08)}
+  .chip{width:16px;height:16px;border-radius:3px;display:grid;place-items:center;flex:none;
+    font:700 9px/1 var(--font-label)}
+  .chip[data-d=a]{background:rgba(16,185,129,.22);color:#cdf3e2;border:1px solid rgba(52,211,153,.5)}
+  .chip[data-d=b]{background:rgba(0,163,255,.22);color:#cfe9ff;border:1px solid rgba(108,196,255,.5)}
+  .nm{font:600 11px/1 var(--font-label);letter-spacing:.06em;text-transform:uppercase;flex:1;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ms{display:flex;gap:2px;flex:none}
+  .ms b{width:24px;height:24px;border-radius:4px;border:1px solid var(--outline-variant);
+    background:var(--surface-lowest);color:var(--on-surface-variant);font:700 10px/24px var(--font-label);
+    text-align:center;cursor:pointer}   /* cible ≥ 24 × 24 (WCAG 2.2 AA) */
+  .ms b.on{background:rgba(237,191,122,.28);color:#ffe6b8;border-color:var(--brass)}
+  .ms b.solo.on{background:rgba(16,185,129,.3);border-color:var(--ch-a)}
+
+  .lane{flex:1;position:relative;
+    background-image:repeating-linear-gradient(90deg,rgba(79,69,57,.28) 0 1px,transparent 1px var(--pm))}
+  .row:nth-child(odd) .lane{background-color:rgba(32,26,23,.45)}
+  .row.bed .clip{opacity:.6}
+  .row.target .lane{background-color:rgba(237,191,122,.06);box-shadow:inset 0 0 0 1px rgba(237,191,122,.3)}
+
+  /* Clip : vague du registre + étiquette + poignées de rognage (8 px) */
+  .clip{position:absolute;top:4px;bottom:4px;border-radius:4px;overflow:hidden;cursor:grab;
+    border:1px solid rgba(52,211,153,.55);background:linear-gradient(180deg,#1f4a3a,#16362b);color:#cdf3e2}
+  .clip[data-d=b]{border-color:rgba(108,196,255,.55);background:linear-gradient(180deg,#1b3247,#14273a);color:#cfe9ff}
+  .clip.sel{outline:2px solid #ffeec4;outline-offset:0;z-index:3}
+  .clip svg{position:absolute;inset:0;width:100%;height:100%;opacity:.85}
+  .clip[data-d=a] svg path{fill:rgba(16,185,129,.5);stroke:rgba(52,211,153,.9);stroke-width:.4}
+  .clip[data-d=b] svg path{fill:rgba(0,163,255,.45);stroke:rgba(108,196,255,.9);stroke-width:.4}
+  .tag{position:absolute;left:7px;top:5px;font:700 11px/1 var(--font-label);letter-spacing:.04em;
+    text-shadow:0 1px 3px rgba(0,0,0,.8);white-space:nowrap}
+  .src{position:absolute;left:7px;bottom:5px;font:600 9px/1 var(--font-label);
+    font-variant-numeric:tabular-nums;color:rgba(255,255,255,.75);white-space:nowrap}
+  .fade{position:absolute;right:7px;bottom:5px;font:600 9px/1 var(--font-label);
+    font-variant-numeric:tabular-nums;color:#edcf9a;white-space:nowrap}
+  .grip{position:absolute;top:0;bottom:0;width:8px;cursor:ew-resize}
+  .grip.l{left:0;border-left:3px solid rgba(255,238,196,.85)}
+  .grip.r{right:0;border-right:3px solid rgba(255,238,196,.85)}
+  .clip:not(.sel) .grip{opacity:.35}
+
+  /* Ligne de dépose (glisser-déposer) : la mesure d'atterrissage, jamais un simple survol */
+  .dropline{position:absolute;top:0;bottom:0;width:2px;background:#ffe6b8;
+    box-shadow:0 0 8px rgba(255,230,184,.9);pointer-events:none;z-index:6}
+  .dropline::after{content:attr(data-at);position:absolute;top:3px;left:5px;padding:1px 5px;border-radius:3px;
+    background:#17120f;border:1px solid rgba(255,230,184,.65);
+    font:700 9px/1.4 var(--font-label);color:#ffe6b8;white-space:nowrap}
+  /* Lame de coupe (trait continu) et tête de lecture (or plein) : deux objets, deux matières */
+  .blade{position:absolute;top:0;bottom:0;width:1px;background:#ffe6b8;
+    box-shadow:0 0 6px rgba(255,230,184,.85);pointer-events:none;z-index:5}
+  .play{position:absolute;top:0;bottom:0;width:2px;background:var(--brass);z-index:5;pointer-events:none}
+  .play::before{content:'';position:absolute;top:0;left:-4px;width:10px;height:8px;background:var(--brass);
+    clip-path:polygon(0 0,100% 0,50% 100%)}
+
+  /* ── Inspecteur : 3 blocs, aucune donnée répétée ailleurs ──────────────────────────────────── */
+  .insp{background:var(--surface-low);border-left:1px solid var(--outline-variant);
+    display:flex;flex-direction:column;min-height:0;overflow:auto}
+  .insp h3{margin:0;padding:10px 12px 8px;font:700 10px/1 var(--font-label);letter-spacing:.16em;
+    text-transform:uppercase;color:var(--brass)}
+  .blk{border-top:1px solid rgba(79,69,57,.5);padding:9px 12px 11px;display:flex;flex-direction:column;gap:7px}
+  .f{display:flex;align-items:center;gap:8px;justify-content:space-between}
+  .f>span:first-child{font:600 10px/1 var(--font-label);letter-spacing:.1em;text-transform:uppercase;color:#9b8f80;
+    white-space:nowrap}
+  .v{font:700 11px/1 var(--font-label);font-variant-numeric:tabular-nums;color:var(--on-surface);white-space:nowrap}
+  .v.dim{color:var(--on-surface-variant);font-weight:600}
+  input[type=number]{height:26px;padding:0 8px;border-radius:4px;border:1px solid var(--outline-variant);
+    background:var(--surface-lowest);color:var(--on-surface);font:600 11px/1 var(--font-label);
+    font-variant-numeric:tabular-nums;width:74px;text-align:right}
+  .acts{display:flex;flex-wrap:wrap;gap:6px}
+  .hint{font-size:11px;line-height:1.5;color:var(--on-surface-variant)}
+  .hint b{color:var(--brass)}
+
+  /* ── 4. PIED ───────────────────────────────────────────────────────────────────────────────── */
+  .foot{display:flex;align-items:center;gap:12px;padding:0 12px;
+    background:linear-gradient(180deg,var(--surface-low),var(--surface));
+    border-top:1px solid var(--outline-variant)}
+  .sum{font:600 10px/1 var(--font-label);font-variant-numeric:tabular-nums;color:var(--on-surface-variant);
+    white-space:nowrap}
+  .note{font-size:11px;color:#9b8f80;white-space:nowrap}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- ═══ 1. TRANSPORT ═══ -->
+  <div class="transport">
+    <span class="brand">◉ ALCHEMIX II<small>ÉDITEUR VOCAL &amp; MONTAGE</small></span>
+    <button class="k hero"><span class="led play"></span>LECTURE</button>
+    <button class="k oxblood">■ ARRÊT M1</button>
+    <span class="clock">0:11.500</span>
+    <span class="where">M5.75 · 120,0 BPM · 4/4</span>
+    <span class="title"><b>Always the Sun (zhd extended helios mix)</b> × Fade Into You</span>
+    <button class="k">AUTO-DÉCOUPER LES VOCAUX</button>
+    <button class="k brass">APPLIQUER AU BEATGRID</button>
+  </div>
+
+  <!-- ═══ 2. OUTILS : une commande par action (plus aucun doublon) ═══ -->
+  <div class="tools">
+    <div class="grp">
+      <span class="cap">Outil</span>
+      <div class="seg"><b class="on">◣ FLÈCHE</b><b>✂ CISEAU</b><b>▭ SÉLECTION</b></div>
+    </div>
+    <span class="sep"></span>
+    <div class="grp">
+      <span class="cap">Zoom</span>
+      <div class="seg"><b>GLOBAL</b><b>32</b><b>16</b><b class="on">8</b><b>4</b><b>2</b></div>
+    </div>
+    <span class="sep"></span>
+    <div class="grp">
+      <span class="cap">Aimant</span>
+      <div class="seg"><b>OFF</b><b>1/4</b><b>1/2</b><b class="on">1 MES</b><b>4 MES</b><b>8 MES</b></div>
+    </div>
+    <span class="sep"></span>
+    <div class="grp">
+      <span class="cap">Montage</span>
+      <button class="k brass">APPEL/RÉPONSE A ↔ B</button>
+      <button class="k">ÉGALISER LES RACCORDS</button>
+    </div>
+    <span class="grow"></span>
+    <button class="k">✂ COUPER AU CURSEUR</button>
+    <button class="k">{ } JSON</button>
+  </div>
+
+  <!-- ═══ 3. CORPS ═══ -->
+  <div class="body">
+    <div class="board">
+      <div class="rulerrow">
+        <span class="lead">Règle · 8 mesures</span>
+        <div class="ruler">
+          <span class="tick" style="left:0"><i>M1</i></span>
+          <span class="beat" style="left:45px"></span><span class="beat" style="left:90px"></span><span class="beat" style="left:135px"></span>
+          <span class="tick" style="left:180px"><i>M2</i></span>
+          <span class="beat" style="left:225px"></span><span class="beat" style="left:270px"></span><span class="beat" style="left:315px"></span>
+          <span class="tick" style="left:360px"><i>M3</i></span>
+          <span class="beat" style="left:405px"></span><span class="beat" style="left:450px"></span><span class="beat" style="left:495px"></span>
+          <span class="tick" style="left:540px"><i>M4</i></span>
+          <span class="beat" style="left:585px"></span><span class="beat" style="left:630px"></span><span class="beat" style="left:675px"></span>
+          <span class="tick" style="left:720px"><i>M5</i></span>
+          <span class="beat" style="left:765px"></span><span class="beat" style="left:810px"></span><span class="beat" style="left:855px"></span>
+          <span class="tick" style="left:900px"><i>M6</i></span>
+          <span class="beat" style="left:945px"></span><span class="beat" style="left:990px"></span><span class="beat" style="left:1035px"></span>
+          <span class="tick" style="left:1080px"><i>M7</i></span>
+          <span class="beat" style="left:1125px"></span><span class="beat" style="left:1170px"></span><span class="beat" style="left:1215px"></span>
+          <span class="tick" style="left:1260px"><i>M8</i></span>
+          <span class="beat" style="left:1305px"></span><span class="beat" style="left:1350px"></span><span class="beat" style="left:1395px"></span>
+          <span class="tick end" style="left:1440px"><i>M9</i></span>
+          <!-- La lame et le ruban de position sont les mêmes objets sur la règle et sur les pistes -->
+          <span class="blade" style="left:855px"></span>
+          <span class="play" style="left:855px"></span>
+        </div>
+      </div>
+
+      <div class="ribbon">
+        <span>Lame <span class="live">M5.75 · 0:11.500</span> · clip sous la lame <span class="live">A · V2</span> · aimant 1 MES</span>
+        <span>Zoom 8 MES (180 px / mesure) · vue M1 → M9 · 20 phrases détectées (A 11 · B 9)</span>
+      </div>
+
+      <!-- UNE seule zone défilante : chaque rangée porte son en-tête -->
+      <div class="lanes">
+        <div class="row head-row" style="flex:none">
+          <div class="hcell"><span class="nm">Pistes</span><span class="ms"><b>M</b><b>S</b></span></div>
+          <div class="lane" style="background-image:none">
+            <span class="blade" style="left:855px"></span><span class="play" style="left:855px"></span>
+          </div>
+        </div>
+
+        <!-- VOIX A : les phrases détectées SONT les clips — glisser-déposer horizontal -->
+        <div class="row vocal">
+          <div class="hcell"><span class="chip" data-d="a">A</span><span class="nm">VOIX A</span>
+            <span class="ms"><b class="on" title="Muet : sa phrase est jouée par la piste VOCAL MASHUP">M</b><b class="solo">S</b></span></div>
+          <div class="lane">
+            <div class="clip" data-d="a" style="left:0;width:355px">
+              <svg viewBox="0 0 100 24" preserveAspectRatio="none"><path d="M1,12 L8,4 L20,9 L34,2 L46,11 L58,5 L70,13 L84,6 L99,12 L99,13 L84,18 L70,11 L58,19 L46,13 L34,22 L20,15 L8,20 L1,12 Z"/></svg>
+              <span class="grip l"></span><span class="grip r"></span>
+              <span class="tag">V1</span><span class="src">M1 → M3</span><span class="fade">60/60 ms</span>
+            </div>
+            <div class="clip sel" data-d="a" style="left:360px;width:355px">
+              <svg viewBox="0 0 100 24" preserveAspectRatio="none"><path d="M1,12 L10,3 L24,10 L38,4 L52,12 L66,6 L80,14 L94,7 L99,12 L99,13 L94,17 L80,10 L66,18 L52,12 L38,20 L24,14 L10,21 L1,12 Z"/></svg>
+              <span class="grip l"></span><span class="grip r"></span>
+              <span class="tag">V2</span><span class="src">M3 → M5</span><span class="fade">60/60 ms</span>
+            </div>
+            <div class="clip" data-d="a" style="left:720px;width:265px">
+              <svg viewBox="0 0 100 24" preserveAspectRatio="none"><path d="M1,12 L12,5 L26,11 L40,3 L54,12 L68,7 L82,13 L96,5 L99,12 L99,13 L96,19 L82,11 L68,17 L54,12 L40,21 L26,13 L12,19 L1,12 Z"/></svg>
+              <span class="grip l"></span><span class="grip r"></span>
+              <span class="tag">V3</span><span class="src">M5 → M6.5</span><span class="fade">60/60 ms</span>
+            </div>
+            <!-- TROU de M6.5 à M7 : c'est exactement ce silence que l'appel/réponse viendra combler -->
+            <div class="clip" data-d="a" style="left:1080px;width:355px">
+              <svg viewBox="0 0 100 24" preserveAspectRatio="none"><path d="M1,12 L9,6 L22,10 L36,4 L50,11 L64,6 L78,12 L92,6 L99,12 L99,13 L92,18 L78,12 L64,18 L50,13 L36,20 L22,14 L9,18 L1,12 Z"/></svg>
+              <span class="grip l"></span><span class="grip r"></span>
+              <span class="tag">V4</span><span class="src">M7 → M9</span><span class="fade">60/60 ms</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- VOIX B : même grammaire, canal bleu -->
+        <div class="row vocal">
+          <div class="hcell"><span class="chip" data-d="b">B</span><span class="nm">VOIX B</span>
+            <span class="ms"><b class="on" title="Muet : sa phrase est jouée par la piste VOCAL MASHUP">M</b><b class="solo">S</b></span></div>
+          <div class="lane">
+            <div class="clip" data-d="b" style="left:540px;width:175px">
+              <svg viewBox="0 0 100 24" preserveAspectRatio="none"><path d="M1,12 L10,4 L24,10 L38,3 L52,12 L66,6 L80,13 L94,6 L99,12 L99,13 L94,18 L80,11 L66,18 L52,12 L38,21 L24,14 L10,20 L1,12 Z"/></svg>
+              <span class="grip l"></span><span class="grip r"></span>
+              <span class="tag">V1</span><span class="src">M4 → M5</span><span class="fade">60/60 ms</span>
+            </div>
+            <div class="clip" data-d="b" style="left:1260px;width:175px">
+              <svg viewBox="0 0 100 24" preserveAspectRatio="none"><path d="M1,12 L11,5 L25,11 L39,4 L53,12 L67,7 L81,13 L95,5 L99,12 L99,13 L95,19 L81,11 L67,17 L53,12 L39,20 L25,13 L11,19 L1,12 Z"/></svg>
+              <span class="grip l"></span><span class="grip r"></span>
+              <span class="tag">V2</span><span class="src">M8 → M9</span><span class="fade">60/60 ms</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- PISTE DE MONTAGE : résultat de l'appel/réponse — les phrases alternées A/B, sans trou -->
+        <div class="row target vocal">
+          <div class="hcell"><span class="chip" data-d="a">A</span><span class="nm">VOCAL MASHUP</span>
+            <span class="ms"><b title="Actif : c'est cette piste qui joue le montage">M</b><b class="solo">S</b></span></div>
+          <div class="lane">
+            <div class="clip" data-d="a" style="left:0;width:355px">
+              <svg viewBox="0 0 100 24" preserveAspectRatio="none"><path d="M1,12 L8,4 L20,9 L34,2 L46,11 L58,5 L70,13 L84,6 L99,12 L99,13 L84,18 L70,11 L58,19 L46,13 L34,22 L20,15 L8,20 L1,12 Z"/></svg>
+              <span class="grip l"></span><span class="grip r"></span>
+              <span class="tag">A · V1</span><span class="src">SEQ M1 → M3 · SRC M1 → M3</span><span class="fade">60/60 ms</span>
+            </div>
+            <div class="clip" data-d="b" style="left:360px;width:175px">
+              <svg viewBox="0 0 100 24" preserveAspectRatio="none"><path d="M1,12 L10,4 L24,10 L38,3 L52,12 L66,6 L80,13 L94,6 L99,12 L99,13 L94,18 L80,11 L66,18 L52,12 L38,21 L24,14 L10,20 L1,12 Z"/></svg>
+              <span class="grip l"></span><span class="grip r"></span>
+              <span class="tag">B · V1</span><span class="src">SEQ M4 → M5 · SRC M4 → M5</span><span class="fade">60/60 ms</span>
+            </div>
+            <div class="clip" data-d="a" style="left:540px;width:355px">
+              <svg viewBox="0 0 100 24" preserveAspectRatio="none"><path d="M1,12 L10,3 L24,10 L38,4 L52,12 L66,6 L80,14 L94,7 L99,12 L99,13 L94,17 L80,10 L66,18 L52,12 L38,20 L24,14 L10,21 L1,12 Z"/></svg>
+              <span class="grip l"></span><span class="grip r"></span>
+              <span class="tag">A · V2</span><span class="src">SEQ M4 → M6 · SRC M3 → M5</span><span class="fade">60/60 ms</span>
+            </div>
+            <div class="clip" data-d="b" style="left:900px;width:175px">
+              <svg viewBox="0 0 100 24" preserveAspectRatio="none"><path d="M1,12 L11,5 L25,11 L39,4 L53,12 L67,7 L81,13 L95,5 L99,12 L99,13 L95,19 L81,11 L67,17 L53,12 L39,20 L25,13 L11,19 L1,12 Z"/></svg>
+              <span class="grip l"></span><span class="grip r"></span>
+              <span class="tag">B · V2</span><span class="src">SEQ M6 → M7 · SRC M8 → M9</span><span class="fade">60/60 ms</span>
+            </div>
+            <span class="dropline" data-at="DÉPOSE M7.00" style="left:1080px"></span>
+          </div>
+        </div>
+
+        <!-- Lits instrumentaux : une bande par registre, émeraude A / bleu B -->
+        <div class="row bed">
+          <div class="hcell"><span class="chip" data-d="a">A</span><span class="nm">BATT. A</span>
+            <span class="ms"><b>M</b><b class="solo">S</b></span></div>
+          <div class="lane">
+            <div class="clip" data-d="a" style="left:0;width:1440px">
+              <svg viewBox="0 0 100 24" preserveAspectRatio="none"><path d="M1,12 L20,9 L40,11 L60,8 L80,10 L99,9 L99,15 L80,16 L60,15 L40,13 L20,15 L1,12 Z"/></svg>
+              <span class="grip l"></span><span class="grip r"></span>
+              <span class="tag">BATT. A</span><span class="src">M1 → M9</span>
+            </div>
+          </div>
+        </div>
+        <div class="row bed">
+          <div class="hcell"><span class="chip" data-d="a">A</span><span class="nm">BASSE A</span>
+            <span class="ms"><b>M</b><b class="solo">S</b></span></div>
+          <div class="lane">
+            <div class="clip" data-d="a" style="left:0;width:1440px">
+              <svg viewBox="0 0 100 24" preserveAspectRatio="none"><path d="M1,12 L20,10 L40,12 L60,9 L80,11 L99,10 L99,14 L80,15 L60,14 L40,13 L20,14 L1,12 Z"/></svg>
+              <span class="grip l"></span><span class="grip r"></span>
+              <span class="tag">BASSE A</span><span class="src">M1 → M9</span>
+            </div>
+          </div>
+        </div>
+        <div class="row bed">
+          <div class="hcell"><span class="chip" data-d="a">A</span><span class="nm">AUTRE A</span>
+            <span class="ms"><b>M</b><b class="solo">S</b></span></div>
+          <div class="lane">
+            <div class="clip" data-d="a" style="left:0;width:1440px">
+              <svg viewBox="0 0 100 24" preserveAspectRatio="none"><path d="M1,12 L25,11 L50,12 L75,10 L99,11 L99,13 L75,14 L50,12 L25,13 L1,12 Z"/></svg>
+              <span class="grip l"></span><span class="grip r"></span>
+              <span class="tag">AUTRE A</span><span class="src">M1 → M9</span>
+            </div>
+          </div>
+        </div>
+        <div class="row bed">
+          <div class="hcell"><span class="chip" data-d="b">B</span><span class="nm">BATT. B</span>
+            <span class="ms"><b>M</b><b class="solo">S</b></span></div>
+          <div class="lane">
+            <div class="clip" data-d="b" style="left:0;width:1440px">
+              <svg viewBox="0 0 100 24" preserveAspectRatio="none"><path d="M1,12 L20,9 L40,11 L60,8 L80,10 L99,9 L99,15 L80,16 L60,15 L40,13 L20,15 L1,12 Z"/></svg>
+              <span class="grip l"></span><span class="grip r"></span>
+              <span class="tag">BATT. B</span><span class="src">M1 → M9</span>
+            </div>
+          </div>
+        </div>
+        <div class="row bed">
+          <div class="hcell"><span class="chip" data-d="b">B</span><span class="nm">BASSE B</span>
+            <span class="ms"><b>M</b><b class="solo">S</b></span></div>
+          <div class="lane">
+            <div class="clip" data-d="b" style="left:0;width:1440px">
+              <svg viewBox="0 0 100 24" preserveAspectRatio="none"><path d="M1,12 L20,10 L40,12 L60,9 L80,11 L99,10 L99,14 L80,15 L60,14 L40,13 L20,14 L1,12 Z"/></svg>
+              <span class="grip l"></span><span class="grip r"></span>
+              <span class="tag">BASSE B</span><span class="src">M1 → M9</span>
+            </div>
+          </div>
+        </div>
+        <div class="row bed">
+          <div class="hcell"><span class="chip" data-d="b">B</span><span class="nm">AUTRE B</span>
+            <span class="ms"><b>M</b><b class="solo">S</b></span></div>
+          <div class="lane">
+            <div class="clip" data-d="b" style="left:0;width:1440px">
+              <svg viewBox="0 0 100 24" preserveAspectRatio="none"><path d="M1,12 L25,11 L50,12 L75,10 L99,11 L99,13 L75,14 L50,12 L25,13 L1,12 Z"/></svg>
+              <span class="grip l"></span><span class="grip r"></span>
+              <span class="tag">AUTRE B</span><span class="src">M1 → M9</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="hcell" style="border-right:1px dashed rgba(79,69,57,.6)"><span class="nm">+ PISTE</span>
+            <span class="ms"><b>M</b><b class="solo">S</b></span></div>
+          <div class="lane" style="background-image:none;display:flex;align-items:center;padding-left:12px;
+            color:#9b8f80;font:600 10px/1 var(--font-label);letter-spacing:.1em">
+            DÉPOSER UN CLIP ICI POUR CRÉER UNE PISTE
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Inspecteur : 3 blocs (identité · position · traitement) -->
+    <div class="insp">
+      <h3>Clip sélectionné — A · V2</h3>
+      <div class="blk">
+        <div class="f"><span>Origine</span><span class="v">PLATINE A · VOIX A</span></div>
+        <div class="f"><span>Dans la source</span><span class="v">M9 → M17</span></div>
+        <div class="f"><span>Durée</span><span class="v">16,000 s · 8 mes</span></div>
+      </div>
+      <div class="blk">
+        <div class="f"><span>Début</span><span class="v">M3.00 · 0:04.000</span></div>
+        <div class="f"><span>Fin</span><span class="v">M5.00 · 0:08.000</span></div>
+        <div class="f"><span>Raccord</span><span class="v dim">précédent A · V1 · suivant B · V1</span></div>
+      </div>
+      <div class="blk">
+        <div class="f"><span>Fondu entrée</span><span class="v dim"><input type="number" value="60" /> ms</span></div>
+        <div class="f"><span>Fondu sortie</span><span><input type="number" value="60" /><span class="v dim"> ms</span></span></div>
+        <div class="f"><span>Dosage</span><span class="v">0,0 dB</span></div>
+        <div class="acts">
+          <button class="k">PRÉ-ÉCOUTER LE CLIP</button>
+          <button class="k">PRÉ-ÉCOUTER LE RACCORD</button>
+        </div>
+        <div class="acts">
+          <button class="k">SCINDER</button>
+          <button class="k">FUSIONNER</button>
+          <button class="k">VERS LA PISTE…</button>
+          <button class="k oxblood">SUPPRIMER</button>
+        </div>
+      </div>
+      <div class="blk">
+        <span class="hint">
+          <b>Glisser-déposer</b> — attrapez un clip pour le déplacer sur l’axe et d’une piste à l’autre :
+          la ligne claire annonce la mesure d’atterrissage, l’<b>aimant</b> la cale.<br />
+          <b>Poignées</b> de bord — rogner l’entrée ou la sortie sans déplacer le clip.<br />
+          <b>✂ CISEAU</b> — un clic coupe le clip sous la lame.<br />
+          <b>APPEL/RÉPONSE A ↔ B</b> — alterne les phrases de VOIX A et de VOIX B sur la piste
+          VOCAL MASHUP, sans trou, avec fondu au raccord. Les voix sources passent en <b>MUET</b> :
+          le montage les remplace, on n’entend jamais la même phrase deux fois.
+          <b>SEQ</b> = position dans la séquence, <b>SRC</b> = mesure d’origine dans le morceau.
+        </span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ 4. PIED ═══ -->
+  <div class="foot">
+    <span class="sum">10 pistes · 14 clips · 20 phrases · M1 → M9 affichées · en-tête de partition conservé</span>
+    <span class="note">ESPACE lecture/pause · ← → temps · Maj désactive l’aimant · Ctrl+Z annuler · Suppr supprimer</span>
+    <span class="grow"></span>
+    <button class="k">COPIER LE JSON</button>
+    <button class="k hero">APPLIQUER AU BEATGRID</button>
+  </div>
+</div>
+</body>
+</html>

@@ -16,10 +16,18 @@
   import { measuresFor as gridMeasuresFor, beatsFor as gridBeatsFor } from '$lib/utils/beatgrid';
 import { getEffectiveSegmentBpm, getActiveKeyPointAtTime } from '$lib/utils/beatgridTelemetry'; // ALC-224
 import { formatMixClock } from '$lib/utils/wavEncoder'; // ALC-226 : Timer global + REC mashup
+import { Metronome } from '$lib/audio/metronome'; // ALC-469 : CLIC de travail (même loi que l'éditeur)
+import { splitKeyMatch } from '$lib/utils/keySplitMatch'; // ALC-470 : calculateur de tonalité répartie
+import { onDestroy } from 'svelte';
 import { untrack } from 'svelte';
 // ALC-ribbon : ruban fluide (Bézier + trame dot-matrix) des deux platines principales.
 import { sampleFluidRibbonNodes, drawFluidEnergyRibbon } from '$lib/utils/fluidRibbonRenderer';
 import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
+// ALC-435 : les libellés de la barre de transport (LECTURE / PAUSE / ARRÊT) viennent du dictionnaire.
+import { UI_LABELS } from '$lib/utils/uiLabels';
+import { tempoVerdict, splitPitchMatch } from '$lib/utils/tempo'; // ALC-466 : verdict de ratio · ALC-469 : pitch réparti
+// ALC-432 : éditeur d'échantillons non destructif (découpe / ordonnancement des stems).
+import SampleEditorModal from './SampleEditorModal.svelte';
 
   // ALC-197 : « Ruban d'Arrangement Musical » — partition visuelle 2 rubans empilés (Venezia 1889).
   const WAVE_W = 640;
@@ -238,14 +246,92 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
   // ── ALC-230 : état du pupitre — touches, verrouillage, disabled + raisons ────────────────
   const bothLoaded = $derived(!!mixerStore.deckA.filePath && !!mixerStore.deckB.filePath);
   const needAB = $derived(!bothLoaded);
+  /** ALC-466 : la même loi que l'éditeur — un seul verdict de ratio dans toute l'application. */
+  const tempoNow = $derived(tempoVerdict({
+    bpmA: mixerStore.effectiveBpmA,
+    bpmB: mixerStore.effectiveBpmB,
+  }));
+  /**
+   * ALC-469 — MÉTHODE ULTIME (SkyLab / ZahraneSound / NA7HANMUSIC), appliquée au Beatgrid :
+   *   · PITCH RÉPARTI — la correction de tempo se partage entre A et B au lieu de peser sur B seule
+   *     (÷2 de transposition) ;
+   *   · ÷2 / ×2 par platine — le demi-temps de ZahraneSound (« 162 ÷2 = 81 »), Key Lock compris ;
+   *   · CLIC de travail — « le truc qui m'aide le plus » chez SkyLab : on pose la voix sur la grille
+   *     au métronome, pas à l'oreille.
+   */
+  const pitchSplit = $derived(splitPitchMatch({
+    bpmA: mixerStore.effectiveBpmA,
+    bpmB: mixerStore.effectiveBpmB,
+  }));
+
+  /**
+   * ALC-470 — CALCULATEUR DE TONALITÉ RÉPARTIE (Méthode Ultime, NA7HANMUSIC) : au lieu de faire porter
+   * trois demi-tons à une seule platine, on partage. Lecture seule : le moteur ne pose pas encore une
+   * transposition choisie (le Key Lock compense la vitesse, il ne transpose pas à la demande), donc la
+   * vue DIT quoi faire en demi-tons et en cents, sans promettre un bouton qui n'existe pas.
+   */
+  const keySplit = $derived(splitKeyMatch({
+    camelotA: mixerStore.deckA.camelotKey,
+    camelotB: mixerStore.deckB.camelotKey,
+  }));
+
+  /** Applique la répartition calculée : deux corrections au lieu d'une. */
+  function applySplitPitch(): void {
+    if (needAB) return;
+    mixerStore.setDeckPitch('A', pitchSplit.pitchA);
+    mixerStore.setDeckPitch('B', pitchSplit.pitchB);
+    flashConfirm();
+    pitchNote = pitchSplit.transparent
+      ? `Pitch réparti : A ${pitchSplit.pitchA >= 0 ? '+' : ''}${pitchSplit.pitchA} % / B ${pitchSplit.pitchB >= 0 ? '+' : ''}${pitchSplit.pitchB} %.`
+      : `Pitch réparti appliqué MALGRÉ le seuil : ${Math.abs(pitchSplit.pitchA)} % par platine — la voix change de hauteur.`;
+  }
+
+  let pitchNote = $state<string | null>(null);
+
+  /** Demi-temps / double-temps d'UNE platine (Key Lock : la hauteur ne suit pas le tempo). */
+  function foldDeckTempo(id: DeckId, half: boolean): void {
+    const base = id === 'A' ? mixerStore.deckA.baseBpm : mixerStore.deckB.baseBpm;
+    if (!(base > 0)) return;
+    mixerStore.setDeckPitch(id, half ? -50 : 100);
+    pitchNote = `Platine ${id} ${half ? '÷2' : '×2'} : lecture à ${half ? '0,5' : '2'}× (${base.toFixed(1)} BPM → ${(base * (half ? 0.5 : 2)).toFixed(1)} BPM), hauteur conservée.`;
+  }
+
+  // ── CLIC de travail : métronome WebAudio, jamais dans le mix ni dans l'export ----------------
+  const metronome = new Metronome();
+  let clicOn = $state(false);
+  // ALC-479 (v3) : le CLIC bat sur l'HORLOGE MAÎTRE — la même que la grille, le compteur et la tête.
+  const clicBpm = $derived(mixerStore.masterBpmNow);
+
+  function toggleClic(): void {
+    clicOn = !clicOn;
+    if (!clicOn) {
+      metronome.stop();
+      pitchNote = null;
+      return;
+    }
+    const barSeconds = (60 / clicBpm) * 4;
+    const pos = barSeconds > 0 ? mixerStore.deckA.elapsedSeconds % barSeconds : 0;
+    if (!metronome.start(barSeconds, pos)) {
+      clicOn = false;
+      pitchNote = 'CLIC indisponible : le moteur audio n’est pas encore ouvert sur cette machine.';
+      return;
+    }
+    pitchNote = `CLIC lancé sur ${clicBpm.toFixed(1)} BPM — 1000 Hz sur le temps 1, 750 Hz sur les temps 2 à 4. Il ne part jamais dans le mix.`;
+  }
+
+  onDestroy(() => {
+    metronome.stop();
+    metronome.dispose();
+  });
+
   const mashRunning = $derived(mixerStore.autoMashupPipelineState.running);
   const mashProgress = $derived(
     mixerStore.autoMashupPipelineState.totalSteps > 0
       ? Math.min(1, mixerStore.autoMashupPipelineState.stepIndex / mixerStore.autoMashupPipelineState.totalSteps)
       : 0
   );
-  // LANCER A + B ⇄ PAUSE A + B : une seule touche à verrouillage (spec ALC-161), LED or en lecture.
-  const launchPressed = $derived(anyPlaying);
+  // ALC-435 : plus de touche « LANCER A + B » locale — l'état du transport vient de la barre unique
+  // (`mixerStore.mashupTransportState`), donc une seule vérité pour la coche et la LED d'état.
   // Cue « recallé / en lecture » : platine en lecture à moins de 0,5 s de la position du repère.
   const cuePlaying = (id: DeckId, i: number) => {
     const d = mixerStore.getDeck(id);
@@ -267,13 +353,33 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
    * la hauteur verticale du Rouleau de Partition.
    */
   let arrAdvOpen = $state(false);
+  // ALC-432 : fenêtre d'édition des samples (surcouche — la hauteur de la console ne bouge pas).
+  let sampleEditorOpen = $state(false);
 
-  /** Échap referme le tiroir (puis la zone de collage) — confort clavier, jamais de piège de focus. */
+  /** ALC-435 : la frappe dans un champ de SAISIE n'est jamais un raccourci de transport. */
+  function isTypingTarget(node: EventTarget | null): boolean {
+    const el = node as HTMLElement | null;
+    if (!el) return false;
+    return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable === true;
+  }
+
+  /**
+   * Échap referme le tiroir (puis la zone de collage) — confort clavier, jamais de piège de focus.
+   * ALC-435 : ESPACE = ▶ LECTURE / ❚❚ PAUSE sur la même touche unique que la barre de transport
+   * (`toggleMashupPlayPause`), y compris quand la partition joue ; la barre d'espace reste un
+   * CARACTÈRE dans un champ de saisie (garde `isTypingTarget`).
+   */
   function onWindowKeydown(e: KeyboardEvent) {
-    if (e.key !== 'Escape') return;
-    if (arrAdvOpen) {
-      arrAdvOpen = false;
+    if (e.key === 'Escape') {
+      if (arrAdvOpen) {
+        arrAdvOpen = false;
+        e.preventDefault();
+      }
+      return;
+    }
+    if ((e.key === ' ' || e.key === 'Spacebar') && !isTypingTarget(e.target)) {
       e.preventDefault();
+      void mixerStore.toggleMashupPlayPause();
     }
   }
 
@@ -648,17 +754,26 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
     try { return measureInfo(target); } catch (err) { console.error('[BEATGRID-ERR] measureCart', err); return { measure: '01', beatIn: 1 }; }
   });
 
-  // ── Lancement / transport (ALC-196) ─────────────────────────────────────────────
-  function launchBoth() {
-    const deckA = mixerStore.getDeck('A');
-    const deckB = mixerStore.getDeck('B');
-    const bpmDelta = Math.abs((mixerStore.effectiveBpmB || 0) - (mixerStore.effectiveBpmA || 0)) || 0;
-    const phaseGap = Math.abs(deckA.elapsedSeconds - deckB.elapsedSeconds);
-    if (bpmDelta > 0.2 || phaseGap > 0.05) mixerStore.alignTempoAndPhase();
-    startPosA = deckA.elapsedSeconds;
-    startPosB = deckB.elapsedSeconds;
-    startSaved = true;
-    void mixerStore.launchSimultaneous();
+  // ── Barre de transport Mashup — commande UNIQUE (ALC-435) ──────────────────────
+  /**
+   * ALC-435 : `▶ LECTURE` / `❚❚ PAUSE` — la SEULE commande de lancement de la vue (remplace l'ancien
+   * « ▶ Lancer A + B » et tout bouton concurrent). Au DÉPART, l'alignement tempo/phase de la vue est
+   * conservé (il appartient à la vue) et les positions de calage sont mémorisées pour « Retour Calage » ;
+   * la loi de transport, elle, est celle du store (`toggleMashupPlayPause`) — une pause reprend ensuite
+   * EXACTEMENT où le son s'est arrêté, jamais de M1.
+   */
+  function masterPlayPause() {
+    if (mixerStore.mashupTransportState !== 'playing' && !mixerStore.startingArrangement) {
+      const deckA = mixerStore.getDeck('A');
+      const deckB = mixerStore.getDeck('B');
+      const bpmDelta = Math.abs((mixerStore.effectiveBpmB || 0) - (mixerStore.effectiveBpmA || 0)) || 0;
+      const phaseGap = Math.abs(deckA.elapsedSeconds - deckB.elapsedSeconds);
+      if (bpmDelta > 0.2 || phaseGap > 0.05) mixerStore.alignTempoAndPhase();
+      startPosA = deckA.elapsedSeconds;
+      startPosB = deckB.elapsedSeconds;
+      startSaved = true;
+    }
+    void mixerStore.toggleMashupPlayPause();
   }
   function returnToCue() {
     const deckA = mixerStore.getDeck('A');
@@ -669,12 +784,6 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
     deckB.elapsedSeconds = startPosB;
     mixerStore.getPlayer('A')?.seek(startPosA);
     mixerStore.getPlayer('B')?.seek(startPosB);
-  }
-
-  // ALC-230 : une touche toggle ▶ LANCER A + B ⇄ ⏸ PAUSE A + B (aucune logique store modifiée).
-  function toggleLaunchPause() {
-    if (anyPlaying) mixerStore.pauseMashupLaunch();
-    else launchBoth();
   }
 
   // ALC-198-1 : plus aucune boucle requestAnimationFrame à vide — les positions (playheadA/B) et les
@@ -699,7 +808,7 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
         <span class="vz-rail-caption">Cible</span>
         <div class="venezia-switch-rail">
           <button type="button" class={target === 'A' ? 'on' : ''} title="Grille cible : Platine A" onclick={() => (target = 'A')}><span class="vz-led-rail" style="--vz-led: var(--vz-ch-a);"></span>Platine A</button>
-          <button type="button" class={target === 'B' ? 'on' : ''} onclick={() => (target = 'B')}><span class="vz-led-rail" style="--vz-led: var(--vz-ch-b);"></span>Platine B</button>
+          <button type="button" class={target === 'B' ? 'on' : ''} title="Grille cible : Platine B" onclick={() => (target = 'B')}><span class="vz-led-rail" style="--vz-led: var(--vz-ch-b);"></span>Platine B</button>
         </div>
         <button type="button" class="venezia-key h-7 px-2 text-[9px] font-bold uppercase tracking-wider text-[#e0a860]" onclick={() => mixerStore.anchorGrid(target)}>Caler 1</button>
         <button type="button" class="venezia-key h-7 w-6 text-[10px] text-outline" onclick={() => mixerStore.nudgeGrid(target, -15)}>◄</button>
@@ -712,8 +821,63 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
         </div>
       </div>
     </div>
+    <!-- ═══ ALC-435 : BARRE DE TRANSPORT MASHUP — toujours visible, seule commande de lancement ═══
+         ▶ LECTURE / ❚❚ PAUSE (une touche, ESPACE au clavier) et ■ ARRÊT (retour M1 / 00:00).
+         LED d'état unique : VERT en lecture, AMBRE en pause, GRIS à l'arrêt. Même barre mécanique (VzKey)
+         que l'orgue : vocabulaire, coches et infobulles se répondent d'une vue à l'autre. -->
+    <div class="flex items-center gap-2" role="toolbar" aria-label="Transport du mashup">
+      <VzKey
+        size="sm"
+        cap="brass"
+        tier={mixerStore.mashupTransportState === 'playing' ? 'hero' : 'secondary'}
+        icon={mixerStore.startingArrangement ? 'progress_activity' : mixerStore.mashupTransportState === 'playing' ? 'pause' : 'play_arrow'}
+        ledColor={mixerStore.mashupTransportState === 'playing' ? '#3fb58a' : mixerStore.mashupTransportState === 'paused' ? '#c9a24a' : '#6b6152'}
+        loading={mixerStore.startingArrangement}
+        sweep={mixerStore.startingArrangement}
+        pressed={mixerStore.mashupTransportState === 'playing'}
+        disabled={needAB}
+        reason="Charger les platines A et B"
+        reasonId={reqAbPreparer}
+        ariaLabel={mixerStore.mashupTransportState === 'playing' ? 'Mettre la lecture en pause' : 'Lancer ou reprendre la lecture'}
+        title={mixerStore.mashupTransportState === 'playing'
+          ? 'PAUSE — l’audio s’arrête, la tête reste exactement où elle est (reprise identique)'
+          : 'LECTURE — démarre ou reprend les platines A + B depuis la position courante (M1 après un arrêt)'}
+        onclick={masterPlayPause}
+      >{mixerStore.mashupTransportState === 'playing' ? UI_LABELS.transportPause : UI_LABELS.transportPlay}</VzKey>
+      <VzKey
+        size="sm"
+        cap="oxblood"
+        tier="secondary"
+        icon="stop"
+        ledColor={mixerStore.mashupTransportState === 'playing' ? '#3fb58a' : '#6b6152'}
+        pressed={mixerStore.mashupTransportState !== 'stopped'}
+        disabled={!mixerStore.deckA.filePath && !mixerStore.deckB.filePath}
+        reason="Charger au moins une platine"
+        ariaLabel="Arrêter et revenir à M1 (00:00)"
+        title="ARRÊT — coupe tout le son sur les deux platines et ramène le mashup à M1 / 00:00 (la partition et les stems restent chargés)"
+        onclick={() => mixerStore.stopMashupToZero()}
+      >{UI_LABELS.transportStop}</VzKey>
+      <!-- ALC-469 — CLIC de travail (Méthode Ultime, SkyLab : « mets le métronome direct, c'est le truc
+           qui m'aide le plus »). Il suit la platine A, ne part JAMAIS dans le mix ni dans l'export. -->
+      <VzKey
+        size="sm"
+        cap="brass"
+        tier={clicOn ? 'hero' : 'secondary'}
+        icon="av_timer"
+        pressed={clicOn}
+        ledColor={clicOn ? '#edbf7a' : '#6b6152'}
+        ariaLabel={clicOn ? 'Arrêter le métronome de travail' : 'Lancer le métronome de travail'}
+        title={clicOn
+          ? `CLIC en marche sur ${clicBpm.toFixed(1)} BPM — cliquer pour l’arrêter`
+          : 'CLIC — métronome de travail : 1000 Hz sur le temps 1, 750 Hz sur les temps 2 à 4. Il sert à poser la voix sur la grille et ne part jamais dans le mix.'}
+        onclick={toggleClic}
+      >CLIC</VzKey>
+      <span class="font-mono text-[9px] uppercase tracking-widest text-outline/70 whitespace-nowrap" title={UI_LABELS.shortcutsHintTitle}>
+        {UI_LABELS.shortcutsHint}
+      </span>
+    </div>
     <div class="flex items-center justify-between gap-2">
-      <span class="font-mono text-[7px] uppercase tracking-widest text-outline/80 whitespace-nowrap"><span class="vz-legend-dot" style="background:#d97706;"></span> Basses • <span class="text-emerald-400">● Voix</span> • <span class="vz-legend-dot" style="background:#eab308;"></span> Aigus • <span class="text-emerald-300 flex items-center gap-1"><span class="venezia-led emerald inline-block"></span> Rythme Verrouillé ✓</span></span>
+      <span class="font-mono text-[9px] uppercase tracking-widest text-outline/80 whitespace-nowrap"><span class="vz-legend-dot" style="background:#d97706;"></span> Basses • <span class="text-emerald-400">● Voix</span> • <span class="vz-legend-dot" style="background:#eab308;"></span> Aigus • <span class="text-emerald-300 flex items-center gap-1"><span class="venezia-led emerald inline-block"></span> Rythme Verrouillé ✓</span></span>
       <div class="flex items-center gap-1.5">
         <span title={mixerStore.lastMashupRecordingName ?? 'Durée cumulée de la session de mix'} class="venezia-key h-7 px-2 text-[10px] tabular-nums text-[#e0a860]">⏱ MIX {formatMixClock(mixerStore.globalMixElapsedSeconds)}<button type="button" onclick={() => mixerStore.resetGlobalMixClock()} class="text-[11px] leading-none hover:text-[#ffddb0]">↺</button></span>
         <button type="button" onclick={() => mixerStore.isRecordingMashup ? void mixerStore.stopAndSaveMashupRecording() : mixerStore.startMashupRecording()} title={mixerStore.lastMashupRecordingName ?? 'Enregistrer le mix Master (WAV 16-bit stéréo)'} class={`venezia-key h-7 px-2 text-[10px] font-bold uppercase tracking-widest ${mixerStore.isRecordingMashup ? 'text-[#ffb4ab] animate-pulse' : 'text-[#ffb4ab]'}`}>{mixerStore.isRecordingMashup ? '■ STOP & SAUVER' : '● REC MASHUP'}<span class={`venezia-led ${mixerStore.isRecordingMashup ? 'ruby' : ''} ml-1 inline-block`}></span></button>
@@ -725,14 +889,14 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
   <div class="relative h-[115px] min-h-[110px] rounded-lg bg-[#120d0a] border border-[#10b981]/25 overflow-hidden" style="width:{WAVE_W}px;">
     <span class="absolute left-2 top-1 z-20 rounded border border-[#10b981]/50 bg-[#10b981]/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold tracking-widest text-[#34d399] pointer-events-none">PLATINE A • {deckVoicesLabel('A')}</span>
     {#if ostMarkersVisible('A')}
-      <span class="absolute right-2 top-1 z-20 flex items-center gap-1 rounded border border-[#b87333]/60 bg-[#b87333]/20 px-1.5 py-0.5 font-mono text-[8px] font-bold tracking-widest text-[#e0a860] pointer-events-none whitespace-nowrap"><span class="material-symbols-outlined text-[10px]" aria-hidden="true">movie</span>Profil Ost • Ancrage Climax</span>
+      <span class="absolute right-2 top-1 z-20 flex items-center gap-1 rounded border border-[#b87333]/60 bg-[#b87333]/20 px-1.5 py-0.5 font-mono text-[9px] font-bold tracking-widest text-[#e0a860] pointer-events-none whitespace-nowrap"><span class="material-symbols-outlined text-[10px]" aria-hidden="true">movie</span>Profil Ost • Ancrage Climax</span>
       {#if ostDuckingActive}
-        <span class="absolute right-2 top-4 z-20 rounded border border-[#b87333]/40 bg-[#120d0a]/90 px-1.5 py-0.5 font-mono text-[7px] font-bold tracking-widest text-[#ffddb0] pointer-events-none whitespace-nowrap">Ducking Orchestral 1.8 kHz Actif</span>
+        <span class="absolute right-2 top-4 z-20 rounded border border-[#b87333]/40 bg-[#120d0a]/90 px-1.5 py-0.5 font-mono text-[9px] font-bold tracking-widest text-[#ffddb0] pointer-events-none whitespace-nowrap">Ducking Orchestral 1.8 kHz Actif</span>
       {/if}
     {/if}
     <div class="absolute inset-y-0 left-1/2 w-[2px] bg-[#edbf7a] shadow-[0_0_6px_#edbf7a] z-30 pointer-events-none"></div>
     {#if target === 'A'}
-      <div class="absolute top-0.5 left-1/2 -translate-x-1/2 z-40 font-mono text-[8px] font-bold text-[#edbf7a] bg-[#120d0a]/95 border border-[#edbf7a]/50 rounded px-1.5 py-0.5 pointer-events-none">MESURE {measureCart.measure}.{measureCart.beatIn}</div>
+      <div class="absolute top-0.5 left-1/2 -translate-x-1/2 z-40 font-mono text-[9px] font-bold text-[#edbf7a] bg-[#120d0a]/95 border border-[#edbf7a]/50 rounded px-1.5 py-0.5 pointer-events-none">MESURE {measureCart.measure}.{measureCart.beatIn}</div>
     {/if}
     {#if ostMarkersVisible('A') && markerXA}
       {#if markerXA.zoneWidth > 0}
@@ -769,21 +933,21 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
         <span class="absolute rounded-full pointer-events-none {bt.beat === 1 ? 'w-2.5 h-2.5 bg-[#edbf7a] shadow-[0_0_6px_#edbf7a]' : 'w-1.5 h-1.5 bg-[#10b981]/70'}" style="left:{bt.x / WAVE_W * 100}%;bottom:{bt.beat === 1 ? '-2px' : '1px'};"></span>
       {/each}
     </div>
-    <span class="absolute bottom-0.5 left-1 font-mono text-[6px] uppercase tracking-widest text-outline/60 pointer-events-none">1 2 3 4</span>
+    <span class="absolute bottom-0.5 left-1 font-mono text-[9px] uppercase tracking-widest text-outline/60 pointer-events-none">1 2 3 4</span>
   </div>
 <!-- ALC-224 : espace télémétrique Deck A (émeraude) — ALC-299 : replié par défaut, déplié par le rail COURBE -->
   {#if courbeVisible}
-  <div class="relative h-11 rounded-lg bg-[#120d0a] border border-[#10b981]/20 overflow-hidden" style="width:{WAVE_W}px;opacity:{bandDim('A')};" title="Télémétrie Deck A • {telModeLabel}">
-    <span class="absolute left-1.5 top-0.5 z-10 font-mono text-[7px] uppercase tracking-widest text-[#34d399] whitespace-nowrap pointer-events-none select-none">{telModeLabel} • A</span>
+  <div class="relative h-11 rounded-lg bg-[#120d0a] border border-[#10b981]/20 overflow-hidden" style="width:{WAVE_W}px;opacity:{bandDim('A')};" title="Télémétrie Platine A • {telModeLabel}">
+    <span class="absolute left-1.5 top-0.5 z-10 font-mono text-[9px] uppercase tracking-widest text-[#34d399] whitespace-nowrap pointer-events-none select-none">{telModeLabel} • A</span>
     <div class="absolute inset-x-1 z-0" style="top:{TEL_BPM_REF_Y}px;border-top:1px dashed rgba(150,170,180,0.3);" title="BPM global de référence"></div>
     <svg class="absolute inset-0 w-full h-full z-10 pointer-events-none" width={WAVE_W} height="48" viewBox={`0 0 ${WAVE_W} 48`} preserveAspectRatio="none"><polyline points={telPoly('A')} fill="none" stroke="rgba(16,185,129,0.9)" stroke-width="1.5" opacity="0.9" /></svg>
     {#if mixerStore.beatgridTelemetryMode === 'tempo'}
       {#if Math.abs(currentBpmTele('A') - refMeanBpm('A')) > 0.5}
-        <span class="absolute left-1/2 -translate-x-1/2 top-0 z-20 font-mono text-[7px] text-[#ffb4ab] whitespace-nowrap pointer-events-none select-none">⚠</span>
+        <span class="absolute left-1/2 -translate-x-1/2 top-0 z-20 font-mono text-[9px] text-[#ffb4ab] whitespace-nowrap pointer-events-none select-none">⚠</span>
       {/if}
       <span class="absolute left-1/2 -translate-x-[52px] bottom-1 z-20 rounded-lg border border-[#10b981]/50 bg-[#120d0a]/95 px-1.5 py-0.5 font-mono text-[9px] font-bold tabular-nums text-[#34d399] whitespace-nowrap pointer-events-none select-none">{currentBpmTele('A').toFixed(1)} BPM</span>
     {:else}
-      {#if keyConflictReal}<span class="absolute left-1/2 -translate-x-1/2 top-0 z-20 font-mono text-[8px] text-[#b87333] whitespace-nowrap pointer-events-none select-none">⚠ Δ</span>{/if}
+      {#if keyConflictReal}<span class="absolute left-1/2 -translate-x-1/2 top-0 z-20 font-mono text-[9px] text-[#b87333] whitespace-nowrap pointer-events-none select-none">⚠ Δ</span>{/if}
       <span class="absolute left-1/2 -translate-x-[44px] bottom-1 z-20 rounded-lg border border-[#10b981]/50 bg-[#120d0a]/95 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#34d399] whitespace-nowrap pointer-events-none select-none">{currentKeyTele('A').key}</span>
     {/if}
     <div class="absolute inset-y-0 left-1/2 w-[2px] bg-[#edbf7a] shadow-[0_0_6px_#edbf7a] z-30 pointer-events-none"></div>
@@ -793,12 +957,12 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
   {#if conflict === 'fusion'}
     <div class="flex items-center justify-center gap-2 px-space-sm py-0.5 rounded border border-emerald-500/30 bg-emerald-500/10 text-emerald-300">
       <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#10b981] shrink-0"></span>
-      <span class="font-label-sm text-[8px] font-bold uppercase tracking-widest">✓ Fusion Parfaite • A (Instrumental) + B (Voix) — Zéro Conflit</span>
+      <span class="font-label-sm text-[9px] font-bold uppercase tracking-widest">✓ Fusion Parfaite • A (Instrumental) + B (Voix) — Zéro Conflit</span>
       {#if mixerStore.mashupStyleProfile === 'ost-cinema'}
-        <span class="ml-1 inline-flex items-center gap-1 rounded border border-[#b87333]/50 bg-[#b87333]/15 px-1 py-0.5 font-label-sm text-[8px] font-bold tracking-widest text-[#e0a860] uppercase shrink-0 whitespace-nowrap"><span class="material-symbols-outlined text-[10px]" aria-hidden="true">movie</span>Profil Ost</span>
+        <span class="ml-1 inline-flex items-center gap-1 rounded border border-[#b87333]/50 bg-[#b87333]/15 px-1 py-0.5 font-label-sm text-[9px] font-bold tracking-widest text-[#e0a860] uppercase shrink-0 whitespace-nowrap"><span class="material-symbols-outlined text-[10px]" aria-hidden="true">movie</span>Profil Ost</span>
       {/if}
       {#if mixerStore.deckA.stemsCalibrated || mixerStore.deckB.stemsCalibrated}
-        <span class="ml-1 inline-flex items-center gap-1 rounded border border-[#e0a860]/40 bg-[#e0a860]/10 px-1 py-0.5 font-label-sm text-[8px] font-bold tracking-widest text-[#f0cf8d] uppercase shrink-0 whitespace-nowrap" title="BPM (drums) & clé Camelot (other+bass) recalibrés par HTDemucs">✦ Calibré Stems</span>
+        <span class="ml-1 inline-flex items-center gap-1 rounded border border-[#e0a860]/40 bg-[#e0a860]/10 px-1 py-0.5 font-label-sm text-[9px] font-bold tracking-widest text-[#f0cf8d] uppercase shrink-0 whitespace-nowrap" title="BPM (drums) & clé Camelot (other+bass) recalibrés par HTDemucs">✦ Calibré Stems</span>
       {/if}
       <!-- ALC-299 : INVERSER intégré au bandeau central, touche secondaire (plus de ligne séparée) -->
       <button type="button" class="venezia-key vz-key-compact shrink-0 ml-1 font-bold uppercase tracking-wider text-[#edbf7a] whitespace-nowrap" disabled={!mixerStore.deckA.filePath && !mixerStore.deckB.filePath} title="Échanger les morceaux et réglages entre la Platine A et la Platine B" onclick={() => void mixerStore.swapDecks()}>⇄ Inverser A ↔ B</button>
@@ -806,7 +970,7 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
   {:else}
     <div class="flex items-center justify-center gap-2 px-space-sm py-0.5 rounded border border-[#b87333]/50 bg-[#b87333]/15 text-[#e0a860] animate-pulse">
       <span class="material-symbols-outlined text-[11px]">warning</span>
-      <span class="font-label-sm text-[8px] font-bold uppercase tracking-widest">⚠ Conflit Voix Détecté</span>
+      <span class="font-label-sm text-[9px] font-bold uppercase tracking-widest">⚠ Conflit Voix Détecté</span>
       <!-- ALC-299 : INVERSER intégré au bandeau central, touche secondaire -->
       <button type="button" class="venezia-key vz-key-compact shrink-0 font-bold uppercase tracking-wider text-[#edbf7a] whitespace-nowrap" disabled={!mixerStore.deckA.filePath && !mixerStore.deckB.filePath} title="Échanger les morceaux et réglages entre la Platine A et la Platine B" onclick={() => void mixerStore.swapDecks()}>⇄ Inverser A ↔ B</button>
     </div>
@@ -815,20 +979,20 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
   <!-- ALC-243-1 : bandeau d'erreur de lecture remonté depuis deck.lastError (zéro échec silencieux) -->
   {#if mixerStore.deckA.lastError || mixerStore.deckB.lastError}
     <div class="flex items-center justify-between gap-2 px-space-sm py-1 rounded border border-red-500/40 bg-red-500/10">
-      <span class="font-label-sm text-[8px] font-bold uppercase tracking-widest text-[#ffb4ab] whitespace-nowrap truncate">
+      <span class="font-label-sm text-[9px] font-bold uppercase tracking-widest text-[#ffb4ab] whitespace-nowrap truncate">
         ⚠ {mixerStore.deckA.lastError ?? mixerStore.deckB.lastError}
       </span>
-      <button type="button" onclick={() => { mixerStore.deckA.lastError = null; mixerStore.deckB.lastError = null; }} class="px-1.5 py-0.5 rounded border border-red-500/40 text-[8px] font-bold uppercase tracking-widest text-[#ffb4ab] hover:bg-red-500/10 shrink-0">✕</button>
+      <button type="button" onclick={() => { mixerStore.deckA.lastError = null; mixerStore.deckB.lastError = null; }} class="px-1.5 py-0.5 rounded border border-red-500/40 text-[9px] font-bold uppercase tracking-widest text-[#ffb4ab] hover:bg-red-500/10 shrink-0">✕</button>
     </div>
   {/if}
 
   <!-- ALC-222 : bandeau anti-collision vocale — deux voix actives en lecture → action rapide -->
   {#if anyVocalActive}
     <div class="flex items-center justify-between gap-2 px-space-sm py-1 rounded border border-[#b87333]/50 bg-[#b87333]/15">
-      <span class="font-label-sm text-[8px] font-bold uppercase tracking-widest text-[#e0a860] whitespace-nowrap">⚠ Deux voix actives en même temps</span>
+      <span class="font-label-sm text-[9px] font-bold uppercase tracking-widest text-[#e0a860] whitespace-nowrap">⚠ Deux voix actives en même temps</span>
       <div class="flex items-center gap-1.5 shrink-0">
-        <button type="button" onclick={() => mixerStore.toggleStemMute('A', 'vocals')} class="px-2 py-0.5 rounded border border-[#10b981]/50 text-[#10b981] text-[8px] font-bold uppercase tracking-widest whitespace-nowrap hover:bg-emerald-500/10">Couper Voix A</button>
-        <button type="button" onclick={() => mixerStore.toggleStemMute('B', 'vocals')} class="px-2 py-0.5 rounded border border-[#38bdf8]/50 text-[#7dd3fc] text-[8px] font-bold uppercase tracking-widest whitespace-nowrap hover:bg-sky-500/10">Couper Voix B</button>
+        <button type="button" onclick={() => mixerStore.toggleStemMute('A', 'vocals')} class="px-2 py-0.5 rounded border border-[#10b981]/50 text-[#10b981] text-[9px] font-bold uppercase tracking-widest whitespace-nowrap hover:bg-emerald-500/10">Couper Voix A</button>
+        <button type="button" onclick={() => mixerStore.toggleStemMute('B', 'vocals')} class="px-2 py-0.5 rounded border border-[#38bdf8]/50 text-[#7dd3fc] text-[9px] font-bold uppercase tracking-widest whitespace-nowrap hover:bg-sky-500/10">Couper Voix B</button>
       </div>
     </div>
   {/if}
@@ -840,14 +1004,14 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
   <div class="relative h-[115px] min-h-[110px] rounded-lg bg-[#120d0a] border border-[#3b82f6]/25 overflow-hidden" style="width:{WAVE_W}px;">
     <span class="absolute left-2 top-1 z-20 rounded border border-[#38bdf8]/50 bg-[#38bdf8]/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold tracking-widest text-[#7dd3fc] pointer-events-none">PLATINE B • {deckVoicesLabel('B')}</span>
     {#if ostMarkersVisible('B')}
-      <span class="absolute right-2 top-1 z-20 flex items-center gap-1 rounded border border-[#b87333]/60 bg-[#b87333]/20 px-1.5 py-0.5 font-mono text-[8px] font-bold tracking-widest text-[#e0a860] pointer-events-none whitespace-nowrap"><span class="material-symbols-outlined text-[10px]" aria-hidden="true">movie</span>Profil Ost • Ancrage Climax</span>
+      <span class="absolute right-2 top-1 z-20 flex items-center gap-1 rounded border border-[#b87333]/60 bg-[#b87333]/20 px-1.5 py-0.5 font-mono text-[9px] font-bold tracking-widest text-[#e0a860] pointer-events-none whitespace-nowrap"><span class="material-symbols-outlined text-[10px]" aria-hidden="true">movie</span>Profil Ost • Ancrage Climax</span>
       {#if ostDuckingActive}
-        <span class="absolute right-2 top-4 z-20 rounded border border-[#b87333]/40 bg-[#120d0a]/90 px-1.5 py-0.5 font-mono text-[7px] font-bold tracking-widest text-[#ffddb0] pointer-events-none whitespace-nowrap">Ducking Orchestral 1.8 kHz Actif</span>
+        <span class="absolute right-2 top-4 z-20 rounded border border-[#b87333]/40 bg-[#120d0a]/90 px-1.5 py-0.5 font-mono text-[9px] font-bold tracking-widest text-[#ffddb0] pointer-events-none whitespace-nowrap">Ducking Orchestral 1.8 kHz Actif</span>
       {/if}
     {/if}
     <div class="absolute inset-y-0 left-1/2 w-[2px] bg-[#edbf7a] shadow-[0_0_6px_#edbf7a] z-30 pointer-events-none"></div>
     {#if target === 'B'}
-      <div class="absolute top-0.5 left-1/2 -translate-x-1/2 z-40 font-mono text-[8px] font-bold text-[#edbf7a] bg-[#120d0a]/95 border border-[#edbf7a]/50 rounded px-1.5 py-0.5 pointer-events-none">MESURE {measureCart.measure}.{measureCart.beatIn}</div>
+      <div class="absolute top-0.5 left-1/2 -translate-x-1/2 z-40 font-mono text-[9px] font-bold text-[#edbf7a] bg-[#120d0a]/95 border border-[#edbf7a]/50 rounded px-1.5 py-0.5 pointer-events-none">MESURE {measureCart.measure}.{measureCart.beatIn}</div>
     {/if}
     {#if ostMarkersVisible('B') && markerXB}
       {#if markerXB.zoneWidth > 0}
@@ -884,21 +1048,21 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
         <span class="absolute rounded-full pointer-events-none {bt.beat === 1 ? 'w-2.5 h-2.5 bg-[#edbf7a] shadow-[0_0_6px_#edbf7a]' : 'w-1.5 h-1.5 bg-[#3b82f6]/70'}" style="left:{bt.x / WAVE_W * 100}%;bottom:{bt.beat === 1 ? '-2px' : '1px'};"></span>
       {/each}
     </div>
-    <span class="absolute bottom-0.5 left-1 font-mono text-[6px] uppercase tracking-widest text-outline/60 pointer-events-none">1 2 3 4</span>
+    <span class="absolute bottom-0.5 left-1 font-mono text-[9px] uppercase tracking-widest text-outline/60 pointer-events-none">1 2 3 4</span>
   </div>
 <!-- ALC-224 : espace télémétrique Deck B (bleu électrique) — ALC-299 : replié par défaut -->
   {#if courbeVisible}
-  <div class="relative h-11 rounded-lg bg-[#120d0a] border border-[#3b82f6]/20 overflow-hidden" style="width:{WAVE_W}px;opacity:{bandDim('B')};" title="Télémétrie Deck B • {telModeLabel}">
-    <span class="absolute left-1.5 top-0.5 z-10 font-mono text-[7px] uppercase tracking-widest text-[#7dd3fc] whitespace-nowrap pointer-events-none select-none">{telModeLabel} • B</span>
+  <div class="relative h-11 rounded-lg bg-[#120d0a] border border-[#3b82f6]/20 overflow-hidden" style="width:{WAVE_W}px;opacity:{bandDim('B')};" title="Télémétrie Platine B • {telModeLabel}">
+    <span class="absolute left-1.5 top-0.5 z-10 font-mono text-[9px] uppercase tracking-widest text-[#7dd3fc] whitespace-nowrap pointer-events-none select-none">{telModeLabel} • B</span>
     <div class="absolute inset-x-1 z-0" style="top:{TEL_BPM_REF_Y}px;border-top:1px dashed rgba(150,170,180,0.3);" title="BPM global de référence"></div>
     <svg class="absolute inset-0 w-full h-full z-10 pointer-events-none" width={WAVE_W} height="48" viewBox={`0 0 ${WAVE_W} 48`} preserveAspectRatio="none"><polyline points={telPoly('B')} fill="none" stroke="rgba(59,130,246,0.9)" stroke-width="1.5" opacity="0.9" /></svg>
     {#if mixerStore.beatgridTelemetryMode === 'tempo'}
       {#if Math.abs(currentBpmTele('B') - refMeanBpm('B')) > 0.5}
-        <span class="absolute left-1/2 -translate-x-1/2 top-0 z-20 font-mono text-[7px] text-[#ffb4ab] whitespace-nowrap pointer-events-none select-none">⚠</span>
+        <span class="absolute left-1/2 -translate-x-1/2 top-0 z-20 font-mono text-[9px] text-[#ffb4ab] whitespace-nowrap pointer-events-none select-none">⚠</span>
       {/if}
       <span class="absolute left-1/2 -translate-x-[52px] bottom-1 z-20 rounded-lg border border-[#3b82f6]/50 bg-[#120d0a]/95 px-1.5 py-0.5 font-mono text-[9px] font-bold tabular-nums text-[#7dd3fc] whitespace-nowrap pointer-events-none select-none">{currentBpmTele('B').toFixed(1)} BPM</span>
     {:else}
-      {#if keyConflictReal}<span class="absolute left-1/2 -translate-x-1/2 top-0 z-20 font-mono text-[8px] text-[#b87333] whitespace-nowrap pointer-events-none select-none">⚠ Δ</span>{/if}
+      {#if keyConflictReal}<span class="absolute left-1/2 -translate-x-1/2 top-0 z-20 font-mono text-[9px] text-[#b87333] whitespace-nowrap pointer-events-none select-none">⚠ Δ</span>{/if}
       <span class="absolute left-1/2 -translate-x-[44px] bottom-1 z-20 rounded-lg border border-[#3b82f6]/50 bg-[#120d0a]/95 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#7dd3fc] whitespace-nowrap pointer-events-none select-none">{currentKeyTele('B').key}</span>
     {/if}
     <div class="absolute inset-y-0 left-1/2 w-[2px] bg-[#edbf7a] shadow-[0_0_6px_#edbf7a] z-30 pointer-events-none"></div>
@@ -930,24 +1094,76 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
               class="vz-octave-chip"
               data-severe={mixerStore.bpmOctaveB.severe ? 'true' : 'false'}
               data-testid="deckb-octave-chip"
-              title={`Deck B : BPM brut ${mixerStore.bpmOctaveB.rawBpm.toFixed(1)} replié sur l'octave de A (facteur ${mixerStore.bpmOctaveB.octaveFactor})${mixerStore.bpmOctaveB.severe ? ` — écart natif ${mixerStore.bpmOctaveB.nativeDeltaPct} %` : ''}`}
+              title={`Platine B : BPM brut ${mixerStore.bpmOctaveB.rawBpm.toFixed(1)} replié sur l'octave de A (facteur ${mixerStore.bpmOctaveB.octaveFactor})${mixerStore.bpmOctaveB.severe ? ` — écart natif ${mixerStore.bpmOctaveB.nativeDeltaPct} %` : ''}`}
             >
               <span class="material-symbols-outlined vz-octave-ico" aria-hidden="true">graphic_eq</span>
               B {mixerStore.bpmOctaveB.note}
               {#if mixerStore.bpmOctaveB.severe}<span class="vz-octave-warn">ÉCART {mixerStore.bpmOctaveB.nativeDeltaPct} %</span>{/if}
             </span>
           {/if}
+          <!-- ALC-466 : le VERDICT de ratio, à côté du repli d'octave. Un pourcentage d'écart ne dit pas
+               si le mashup est possible ; « RATIO 3:2 · JOUABLE » le dit, et la cible est dans l'infobulle. -->
+          {#if !needAB}
+            <span
+              class="vz-octave-chip"
+              data-testid="tempo-verdict"
+              data-playable={tempoNow.playable ? 'true' : 'false'}
+              title={tempoNow.detail}
+            >
+              <span class="material-symbols-outlined vz-octave-ico" aria-hidden="true">{tempoNow.playable ? 'check_circle' : 'sync_problem'}</span>
+              {tempoNow.label}
+            </span>
+          {/if}
           {#if needAB}<span id={reqAbPreparer} class="vz-required">Requiert A + B</span>{/if}
         </div>
-        <div class="grid grid-cols-[1.3fr_1fr_0.46fr_0.46fr] gap-2 min-w-0">
+        <div class="grid grid-cols-[1.3fr_0.46fr_0.46fr] gap-2 min-w-0">
           <VzKey tier="secondary" icon="straighten" disabled={needAB} reason="Charger les platines A et B" reasonId={reqAbPreparer} onclick={() => { mixerStore.alignTempoAndPhase(); flashConfirm(); }}>Aligner Tempo &amp; Phase</VzKey>
-          <VzKey tier="secondary" icon={launchPressed ? 'pause' : 'play_arrow'} ledColor="var(--vz-brass-text)" pressed={launchPressed} disabled={needAB} reason="Charger les platines A et B" reasonId={reqAbPreparer} onclick={toggleLaunchPause}>{launchPressed ? 'Pause A + B' : '▶ Lancer A + B'}</VzKey>
           <!-- ALC-318 : Beat Nudge de la Platine B (±1 temps = 60/BPM) — rattrape en un clic une
                entrée vocale en levée (anacrouse) sans couper le son (seek échantillon-près). -->
           <VzKey tier="ghost" icon="keyboard_double_arrow_left" disabled={!mixerStore.deckB.filePath} reason="Charger la platine B" onclick={() => mixerStore.nudgeDeckBPhaseBeats(-1)}>◄ -1 tps</VzKey>
           <VzKey tier="ghost" icon="keyboard_double_arrow_right" disabled={!mixerStore.deckB.filePath} reason="Charger la platine B" onclick={() => mixerStore.nudgeDeckBPhaseBeats(1)}>+1 tps ►</VzKey>
         </div>
         {#if alignedFlash}<span class="vz-flash">✓ Tempo &amp; phase alignés</span>{/if}
+
+        <!-- ALC-469 — PITCH RÉPARTI (Méthode Ultime, NA7HANMUSIC) : la correction de tempo se partage
+             entre les deux platines. Corriger 5 % sur B seule transposé la voix d'un demi-ton ; réparti,
+             chaque platine ne bouge que de la moitié. Et le demi-temps d'UNE platine (ZahraneSound :
+             « 162 ÷2 = 81 ») reste à portée, avec Key Lock. -->
+        <div class="grid grid-cols-[1.5fr_0.4fr_0.4fr_0.4fr_0.4fr] gap-2 min-w-0 items-stretch">
+          <VzKey
+            expand
+            tier={pitchSplit.transparent ? 'secondary' : 'hero'}
+            icon="swap_horiz"
+            ledColor={pitchSplit.transparent ? '#3fb58a' : '#c9a24a'}
+            disabled={needAB}
+            reason="Charger les platines A et B"
+            reasonId={reqAbPreparer}
+            ariaLabel={`Appliquer la correction de tempo répartie entre A et B — ${pitchSplit.label}`}
+            title={pitchSplit.detail}
+            onclick={applySplitPitch}
+          >{pitchSplit.label}</VzKey>
+          <VzKey tier="ghost" icon="south" disabled={!mixerStore.deckA.filePath} reason="Charger la platine A" ariaLabel="Platine A : lecture à moitié tempo" title="Platine A ÷2 — lire à 0,5× sans changer la hauteur (Key Lock). Le demi-temps qui fait cohabiter une instru rapide avec une voix lente." onclick={() => foldDeckTempo('A', true)}>A ÷2</VzKey>
+          <VzKey tier="ghost" icon="north" disabled={!mixerStore.deckA.filePath} reason="Charger la platine A" ariaLabel="Platine A : lecture au double du tempo" title="Platine A ×2 — lire à 2× sans changer la hauteur (Key Lock)." onclick={() => foldDeckTempo('A', false)}>A ×2</VzKey>
+          <VzKey tier="ghost" icon="south" disabled={!mixerStore.deckB.filePath} reason="Charger la platine B" ariaLabel="Platine B : lecture à moitié tempo" title="Platine B ÷2 — lire à 0,5× sans changer la hauteur (Key Lock)." onclick={() => foldDeckTempo('B', true)}>B ÷2</VzKey>
+          <VzKey tier="ghost" icon="north" disabled={!mixerStore.deckB.filePath} reason="Charger la platine B" ariaLabel="Platine B : lecture au double du tempo" title="Platine B ×2 — lire à 2× sans changer la hauteur (Key Lock)." onclick={() => foldDeckTempo('B', false)}>B ×2</VzKey>
+        </div>
+        {#if keySplit.ok}
+          <span
+            class="vz-octave-chip"
+            data-testid="key-split"
+            data-transparent={keySplit.transparent ? 'true' : 'false'}
+            title={keySplit.detail}
+          >
+            <span class="material-symbols-outlined vz-octave-ico" aria-hidden="true">piano</span>
+            {keySplit.label}
+          </span>
+        {/if}
+        {#if pitchNote}
+          <span class="vz-flash" role="status" data-testid="pitch-note">{pitchNote}</span>
+        {/if}
+        {#if !pitchSplit.transparent && !needAB}
+          <span class="vz-flash-warn" role="status">⚠ Pitch hors seuil de transparence : {pitchSplit.transparencyPct} % par platine dépassent la transposition inaudible — la voix change de hauteur. Préférer un montage par MESURES (CALER SUR LA VOIX dans l’éditeur).</span>
+        {/if}
 
         <!-- ÉTAPE 2 · RECETTE : qui garde la musique, qui apporte la voix, et dans quel style -->
         <div class="vz-group-head">
@@ -968,7 +1184,7 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
 
         <!-- ALC-338 : bascule directe « VOIX A + INST A (COUPER B) » — l'import/collage et l'édition
              de partition vivent désormais dans 03 • ORGUE (ALC-351). -->
-        <div class="grid grid-cols-1 gap-2 min-w-0 items-stretch">
+        <div class="grid grid-cols-[1.55fr_1fr] gap-2 min-w-0 items-stretch">
           <VzKey
             expand
             tier="secondary"
@@ -980,6 +1196,18 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
             ariaLabel={mixerStore.isDeckAVocalSoloActive ? 'Voix A + instrumentaux A actifs, voix B coupée — cliquer pour restaurer la voix B' : 'Activer la voix A avec ses instrumentaux et couper la voix B'}
             onclick={() => mixerStore.switchToFullDeckAVocalsCutB()}
           >VOIX A + INST A (COUPER B)</VzKey>
+          <!-- ALC-432 : éditeur de samples — découper / réordonner les stems des deux platines et
+               exporter la séquence vers la partition. Même rangée que les actions de Mashup : aucune
+               hauteur ajoutée au pupitre (le défilement de la console reste inchangé). -->
+          <VzKey
+            expand
+            tier="secondary"
+            icon="content_cut"
+            ariaLabel="Éditer les samples — découper et réordonner les stems des Platines A et B, puis exporter vers le Beatgrid"
+            disabled={mixerStore.deckA.stemsStatus !== 'ready' && mixerStore.deckB.stemsStatus !== 'ready'}
+            reason="Séparer d'abord les stems (extraction IA) d'une platine"
+            onclick={() => (sampleEditorOpen = true)}
+          >ÉDITER SAMPLES</VzKey>
         </div>
         <!-- ═══ ALC-314 : TIROIR « OUTILS AVANCÉS » — fermé par défaut (Échap pour refermer) ═══ -->
         <button
@@ -1123,7 +1351,7 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
         <div class="grid grid-cols-[1fr_1fr_1fr_1fr] gap-2 min-w-0">
           <VzKey tier="ghost" icon="fast_rewind" disabled={needAB} reason="Recalage vocal −1 temps (Beat Nudge)" onclick={() => { mixerStore.nudgeVocalPhaseBeats(-1); flashConfirm(); }}>◄ −1T</VzKey>
           <VzKey tier="ghost" icon="fast_forward" disabled={needAB} reason="Recalage vocal +1 temps (Beat Nudge)" onclick={() => { mixerStore.nudgeVocalPhaseBeats(1); flashConfirm(); }}>+1T ►</VzKey>
-          <VzKey tier="ghost" icon="replay" disabled={!startSaved} reason="Lancer A + B d'abord" onclick={returnToCue}>Retour Calage</VzKey>
+          <VzKey tier="ghost" icon="replay" disabled={!startSaved} reason="Lancer la lecture d'abord" onclick={returnToCue}>Retour Calage</VzKey>
           <VzKey tier="ghost" icon="restart_alt" disabled={!mixerStore.deckA.filePath && !mixerStore.deckB.filePath} reason="Charger au moins une platine" onclick={() => { mixerStore.resetDeckStems('BOTH'); flashReset(); }}>Reset Stems</VzKey>
         </div>
         {#if resetFlash}<span class="vz-flash">✓ Stems réinitialisés</span>{/if}
@@ -1157,6 +1385,10 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
   </div>
 
 </div>
+
+{#if sampleEditorOpen}
+  <SampleEditorModal bind:open={sampleEditorOpen} />
+{/if}
 
 <style>
   /* ALC-313 : signature visuelle du démarrage de partition — pulsation dorée (jamais de rAF) +
@@ -1353,7 +1585,7 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
     letter-spacing: 0.04em;
     font-variant-numeric: tabular-nums;
   }
-  .vz-rail-plus { font-size: 8px; opacity: 0.7; }
+  .vz-rail-plus { font-size: 9px; opacity: 0.7; }
   .vz-rail-ico { font-size: 12px; line-height: 1; }
 
   /* ═══════════ ALC-230 : pupitre horloger & primitives Venezia 1889 ═══════════ */
@@ -1437,7 +1669,7 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
   .vz-advanced-hint,
   .vz-recipe-hint {
     font-family: ui-monospace, monospace;
-    font-size: 8px;
+    font-size: 9px;
     letter-spacing: 0.06em;
     color: #8f8271;
     white-space: nowrap;
@@ -1452,6 +1684,12 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
     white-space: nowrap;
     text-transform: uppercase;
     color: var(--vz-text-caption);
+  }
+  .vz-flash-warn {
+    display: inline-block; margin-top: 2px; padding: 1px 6px; border-radius: 3px;
+    border: 1px solid rgba(237,191,122,.45); background: rgba(237,191,122,.12);
+    color: #edbf7a; font: 700 9px/1.6 var(--font-label-sm, ui-monospace, monospace);
+    letter-spacing: .06em; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
   }
   .vz-flash {
     font-family: var(--font-label-sm, ui-monospace, monospace);
@@ -1533,7 +1771,7 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 8px;
+    font-size: 9px;
     letter-spacing: 0.08em;
     padding: 0 6px;
   }
@@ -1570,7 +1808,7 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
     gap: 3px;
     padding: 1px 5px;
     font-family: var(--font-label-sm, ui-monospace, monospace);
-    font-size: 8px;
+    font-size: 9px;
     font-weight: 700;
     letter-spacing: 0.08em;
     text-transform: uppercase;
@@ -1589,7 +1827,7 @@ import VzKey from './VzKey.svelte'; // ALC-230 : primitive mécanique du pupitre
     justify-content: center;
     padding: 0 4px;
     font-family: var(--font-label-sm, ui-monospace, monospace);
-    font-size: 7px;
+    font-size: 9px;
     font-weight: 700;
     letter-spacing: 0.08em;
     text-transform: uppercase;

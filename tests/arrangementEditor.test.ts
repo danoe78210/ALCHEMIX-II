@@ -190,27 +190,31 @@ test('passe-haut de partition : forme nichée, valeur numérique des règles app
 
 test('modale : structure attendue, contrôles et câblage au Beatgrid', () => {
   // Fenêtre large, charte Venezia 1889, défilement interne uniquement.
-  assert.ok(MODAL.includes('max-h-[84vh] w-[92vw] max-w-5xl'), 'modale large bornée en hauteur');
-  assert.ok(MODAL.includes('bg-[#16110e]'), 'fond ébène de la charte');
-  assert.ok(MODAL.includes('border-[#edbf7a]/60'), 'bordure laiton');
+  // ALC-422 : la fenêtre d'édition est agrandie (96 vw, 1600 px) et garde une hauteur bornée et bornée
+  // par la fenêtre — le défilement reste interne à la liste.
+  assert.ok(/height:\s*92vh/.test(MODAL) && /width:\s*96vw/.test(MODAL) && /max-width:\s*1600px/.test(MODAL), 'modale élargie et bornée en hauteur');
+  assert.ok(MODAL.includes('linear-gradient(180deg, #171210, #120d0a 55%, #0f0b08)'), 'fond ébène de la charte');
+  assert.ok(MODAL.includes('border: 1px solid rgba(237, 191, 122, 0.6)'), 'bordure laiton');
   assert.ok(MODAL.includes('role="dialog"') && MODAL.includes('aria-modal="true"') && MODAL.includes('aria-labelledby="vz-editor-title"'), 'dialogue accessible');
   assert.ok(MODAL.includes("if (e.key === 'Escape') open = false"), 'fermeture à la touche Échap');
   assert.ok(MODAL.includes('if (e.target === e.currentTarget) open = false'), 'fermeture au clic sur l’arrière-plan');
-  assert.ok(MODAL.includes('vz-editor-scroll') && MODAL.includes('overflow-y: auto'), 'défilement interne des listes');
+  assert.ok(MODAL.includes('class="vz-list"') && MODAL.includes('overflow-y: auto'), 'défilement interne à la liste des blocs (un seul)');
   // En-tête contextuel du duo + masterBpm + démarrage rapide + interrupteur anti-chevauchement.
   assert.ok(MODAL.includes('A · {meta.titleA || \'—\'}') && MODAL.includes('B · {meta.titleB || \'—\'}'), 'titres des deux platines');
-  assert.ok(MODAL.includes('text-emerald-300') && MODAL.includes('text-[#00A3FF]'), 'Platine A émeraude / Platine B bleu');
+  assert.ok(MODAL.includes('class="vz-ctx a"') && MODAL.includes('class="vz-ctx b"'), 'Platine A émeraude / Platine B bleu');
   assert.ok(MODAL.includes('{meta.bpmA > 0 ? meta.bpmA.toFixed(1) : \'—\'} BPM'), 'BPM et clé affichés');
   assert.ok(MODAL.includes('masterBpm = existing.masterBpm ?? meta.bpmA;'), 'masterBpm pré-rempli depuis A ou la partition active');
   assert.ok(MODAL.includes('mixerStore.activeArrangementScore'), 'pré-chargement de la partition active');
   assert.ok(MODAL.includes("applyPreset('call-response')") && MODAL.includes("applyPreset('inst-a-voc-b')") && MODAL.includes("applyPreset('vocal-double-ab')"), 'trois départs rapides');
-  assert.ok(MODAL.includes('Zéro chevauchement vocal') && MODAL.includes('role="switch"') && MODAL.includes('aria-checked={antiOverlap}'), 'interrupteur anti-chevauchement actif par défaut');
+  assert.ok(MODAL.includes('aria-label="Anti-chevauchement vocal"') && MODAL.includes('role="switch"') && MODAL.includes('aria-checked={antiOverlap}'), 'un seul interrupteur anti-chevauchement (le verdict séparé a disparu — ALC-385)');
   assert.ok(MODAL.includes('let antiOverlap = $state(true);'), 'actif par défaut');
   assert.ok(MODAL.includes("if (antiOverlap && stem === 'vocals' && !on)"), 'cochage de Voix → voix retirée de l’autre platine');
   // Blocs : pastilles A/B, filtre, ajout/suppression.
   assert.ok(MODAL.includes("data-testid={`pill-${row.deck}-${pill.stem}`}"), '4 pastilles par platine');
   assert.ok(MODAL.includes('Voix') && MODAL.includes('Batterie') && MODAL.includes('Basse') && MODAL.includes('Instru'), 'libellés des quatre stems');
-  assert.ok(MODAL.includes("setBlockFilter(i, row.deck,") && MODAL.includes('>Aucun<') && MODAL.includes('>HPF<') && MODAL.includes('>LPF<'), 'filtre léger par platine');
+  // ALC-385 : le menu devient un micro-bouton cyclique Ø → ↗ HPF → ↘ LPF (loi testée dans editorRows.test.ts).
+  assert.ok(MODAL.includes('onclick={() => cycleFilter(i, row.deck)}') && MODAL.includes('filterGlyph(') && MODAL.includes('filterName('), 'filtre léger par platine, un clic = un cran');
+  assert.ok(MODAL.includes('setBlockFilter(index, deck, cycleFilterValue(current as FilterValue))'), 'le cycle applique le même chemin d’écriture que l’ancien menu');
   assert.ok(MODAL.includes('Ajouter un bloc') && MODAL.includes("removeBlock(i)"), 'ajout et suppression de bloc');
   assert.ok(MODAL.includes('Mesure du bloc') && MODAL.includes('Libellé du bloc'), 'mesure et libellé éditables');
   // Aperçu JSON en direct + actions.
@@ -223,8 +227,9 @@ test('modale : structure attendue, contrôles et câblage au Beatgrid', () => {
   assert.ok(VIEW.includes("import ArrangementEditorModal from './ArrangementEditorModal.svelte'"), 'composant importé');
   assert.ok(VIEW.includes('<ArrangementEditorModal bind:open={arrEditorOpen} />'), 'modale montée');
   // ALC-352 : le bouton compact a cédé la place au ZOOM ÉDITEUR (rail 1) — même modale, même câblage.
-  assert.ok(VIEW.includes('>ÉDITER / ZOOM</VzKey>') && VIEW.includes('icon="zoom_in"'), 'bouton ÉDITER / ZOOM complet');
+  // ALC-389 : ÉDITER devient une action SECONDAIRE (ivoire) ; le laiton est réservé à GÉNÉRER.
+  assert.ok(VIEW.includes('>ÉDITER</VzKey>') && VIEW.includes('icon="edit_note"') && VIEW.includes('cap="ivory"'), 'bouton ÉDITER secondaire, matière ivoire');
   assert.ok(VIEW.includes('onclick={() => (arrEditorOpen = true)}'), 'zoom câblé sur la modale');
-  assert.ok(VIEW.includes('title="Ouvrir l\'éditeur précis de partition"') , 'infobulle du zoom explicite');
+  assert.ok(VIEW.includes('title="ÉDITER — ouvrir l’éditeur précis de partition (une ligne par bloc)"'), 'infobulle d’édition explicite');
   assert.ok(VIEW.includes('let arrEditorOpen = $state(false);') && VIEW.includes('onclick={() => (arrEditorOpen = true)}'), 'ouverture câblée');
 });

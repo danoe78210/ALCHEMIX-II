@@ -72,7 +72,10 @@ test('ALC-360 : la tête de lecture n’est JAMAIS posée sans position réelle'
 
 test('ALC-360 : « orgueAxisReport » résout l’incohérence JSON / grille / mini-carte', () => {
   const ok = orgueAxisReport({ score: SCORE, deckBarsA: 64, deckBarsB: 64, totalBars: TOTAL_BARS });
-  assert.equal(ok.scoreBars, 16, 'fin du dernier repère + durée nominale (M13 → M16)');
+  // ALC-430 (lot 2) : le dernier repère tient la queue qu'il peut réellement jouer, bornée par la durée
+  // effective des platines (TOTAL_BARS) et par le plafond de queue — plus la nominale d'un chapitre.
+  const expectedTail = Math.max(1, Math.min(32, TOTAL_BARS - 13 + 1));
+  assert.equal(ok.scoreBars, 13 + expectedTail - 1, `fin du dernier repère + sa queue réelle (M13 → M${13 + expectedTail - 1})`);
   assert.equal(ok.axis, ok.scoreBars, 'l’axe EST l’étendue de la partition quand elle tient dans le morceau');
   assert.equal(ok.coherent, true, 'règle, pistes et mini-carte partagent cet axe');
   // Partition plus longue que les platines : le désaccord est DIT, jamais masqué.
@@ -136,8 +139,9 @@ test('ALC-360 : quatre niveaux de zoom, dont l’ajustement global', () => {
   assert.equal(orgueZoomWindowBars(4, 56), 4);
   assert.equal(orgueZoomWindowBars('global', 56), 56, '« global » = tout l’axe affiché');
   assert.equal(orgueZoomWindowBars(16, 8), 8, 'jamais une fenêtre plus large que l’axe');
-  assert.equal(orgueZoomLabel('global'), 'GLOBAL');
-  assert.equal(orgueZoomLabel(8), '8 MES');
+  // ALC-389 : un cran de zoom est un NOMBRE, pas une durée (plus de collision avec « 4 mesures »).
+  assert.equal(orgueZoomLabel('global'), 'TOUT');
+  assert.equal(orgueZoomLabel(8), '8');
 });
 
 test('ALC-360 : l’inspection d’un événement donne les champs demandés', () => {

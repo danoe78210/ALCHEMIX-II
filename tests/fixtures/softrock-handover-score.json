@@ -1,0 +1,69 @@
+{
+  "version": "1.0",
+  "title": "80s Wall-of-Sound Hook-First × Finale Vocal Handover (Last Christmas × Don't Answer Me — 10B)",
+  "archetype": "softrock80s-wallofsound-finale-handover",
+  "creativeConcept": "Démarrer immédiatement à M1 sur le refrain de B posé sur le socle Wall-of-Sound de A, dérouler deux cycles complets avec la voix B, utiliser un solo instrumental de 8 mesures comme sas pivot, puis confier définitivement tout le grand final à la voix de A.",
+  "masterBpm": 107.0,
+  "crossfader": 0.5,
+  "deckA": {
+    "role": "rhythmic-bed",
+    "startBar": 1
+  },
+  "deckB": {
+    "role": "vocal-lead",
+    "entryBar": 1,
+    "sourceStartBar": 1
+  },
+  "eq": {
+    "duckTarget": "A.other",
+    "duckFreqHz": 2000,
+    "duckGainDb": -3.0,
+    "duckQ": 1.2,
+    "hpfHz": 115
+  },
+  "timeline": [
+    {
+      "bar": 1,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "label": "Ouverture In Medias Res — Refrain 1 Voix B (8 mes)"
+    },
+    {
+      "bar": 9,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "label": "Couplet 1 & Double Refrain Voix B (32 mes)"
+    },
+    {
+      "bar": 41,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "label": "Couplet 2 & Refrain Climax Voix B (24 mes)"
+    },
+    {
+      "bar": 65,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": [],
+      "label": "Sas Pivot — Solo Saxophone / Instrumental A (8 mes)"
+    },
+    {
+      "bar": 73,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other", "vocals"],
+      "deckB": [],
+      "label": "Passation Finale — Hymne Voix A Seule (24 mes)"
+    },
+    {
+      "bar": 97,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other", "vocals"],
+      "deckB": [],
+      "filterA": { "type": "lpf", "freqHz": 1500, "rampBeats": 16 },
+      "label": "Outro Hymne A & Fondu Doux (8 mes)"
+    }
+  ]
+}

@@ -26,6 +26,7 @@ const ROLL = read('../src/lib/components/ArrangementRoll.svelte');
 const BEATGRID = read('../src/lib/components/BeatgridView.svelte');
 // ALC-351 : le bandeau/compteur de partition a migré du Beatgrid vers 03 • ORGUE.
 const ORGAN = read('../src/lib/components/BarrelOrganView.svelte');
+const ADAPTER = read('../src/lib/components/orgue/orgueAdapter.ts'); // ALC-430 (lot 2) : même loi d'axe
 const MODAL = read('../src/lib/components/ArrangementEditorModal.svelte');
 
 const AA = ['drums', 'bass', 'other']; // socle instrumental de la platine A
@@ -92,7 +93,11 @@ test('ALC-349 : aucun débordement fantôme ni zone vide — l’axe EST l’ét
   for (let i = 1; i < b.length; i += 1) assert.ok(b[i].bar > b[i - 1].bar && b[i].endBar > b[i - 1].endBar);
   // Le MÊME axe est utilisé par le bandeau d'action de 03 • ORGUE (un seul compteur M<n> / M<axe>).
   assert.ok(ORGAN.includes('axisBarsForScore({'), 'bandeau : même loi d’axe');
-  assert.ok(ORGAN.includes('scoreExtentBars('), 'bandeau : même étendue de partition');
+  // ALC-430 (lot 2) : l'étendue partagée inclut la QUEUE du dernier repère (fin réelle de partition) —
+  // le Rouleau et le bandeau lisent la même loi.
+  assert.ok(ORGAN.includes('scoreExtentBarsWithTail('), 'bandeau : même étendue de partition');
+  assert.ok(ROLL.includes('scoreExtentBarsWithTail(score?.timeline'), 'rouleau : même étendue de partition');
+  assert.ok(ADAPTER.includes('scoreExtentBarsWithTail(tl, input.totalBars)'), 'adaptateur : même étendue');
 });
 
 test('ALC-349 : rôles et stems strictement issus de `deckA` / `deckB` de chaque repère', () => {
@@ -163,7 +168,7 @@ test('ALC-349 : APPLIQUER AU BEATGRID fait recalculer segments et échelle immé
   assert.ok(ROLL.includes('scoreChapterBounds(score.timeline as RollCueLike[], { totalBars })'), 'segments issus de la timeline appliquée');
   assert.ok(ROLL.includes('const registerRows = $derived.by(() => scoreRegisterRows(scoreBounds));'), 'ALC-352 : les 8 registres lisent les mêmes bornes');
   const axisBlock = ROLL.slice(ROLL.indexOf('const axisBars = $derived.by(() =>'), ROLL.indexOf('const axis = $derived('));
-  assert.ok(axisBlock.includes('scoreExtentBars(score?.timeline ?? [], totalBars)'), 'étendue recalculée depuis la partition active');
+  assert.ok(axisBlock.includes('scoreExtentBarsWithTail(score?.timeline ?? [], totalBars)'), 'étendue recalculée depuis la partition active');
   assert.ok(axisBlock.includes("barsA: deckBars('A')") && axisBlock.includes("barsB: deckBars('B')"), 'bornes physiques transmises à la loi d’axe');
   assert.ok(ROLL.includes('const axis = $derived(score && chapters.length > 0 ? axisBars : totalBars);'), 'échelle bascule sur la partition dès qu’elle est active');
   // Une purge est faite à l'application (aucun plan résiduel ne contredit les stems du JSON appliqué).

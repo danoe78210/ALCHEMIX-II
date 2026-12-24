@@ -197,12 +197,13 @@
               </div>
             </div>
             <div class="flex items-center gap-1">
-              <button type="button" onclick={() => mixerStore.toggleStemMute('A', stem)}
+              <button type="button" onclick={() => mixerStore.toggleStemMute('A', stem)} aria-label={label + ' — couper (M)'} aria-pressed={muted('A', stem)}
                 class="w-5 h-5 rounded text-[8px] font-bold border transition-all {muted('A', stem) ? 'bg-[#10b981] text-[#120d0a] border-[#10b981] shadow-[inset_0_1px_2px_rgba(0,0,0,0.65),0_0_6px_rgba(16,185,129,0.5)]' : 'bg-[#3a2f24] text-outline border-[#4f4539]/60 hover:brightness-115'}" title="Couper le stem (Mute)">M</button>
-              <button type="button" onclick={() => mixerStore.soloStem('A', stem)}
+              <button type="button" onclick={() => mixerStore.soloStem('A', stem)} aria-label={label + ' — solo (S)'}
                 class="w-5 h-5 rounded text-[8px] font-bold border transition-colors {muted('A', stem) ? 'bg-[#10b981]/15 text-[#10b981] border-[#10b981]/40' : 'bg-[#3a2f24] text-outline border-[#4f4539]/60'}" title="Solo — ne garder que ce stem">S</button>
             </div>
-            <span class="font-mono text-[7px] text-outline tabular-nums">{Math.round(vol('A', stem) * 100)}%</span>
+            <span class="font-mono text-[7px] text-outline tabular-nums whitespace-nowrap"
+              title={mixerStore.raisonMuteTexte('A', stem)}>{mixerStore.raisonMuteCode('A', stem)}{Math.round(vol('A', stem) * 100)}%</span>
           </div>
         {/each}
       </div>
@@ -290,12 +291,13 @@
               </div>
             </div>
             <div class="flex items-center gap-1">
-              <button type="button" onclick={() => mixerStore.toggleStemMute('B', stem)}
+              <button type="button" onclick={() => mixerStore.toggleStemMute('B', stem)} aria-label={label + ' — couper (M)'} aria-pressed={muted('B', stem)}
                 class="w-5 h-5 rounded text-[8px] font-bold border transition-all {muted('B', stem) ? 'bg-[#3b82f6] text-[#0b1220] border-[#3b82f6] shadow-[inset_0_1px_2px_rgba(0,0,0,0.65),0_0_6px_rgba(59,130,246,0.5)]' : 'bg-[#3a2f24] text-outline border-[#4f4539]/60 hover:brightness-115'}" title="Couper le stem (Mute)">M</button>
-              <button type="button" onclick={() => mixerStore.soloStem('B', stem)}
+              <button type="button" onclick={() => mixerStore.soloStem('B', stem)} aria-label={label + ' — solo (S)'}
                 class="w-5 h-5 rounded text-[8px] font-bold border transition-colors {muted('B', stem) ? 'bg-[#3b82f6]/15 text-[#3b82f6] border-[#3b82f6]/40' : 'bg-[#3a2f24] text-outline border-[#4f4539]/60'}" title="Solo — ne garder que ce stem">S</button>
             </div>
-            <span class="font-mono text-[7px] text-outline tabular-nums">{Math.round(vol('B', stem) * 100)}%</span>
+            <span class="font-mono text-[7px] text-outline tabular-nums whitespace-nowrap"
+              title={mixerStore.raisonMuteTexte('B', stem)}>{mixerStore.raisonMuteCode('B', stem)}{Math.round(vol('B', stem) * 100)}%</span>
           </div>
         {/each}
       </div>

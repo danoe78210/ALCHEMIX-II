@@ -4,8 +4,10 @@
   interface Props {
     text: string;
     innerClass?: string;
+    /** ALC-485 : le texte complet en infobulle — un titre tronqué doit rester lisible. */
+    title?: string;
   }
-  let { text = '', innerClass = '' }: Props = $props();
+  let { text = '', innerClass = '', title = undefined }: Props = $props();
 
   // ALC-132-2 : défilement horizontal doux (marquee) avec fondu latéral et pause au survol.
   let wrap: HTMLElement | undefined;
@@ -29,6 +31,7 @@
 
 <div
   role="presentation"
+  title={title ?? text}
   class="marquee-wrap"
   class:running={overflow}
   class:paused={paused}

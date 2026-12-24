@@ -1078,7 +1078,7 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
         >
           <span class="material-symbols-outlined text-[13px]">folder_open</span>
           <span>+ IMPORTER DOSSIER</span>
-          <span class="text-[8px]">▾</span>
+          <span class="text-[9px]">▾</span>
         </button>
         {#if importMenuOpen}
           <div class="fixed inset-0 z-40" role="presentation" onpointerdown={() => (importMenuOpen = false)}></div>
@@ -1201,7 +1201,7 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
         >
           <span class="material-symbols-outlined text-[11px]">folder_copy</span>
           <span class="whitespace-nowrap">SOURCE : {sourceFilter ?? 'TOUTES'}</span>
-          <span class="text-[8px]">▾</span>
+          <span class="text-[9px]">▾</span>
         </button>
         {#if sourceMenuOpen}
           <div class="fixed inset-0 z-40" role="presentation" onpointerdown={() => (sourceMenuOpen = false)}></div>
@@ -1265,7 +1265,7 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
 
   <div class="px-3 flex-1 flex flex-col min-h-0">
     <div class="flex flex-col h-full rounded-[3px] bg-surface-container-lowest shadow-[inset_0_2px_8px_rgba(0,0,0,0.85)] border border-[#4f4539]/40 overflow-hidden">
-      <div class="px-2.5 py-1.5 border-b border-[#4f4539]/40 shrink-0">
+      <div class="px-2.5 py-1.5 border-b border-[#4f4539]/40 shrink-0 vz-lib-hint">
         <div class="h-6 bg-[#201a17]/85 border border-[#4f4539]/30 rounded-[3px] px-2.5 flex items-center gap-2 shadow-inner">
           <span class="material-symbols-outlined text-primary text-[14px] shrink-0">info</span>
           <span class="font-body-sm text-[10px] text-[#9b8f80] truncate leading-none">ASTUCE MIX : Cliquez sur ▶ pour pré-écouter au casque, puis sur A ou B pour charger le morceau compatible sur une platine.</span>
@@ -1369,7 +1369,7 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
                   {/if}
                 </div>
                 {#if previewing === r.track.id}
-                  <span class="text-[8px] font-label-sm font-bold text-[#edbf7a] tracking-widest uppercase px-1 py-0.2 rounded bg-[#edbf7a]/10 border border-[#edbf7a]/30 shrink-0">ÉCOUTE EN COURS</span>
+                  <span class="text-[9px] font-label-sm font-bold text-[#edbf7a] tracking-widest uppercase px-1 py-0.2 rounded bg-[#edbf7a]/10 border border-[#edbf7a]/30 shrink-0">ÉCOUTE EN COURS</span>
                 {/if}
               </div>
               <div class="vz-cell-genre">
@@ -1460,7 +1460,7 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
               </div>
               <div class="text-[10px] text-[#9b8f80] truncate">{c.artist}</div>
               <div class="flex items-center gap-1.5 flex-wrap">
-                <span class="px-1 py-0.5 rounded border border-[#b87333]/50 bg-[#b87333]/15 text-[#e0a860] font-label-sm text-[8px] font-bold uppercase tracking-widest whitespace-nowrap">{c.source || 'WEB'}</span>
+                <span class="px-1 py-0.5 rounded border border-[#b87333]/50 bg-[#b87333]/15 text-[#e0a860] font-label-sm text-[9px] font-bold uppercase tracking-widest whitespace-nowrap">{c.source || 'WEB'}</span>
                 <span class="font-mono text-[10px] font-bold tabular-nums {c.affinityScore >= 82 ? 'text-emerald-300' : 'text-[#e0a860]'}">{Math.round(c.affinityScore)}%</span>
                 {#if c.harmonyLabel}<span class="font-mono text-[9px] text-outline whitespace-nowrap">{c.harmonyLabel}</span>{/if}
                 <span class="font-mono text-[9px] text-outline whitespace-nowrap">{c.keyEstimated ? '~' : ''}{c.camelotKey || '—'}</span>
@@ -1471,7 +1471,7 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
             <button type="button" aria-label={webPreviewing === c.externalId ? 'Arrêter la pré-écoute 30 s' : 'Pré-écouter 30 s au casque'} aria-pressed={webPreviewing === c.externalId} onclick={() => toggleWebPreview(c)} title="Pré-écoute casque 30 s" class="shrink-0 w-7 h-7 rounded border border-[#b87333]/60 text-[#e0a860] flex items-center justify-center hover:brightness-125 transition-all {webPreviewing === c.externalId ? 'bg-[#b87333]/25' : ''}">
               <span class="material-symbols-outlined text-[15px]">{webPreviewing === c.externalId ? 'stop' : 'play_arrow'}</span>
             </button>
-            <button type="button" aria-pressed={wishlistHas(c.externalId)} onclick={() => void toggleWishlistFor(c)} title={wishlistHas(c.externalId) ? 'Retirer de la wishlist' : 'Ajouter à la wishlist (à acquérir)'} class="shrink-0 px-2 py-1.5 rounded border font-label-sm text-[8px] font-bold uppercase tracking-widest whitespace-nowrap transition-colors {wishlistHas(c.externalId) ? 'bg-[#edbf7a]/20 text-[#ffddb0] border-[#edbf7a]/50' : 'border-[#b87333]/60 text-[#e0a860] hover:brightness-125'}">{wishlistHas(c.externalId) ? '★ ACQUIS' : '★ À ACQUÉRIR'}</button>
+            <button type="button" aria-pressed={wishlistHas(c.externalId)} onclick={() => void toggleWishlistFor(c)} title={wishlistHas(c.externalId) ? 'Retirer de la wishlist' : 'Ajouter à la wishlist (à acquérir)'} class="shrink-0 px-2 py-1.5 rounded border font-label-sm text-[9px] font-bold uppercase tracking-widest whitespace-nowrap transition-colors {wishlistHas(c.externalId) ? 'bg-[#edbf7a]/20 text-[#ffddb0] border-[#edbf7a]/50' : 'border-[#b87333]/60 text-[#e0a860] hover:brightness-125'}">{wishlistHas(c.externalId) ? '★ ACQUIS' : '★ À ACQUÉRIR'}</button>
           </div>
         {/each}
         {#if mixerStore.webRadar.wishlist.length > 0}
@@ -1482,7 +1482,7 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
                 <span class="font-medium text-[12px] text-[#ffddb0] truncate">{w.title}</span>
                 <div class="text-[10px] text-[#9b8f80] truncate">{w.artist} • {w.camelotKey || '—'} • {w.bpm > 0 ? w.bpm.toFixed(1) + ' BPM' : '— BPM'}</div>
               </div>
-              <button type="button" onclick={() => void linkLocalWishlist(w)} title="Choisir un fichier audio local, l'importer et le charger sur la platine libre" class="shrink-0 px-2 py-1 rounded border border-[#edbf7a]/50 bg-[#edbf7a]/10 text-[#ffddb0] font-label-sm text-[8px] font-bold uppercase tracking-widest whitespace-nowrap hover:brightness-125 transition-all">📂 LIER FICHIER</button>
+              <button type="button" onclick={() => void linkLocalWishlist(w)} title="Choisir un fichier audio local, l'importer et le charger sur la platine libre" class="shrink-0 px-2 py-1 rounded border border-[#edbf7a]/50 bg-[#edbf7a]/10 text-[#ffddb0] font-label-sm text-[9px] font-bold uppercase tracking-widest whitespace-nowrap hover:brightness-125 transition-all">📂 LIER FICHIER</button>
               <button type="button" aria-label="Retirer de la wishlist" onclick={() => { void toggleWishlistFor(w as unknown as WebRadarCandidate); }} title="Retirer de la wishlist" class="shrink-0 w-6 h-6 rounded border border-[#4f4539]/60 text-[#9b8f80] hover:text-[#ffb4ab] hover:border-[#ffb4ab]/50 transition-colors">×</button>
             </div>
           {/each}
@@ -1687,6 +1687,15 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
 
 <style>
   /* ALC-257 WP32 : grille unifiée Librairie (en-tête + lignes) */
+  /* ALC-434-9 — À FAIBLE HAUTEUR (1366×768 : le module central n'a que ~285 px), la liste ne recevait
+     qu'une bande de quelques pixels sous ses en-têtes et AUCUNE rangée n'était atteignable. Ici : la
+     barre d'astuce (un conseil, aucune fonction) s'efface, et la zone de liste prend une hauteur
+     MINIMALE garantie — elle défile à l'intérieur, ce qui rend au moins trois rangées cliquables.
+     Aucun bloc fonctionnel (archivage, import, filtres) n'est retiré. */
+  @media (max-height: 820px) {
+    .vz-lib-hint { display: none; }
+    .vz-lib-scroll { min-height: 132px; }
+  }
   .vz-lib-grid {
     display: grid;
     align-items: center;
@@ -1800,7 +1809,7 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
     background: linear-gradient(180deg, rgba(237, 191, 122, 0.16), rgba(237, 191, 122, 0.05));
     color: #e0a860;
     font-family: var(--font-label-sm, ui-monospace, monospace);
-    font-size: 8px;
+    font-size: 9px;
     font-weight: 700;
     letter-spacing: 0.12em;
     line-height: 1.5;

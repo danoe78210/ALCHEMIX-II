@@ -4,6 +4,7 @@
 //! f32, sortie `sources [1,4,2,segmentSamples]` — STFT/iSTFT embarqués, opset 17) via `ort`.
 //! Cache disque : `%LOCALAPPDATA%\AlcheMixII\stems\<sha256_du_fichier>\` (vocals/drums/bass/other.wav).
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
@@ -481,7 +482,9 @@ fn run_window(sess: &mut Session, l: &[f32], r: &[f32], seg: usize) -> Result<[V
 }
 
 /// Sépare un signal planar et écrit 4 WAV dans `dir` (recouvrement 25 %, Hann normalisé).
-fn run_separation(l: &[f32], r: &[f32], dir: &Path, prog: Option<&tauri::ipc::Channel<f32>>, reference_bpm: f64) -> Result<(), Error> {
+/// ALC-409 : la progression passe par un simple rappel — le Mode Studio peut ainsi la REMAPPER
+/// (HTDemucs sur `0.0..0.6`, affinage MDX-Net sur `0.6..1.0`) sans dupliquer la boucle d'inférence.
+fn run_separation(l: &[f32], r: &[f32], dir: &Path, prog: Option<&dyn Fn(f32)>, reference_bpm: f64) -> Result<(), Error> {
     let seg = effective_segment(&session_guard()?.as_ref().unwrap()); // repli constant
     let total = l.len().min(r.len());
     let hop = (seg as f32 * HOP_RATIO) as usize;
@@ -532,8 +535,8 @@ fn run_separation(l: &[f32], r: &[f32], dir: &Path, prog: Option<&tauri::ipc::Ch
             }
             wsum[out] += hann[i];
         }
-        if let Some(ch) = prog {
-            let _ = ch.send(((w + 1) as f32 / n_win as f32).min(1.0));
+        if let Some(cb) = prog {
+            cb(((w + 1) as f32 / n_win as f32).min(1.0));
         }
     }
 
@@ -568,8 +571,8 @@ fn run_separation(l: &[f32], r: &[f32], dir: &Path, prog: Option<&tauri::ipc::Ch
     // ALC-242 : télémétrie HTDemucs (BPM sur drums, clé Camelot sur other+bass, densité vocale,
     // encombrement médium) écrite dans `stems_meta.json` — best-effort, n'empêche jamais l'extraction.
     let _ = ensure_stems_meta(&dir, reference_bpm);
-    if let Some(ch) = prog {
-        let _ = ch.send(1.0);
+    if let Some(cb) = prog {
+        cb(1.0);
     }
     Ok(())
 }
@@ -608,7 +611,10 @@ pub async fn separate_stems(path: String, on_progress: tauri::ipc::Channel<f32>)
             let mono: Vec<f32> = l.iter().zip(&r).map(|(a, b)| (a + b) * 0.5).collect();
             crate::audio::bpm_of_mono(&mono)
         };
-        run_separation(&l, &r, &dl, Some(&on_progress), reference_bpm)
+        let cb = |p: f32| {
+            let _ = on_progress.send(p);
+        };
+        run_separation(&l, &r, &dl, Some(&cb), reference_bpm)
     })
     .await
     .map_err(|e| Error::OnnxInference(format!("tâche stems interrompue : {e}")))?;
@@ -819,6 +825,1365 @@ fn apply_vocal_gate(
         pos = end;
     }
     (out_l, out_r)
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════
+// ALC-409 — Étape 2 « Mode Studio » : passe vocale optionnelle **MDX-Net ONNX** (100 % Rust)
+//
+// Inspirée d'UVR6 : quand un modèle vocal MDX-Net est déposé dans `models\mdx_vocal.onnx`, la voix du
+// mashup est ré-extraite par ce réseau (masque spectral sur la STFT du mix) au lieu du seul HTDemucs.
+// Rien n'est obligatoire : sans modèle, tout retombe sur le pipeline HTDemucs standard, à l'identique.
+// Le cache du Mode Studio vit dans un dossier FRÈRE (`stems-studio\`) — jamais le cache `stems-v7`.
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════
+
+use serde::Serialize;
+
+/// Modèle vocal optionnel (export ONNX MDX-Net standard, ex. `UVR-MDX-NET-Voc_FT.onnx`).
+const MDX_MODEL_FILENAME: &str = "mdx_vocal.onnx";
+/// Sidecar JSON optionnel : `n_fft`, `hop_length`, `dim_f`, `dim_t`, `compensate`,
+/// `ensemble_mdx_weight` (ALC-410).
+const MDX_SIDECAR_FILENAME: &str = "mdx_vocal.json";
+/// Version de modèle du cache Studio — distincte de `htdemucs-4s-onnx` (les deux caches coexistent).
+/// ALC-410 : suffixée `+ensemble` depuis que la voix Studio est le résultat d'un ensembling spectral
+/// MDX-Net × HTDemucs — un cache Studio antérieur porte une AUTRE recette et ne doit pas être servi.
+const STUDIO_MODEL_VERSION: &str = "htdemucs-4s-onnx+mdx-vocal+ensemble";
+
+/// Poids par défaut de l'ensembling (ALC-410) : 70 % MDX-Net + 30 % HTDemucs.
+const MDX_ENSEMBLE_DEFAULT_WEIGHT: f32 = 0.70;
+/// Taille de la FFT de l'ensembling spectral (ALC-410) — indépendante du modèle (`n_fft` du réseau).
+const ENSEMBLE_FFT: usize = 2_048;
+/// Pas temporel de l'ensembling spectral (ALC-410) : 50 % de recouvrement.
+const ENSEMBLE_HOP: usize = 1_024;
+
+/// Réglages spectraux d'un modèle MDX-Net (défauts standards `UVR-MDX-NET-Voc_FT`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MdxModelConfig {
+    /// Taille de la FFT (fenêtre de Hann symétrique).
+    pub n_fft: usize,
+    /// Pas temporel de la STFT.
+    pub hop_length: usize,
+    /// Nombre de bins fréquentiels conservés (dimension `f` du tenseur).
+    pub dim_f: usize,
+    /// Nombre de trames par fenêtre d'inférence (dimension `t` du tenseur).
+    pub dim_t: usize,
+    /// Compensation d'amplitude appliquée à la sortie (1.035 nominal).
+    pub compensate: f32,
+    /// ALC-410 : part de MDX-Net dans l'ensembling spectral de la voix, bornée `0.0..=1.0`
+    /// (`1.0` = MDX-Net pur, `0.0` = HTDemucs pur, `0.70` = 70 % MDX-Net + 30 % HTDemucs).
+    pub ensemble_mdx_weight: f32,
+}
+
+impl Default for MdxModelConfig {
+    fn default() -> Self {
+        Self {
+            n_fft: 6_144,
+            hop_length: 1_024,
+            dim_f: 3_072,
+            dim_t: 256,
+            compensate: 1.035,
+            ensemble_mdx_weight: MDX_ENSEMBLE_DEFAULT_WEIGHT,
+        }
+    }
+}
+
+/// Dossier des modèles ONNX locaux (`%LOCALAPPDATA%\AlcheMixII\models`).
+fn models_dir() -> PathBuf {
+    let base = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| ".".into());
+    Path::new(&base).join("AlcheMixII").join("models")
+}
+fn mdx_model_path() -> PathBuf {
+    models_dir().join(MDX_MODEL_FILENAME)
+}
+/// Le modèle vocal optionnel est-il présent sur disque ?
+fn mdx_model_available() -> bool {
+    mdx_model_path().exists()
+}
+
+/// Config effective lue dans un dossier de modèles donné : sidecar si présent et lisible, sinon les
+/// défauts standards. Les valeurs aberrantes (0, négatives, `dim_f` au-delà de `n_fft/2`) sont
+/// écartées une à une — jamais de configuration inutilisable qui ferait échouer l'inférence.
+fn mdx_config_from(dir: &Path) -> MdxModelConfig {
+    let mut cfg = MdxModelConfig::default();
+    let Ok(raw) = std::fs::read_to_string(dir.join(MDX_SIDECAR_FILENAME)) else {
+        return cfg;
+    };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        eprintln!("[stems] sidecar {MDX_SIDECAR_FILENAME} illisible — défauts MDX-Net conservés");
+        return cfg;
+    };
+    let uint = |key: &str| -> Option<usize> {
+        v.get(key).and_then(|x| x.as_u64()).map(|x| x as usize).filter(|x| *x > 0)
+    };
+    if let Some(n) = uint("n_fft") {
+        cfg.n_fft = n.max(2);
+    }
+    if let Some(h) = uint("hop_length") {
+        cfg.hop_length = h;
+    }
+    if let Some(f) = uint("dim_f") {
+        cfg.dim_f = f;
+    }
+    if let Some(t) = uint("dim_t") {
+        cfg.dim_t = t;
+    }
+    if let Some(c) = v.get("compensate").and_then(|x| x.as_f64()) {
+        if c.is_finite() && c > 0.0 {
+            cfg.compensate = c as f32;
+        }
+    }
+    // ALC-410 : part de MDX-Net dans l'ensembling — bornée STRICTEMENT dans `0.0..=1.0` (une valeur
+    // hors bornes serait un poids absurde, pas une raison de perdre tout le sidecar).
+    if let Some(w) = v.get("ensemble_mdx_weight").and_then(|x| x.as_f64()) {
+        if w.is_finite() {
+            cfg.ensemble_mdx_weight = (w as f32).clamp(0.0, 1.0);
+        }
+    }
+    // Cohérence : `dim_f` ne peut pas dépasser la moitié de la FFT (bin de Nyquist exclu).
+    cfg.dim_f = cfg.dim_f.min((cfg.n_fft / 2).max(1));
+    cfg
+}
+
+/// Config effective du modèle installé.
+fn mdx_config() -> MdxModelConfig {
+    mdx_config_from(&models_dir())
+}
+
+/// Statut du modèle vocal optionnel (« Mode Studio »).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MdxVocalStatus {
+    pub installed: bool,
+    pub model_path: String,
+    pub model_size_bytes: u64,
+}
+
+/// Statut du modèle MDX-Net — jamais bloquant, jamais d'erreur : un modèle absent est un état normal.
+#[tauri::command]
+pub fn get_mdx_vocal_status() -> MdxVocalStatus {
+    let p = mdx_model_path();
+    let size = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+    MdxVocalStatus {
+        installed: size > 0,
+        model_path: p.to_string_lossy().into_owned(),
+        model_size_bytes: size,
+    }
+}
+
+/// Session ONNX dédiée au modèle vocal — séparée de `SESSION` (HTDemucs) : les deux modèles peuvent
+/// cohabiter, et le chargement du second n'invalide jamais le premier.
+static MDX_SESSION: OnceLock<Mutex<Option<Session>>> = OnceLock::new();
+
+// ── ALC-415 : MODE STUDIO — téléchargement 1-clic du modèle vocal MDX-Net (licence MIT) ────────────
+
+/// Source PRIMAIRE : version publique UVR (dépôt de modèles d'Anjok07 / TRvlvr, licence MIT).
+const MDX_MODEL_URL_PRIMARY: &str = "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Voc_FT.onnx";
+/// MIROIR de repli (Hugging Face) — même fichier, même nom, servi en cas d'erreur réseau/HTTP.
+const MDX_MODEL_URL_MIRROR: &str = "https://huggingface.co/Politrees/UVR_resources/resolve/2a869610bcd09b95da793870049c26ae9492a57e/MDXNet_models/UVR-MDX-NET-Voc_FT.onnx";
+/// Taille minimale de SÉCURITÉ : un fichier plus petit est une page d'erreur HTML, jamais un modèle.
+pub const MDX_MODEL_MIN_BYTES: u64 = 50_000_000;
+/// Taille ATTENDUE du modèle (66 762 490 octets, `Content-Length` VÉRIFIÉ des deux sources) — sert de
+/// dénominateur quand le serveur n'annonce pas de taille : la progression reste BORNÉE (jamais un
+/// pourcentage inventé au-delà de 1).
+pub const MDX_MODEL_EXPECTED_BYTES: u64 = 66_762_490;
+/// Suffixe du fichier de travail — renommé ATOMIQUEMENT une fois la taille validée.
+pub const MDX_PART_SUFFIX: &str = ".part";
+/// Délai de lecture par bloc (une connexion qui ne livre plus rien pendant 60 s est abandonnée) et
+/// délai d'établissement de la connexion.
+const MDX_DOWNLOAD_READ_TIMEOUT_SECS: u64 = 60;
+const MDX_DOWNLOAD_CONNECT_TIMEOUT_SECS: u64 = 30;
+/// Pas de progression minimal (en fraction) avant d'émettre sur le canal — évite d'inonder l'IPC.
+const MDX_DOWNLOAD_PROGRESS_STEP: f32 = 0.005;
+
+/// Chemin du fichier de travail (`mdx_vocal.onnx.part`) dans le dossier des modèles.
+fn mdx_part_path() -> PathBuf {
+    models_dir().join(format!("{MDX_MODEL_FILENAME}{MDX_PART_SUFFIX}"))
+}
+
+/// Loi PURE de progression : `received / total` si le serveur annonce une taille, sinon une estimation
+/// BORNÉE sur [`MDX_MODEL_EXPECTED_BYTES`]. Toujours finie, toujours dans `0.0..=1.0`.
+pub fn mdx_download_progress(received: u64, total: Option<u64>) -> f32 {
+    let denom = match total {
+        Some(t) if t > 0 => t,
+        _ => MDX_MODEL_EXPECTED_BYTES,
+    };
+    let ratio = received as f64 / denom as f64;
+    if !ratio.is_finite() {
+        return 0.0;
+    }
+    ratio.clamp(0.0, 1.0) as f32
+}
+
+/// Loi PURE d'intégrité : le fichier reçu dépasse-t-il la taille de sécurité ?
+pub fn mdx_model_size_is_valid(size: u64, min_bytes: u64) -> bool {
+    size >= min_bytes
+}
+
+/// Supprime le fichier de travail s'il existe. Rend `true` quand un `.part` a effectivement été
+/// supprimé — appelé sur CHAQUE chemin d'erreur : jamais de `.part` orphelin sur le disque.
+pub fn discard_mdx_part(part: &Path) -> bool {
+    match std::fs::remove_file(part) {
+        Ok(()) => true,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(e) => {
+            eprintln!("[stems] ALC-415 : impossible de supprimer {part:?} ({e})");
+            false
+        }
+    }
+}
+
+/// Valide la taille du fichier de travail puis le **renomme atomiquement** en modèle définitif.
+///
+/// Toute anomalie (fichier trop petit, lecture impossible, renommage refusé) supprime le `.part` et
+/// rend une erreur explicite : on ne laisse JAMAIS derrière soi un modèle tronqué que la session
+/// ONNX tenterait de charger.
+pub fn promote_mdx_part(part: &Path, model: &Path, min_bytes: u64) -> Result<u64, Error> {
+    let size = match std::fs::metadata(part) {
+        Ok(m) => m.len(),
+        Err(e) => {
+            discard_mdx_part(part);
+            return Err(Error::ModelDownload(format!(
+                "fichier téléchargé illisible ({}): {e}",
+                part.display()
+            )));
+        }
+    };
+    if !mdx_model_size_is_valid(size, min_bytes) {
+        discard_mdx_part(part);
+        return Err(Error::ModelDownload(format!(
+            "fichier incomplet ou corrompu : {size} octets reçus, minimum {min_bytes} attendu"
+        )));
+    }
+    if let Some(dir) = model.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    if let Err(e) = std::fs::rename(part, model) {
+        discard_mdx_part(part);
+        return Err(Error::ModelDownload(format!(
+            "installation du modèle refusée ({}): {e}",
+            model.display()
+        )));
+    }
+    Ok(size)
+}
+
+/// Réinitialise la session MDX en MÉMOIRE (`None`) : l'application prend en compte le nouveau modèle
+/// sans redémarrage. Sans effet si la session n'a jamais été construite — elle le sera à la demande.
+pub fn reset_mdx_session() {
+    let m = MDX_SESSION.get_or_init(|| Mutex::new(None));
+    match m.lock() {
+        Ok(mut g) => *g = None,
+        Err(_) => eprintln!("[stems] ALC-415 : verrou de session MDX-Net empoisonné — session inchangée"),
+    }
+}
+
+/// Téléchargement SYNCHRONE (appelé dans `spawn_blocking`) : source primaire puis miroir, écriture en
+/// streaming dans le `.part`, progression réelle, validation de taille, renommage atomique.
+fn download_mdx_model_sync(on_progress: &dyn Fn(f32)) -> Result<MdxVocalStatus, Error> {
+    let dir = models_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| {
+        Error::ModelDownload(format!("dossier des modèles impossible à créer ({}): {e}", dir.display()))
+    })?;
+    let part = mdx_part_path();
+    let model = mdx_model_path();
+    discard_mdx_part(&part); // un reliquat d'une tentative interrompue ne doit jamais être concaténé
+
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(std::time::Duration::from_secs(MDX_DOWNLOAD_CONNECT_TIMEOUT_SECS))
+        .timeout_read(std::time::Duration::from_secs(MDX_DOWNLOAD_READ_TIMEOUT_SECS))
+        .build();
+
+    let mut errors: Vec<String> = Vec::new();
+    for (label, url) in [("primaire", MDX_MODEL_URL_PRIMARY), ("miroir", MDX_MODEL_URL_MIRROR)] {
+        on_progress(0.0);
+        match stream_mdx_model(&agent, url, &part, on_progress) {
+            Ok(()) => {
+                let size = promote_mdx_part(&part, &model, MDX_MODEL_MIN_BYTES).map_err(|e| {
+                    Error::ModelDownload(format!("{label} : {e}"))
+                })?;
+                reset_mdx_session();
+                on_progress(1.0);
+                eprintln!(
+                    "[stems] ALC-415 : modèle vocal MDX-Net installé via la source {label} ({size} octets) — Mode Studio disponible"
+                );
+                return Ok(get_mdx_vocal_status());
+            }
+            Err(e) => {
+                discard_mdx_part(&part);
+                eprintln!("[stems] ALC-415 : source {label} en échec — {e}");
+                errors.push(format!("{label} : {e}"));
+            }
+        }
+    }
+    Err(Error::ModelDownload(format!(
+        "toutes les sources ont échoué ({})",
+        errors.join(" | ")
+    )))
+}
+
+/// Une source : ouverture, `Content-Length`, copie en blocs vers `part`, progression régulière.
+fn stream_mdx_model(
+    agent: &ureq::Agent,
+    url: &str,
+    part: &Path,
+    on_progress: &dyn Fn(f32),
+) -> Result<(), String> {
+    let resp = agent
+        .get(url)
+        .set("User-Agent", "AlcheMixII/0.8 (+https://github.com/alchemix)")
+        .call()
+        .map_err(|e| format!("{e}"))?;
+    let total: Option<u64> = resp
+        .header("Content-Length")
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|v| *v > 0);
+    let mut reader = resp.into_reader();
+    let mut file = std::fs::File::create(part).map_err(|e| format!("création du fichier temporaire : {e}"))?;
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut received: u64 = 0;
+    let mut last_emitted = 0.0f32;
+    loop {
+        let n = reader.read(&mut buf).map_err(|e| format!("lecture du flux : {e}"))?;
+        if n == 0 {
+            break;
+        }
+        std::io::Write::write_all(&mut file, &buf[..n]).map_err(|e| format!("écriture du fichier : {e}"))?;
+        received += n as u64;
+        let p = mdx_download_progress(received, total);
+        if p - last_emitted >= MDX_DOWNLOAD_PROGRESS_STEP || p >= 1.0 {
+            last_emitted = p;
+            on_progress(p);
+        }
+    }
+    std::io::Write::flush(&mut file).map_err(|e| format!("vidage du fichier : {e}"))?;
+    drop(file);
+    if received == 0 {
+        return Err("flux vide (aucun octet reçu)".to_string());
+    }
+    Ok(())
+}
+
+/// ALC-415 : **téléchargement 1-clic du modèle vocal du Mode STUDIO** — crée le dossier des modèles,
+/// tente la source primaire puis le miroir, écrit en streaming dans `mdx_vocal.onnx.part`, émet la
+/// progression réelle (`0.0..=1.0`), valide la taille (`>= 50 Mo`), renomme atomiquement puis
+/// réinitialise la session en mémoire. Rend le statut à jour.
+#[tauri::command]
+pub async fn download_mdx_vocal_model(
+    on_progress: tauri::ipc::Channel<f32>,
+) -> Result<MdxVocalStatus, Error> {
+    let ch = on_progress.clone();
+    tauri::async_runtime::spawn_blocking(move || download_mdx_model_sync(&|p| {
+        let _ = ch.send(p);
+    }))
+    .await
+    .map_err(|e| Error::ModelDownload(format!("tâche de téléchargement interrompue : {e}")))?
+}
+
+/// ALC-415 : supprime le modèle vocal du Mode STUDIO (fichier + fichier de travail) et vide la session
+/// en mémoire. Idempotent : rendre un statut « non installé » est un succès, jamais une erreur.
+pub fn uninstall_mdx_vocal_model_at(model: &Path, part: &Path) -> Result<bool, Error> {
+    discard_mdx_part(part);
+    match std::fs::remove_file(model) {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(Error::ModelDownload(format!(
+            "suppression du modèle refusée ({}): {e}",
+            model.display()
+        ))),
+    }
+}
+
+#[tauri::command]
+pub fn uninstall_mdx_vocal_model() -> Result<MdxVocalStatus, Error> {
+    let removed = uninstall_mdx_vocal_model_at(&mdx_model_path(), &mdx_part_path())?;
+    reset_mdx_session();
+    eprintln!(
+        "[stems] ALC-415 : modèle vocal MDX-Net {} — Mode Studio indisponible (repli HTDemucs standard)",
+        if removed { "désinstallé" } else { "déjà absent" }
+    );
+    Ok(get_mdx_vocal_status())
+}
+
+
+/// Construit la session MDX-Net : fournisseur **DirectML** d'abord, repli **CPU** si l'enregistrement
+/// du fournisseur DirectX 12 échoue (machine sans GPU compatible, moteur ancien) — jamais bloquant.
+fn build_mdx_session() -> Result<Session, Error> {
+    let p = mdx_model_path();
+    if !p.exists() {
+        return Err(Error::OnnxInference(format!(
+            "modèle {MDX_MODEL_FILENAME} absent — Mode Studio indisponible (repli HTDemucs standard)"
+        )));
+    }
+    let env = ort::init().with_name("alchemix-mdx-vocal").build().map_err(onx)?;
+    // `with_execution_providers` rend un `Result<SessionBuilder, Error<SessionBuilder>>` (type d'erreur
+    // distinct) : on passe par un petit adaptateur en `String` pour enchaîner proprement les deux essais.
+    let try_eps = |eps: Vec<ort::ep::ExecutionProviderDispatch>| -> Result<Session, String> {
+        Session::builder(&env)
+            .map_err(|e| e.to_string())?
+            .with_execution_providers(eps)
+            .map_err(|e| e.to_string())?
+            .commit_from_file(&p)
+            .map_err(|e| e.to_string())
+    };
+    match try_eps(vec![
+        ort::ep::DirectML::default().build(),
+        ort::ep::CPU::default().build(),
+    ]) {
+        Ok(s) => Ok(s),
+        Err(e) => {
+            eprintln!("[stems] DirectML indisponible pour {MDX_MODEL_FILENAME} ({e}) — repli CPU");
+            try_eps(vec![ort::ep::CPU::default().build()]).map_err(onx)
+        }
+    }
+}
+
+fn mdx_session_guard() -> Result<MutexGuard<'static, Option<Session>>, Error> {
+    let m = MDX_SESSION.get_or_init(|| Mutex::new(None));
+    let mut g = m.lock().map_err(|_| Error::OnnxInference("verrou session MDX-Net".into()))?;
+    if g.is_none() {
+        *g = Some(build_mdx_session()?);
+    }
+    Ok(g)
+}
+
+/// Fenêtre de Hann SYMÉTRIQUE (`n > 1`) — COLA pour tout recouvrement ≥ 50 %.
+fn hann_window(n: usize) -> Vec<f32> {
+    if n <= 1 {
+        return vec![1.0; n];
+    }
+    (0..n)
+        .map(|i| {
+            0.5 * (1.0
+                - ((2.0 * std::f64::consts::PI * i as f64) / (n as f64 - 1.0)).cos()) as f32
+        })
+        .collect()
+}
+
+/// ALC-409 : **STFT stéréo → tenseur planar `[1, 4, dim_f, dim_t]`** (`[L_re, L_im, R_re, R_im]`).
+///
+/// Fenêtre de Hann, `n_fft`, `hop_length` ; seuls les `dim_f` premiers bins fréquentiels sont
+/// conservés (le modèle MDX-Net travaille sur la moitié basse du spectre) ; les trames au-delà du
+/// signal sont **zéro-paddées**. Ordre mémoire C : plan `p`, bin `k`, trame `t` → `p*dim_f*dim_t + k*dim_t + t`.
+pub fn stft_to_mdx_tensor(left: &[f32], right: &[f32], cfg: &MdxModelConfig) -> Vec<f32> {
+    use rustfft::{num_complex::Complex, FftPlanner};
+    let n_fft = cfg.n_fft.max(2);
+    let hop = cfg.hop_length.max(1);
+    let dim_f = cfg.dim_f.clamp(1, n_fft / 2);
+    let dim_t = cfg.dim_t.max(1);
+    let win = hann_window(n_fft);
+    let mut planner = FftPlanner::<f32>::new();
+    let fft = planner.plan_fft_forward(n_fft);
+    let mut scratch = vec![Complex::new(0.0f32, 0.0f32); fft.get_inplace_scratch_len()];
+    let mut buf = vec![Complex::new(0.0f32, 0.0f32); n_fft];
+    let mut out = vec![0.0f32; 4 * dim_f * dim_t];
+    for t in 0..dim_t {
+        let start = t * hop;
+        for c in 0..2usize {
+            let src = if c == 0 { left } else { right };
+            for i in 0..n_fft {
+                let s = start + i;
+                let v = if s < src.len() { src[s] } else { 0.0 };
+                buf[i] = Complex::new(v * win[i], 0.0);
+            }
+            fft.process_with_scratch(&mut buf, &mut scratch);
+            let re_plane = 2 * c * dim_f * dim_t;
+            let im_plane = (2 * c + 1) * dim_f * dim_t;
+            for k in 0..dim_f {
+                out[re_plane + k * dim_t + t] = buf[k].re;
+                out[im_plane + k * dim_t + t] = buf[k].im;
+            }
+        }
+    }
+    out
+}
+
+/// ALC-409 : **tenseur MDX-Net → signal stéréo planar** par iSTFT + overlap-add normalisé.
+///
+/// Le spectre est complété par **symétrie hermitienne** (`X[n−k] = conj(X[k])`, signal réel) ; la
+/// trame est reconstruite par FFT inverse, pondérée par la fenêtre d'analyse puis sommaire, et
+/// **divisée par la somme des fenêtres au carré** (reconstruction exacte, quel que soit le pas) ;
+/// `compensate` est appliqué en sortie. Le résultat est **tronqué à `target_len`** échantillons.
+pub fn mdx_tensor_to_stereo(tensor: &[f32], cfg: &MdxModelConfig, target_len: usize) -> (Vec<f32>, Vec<f32>) {
+    use rustfft::{num_complex::Complex, FftPlanner};
+    let n_fft = cfg.n_fft.max(2);
+    let hop = cfg.hop_length.max(1);
+    let dim_f = cfg.dim_f.clamp(1, n_fft / 2);
+    let dim_t = cfg.dim_t.max(1);
+    let win = hann_window(n_fft);
+    let mut planner = FftPlanner::<f32>::new();
+    let ifft = planner.plan_fft_inverse(n_fft);
+    let mut scratch = vec![Complex::new(0.0f32, 0.0f32); ifft.get_inplace_scratch_len()];
+    let mut buf = vec![Complex::new(0.0f32, 0.0f32); n_fft];
+    let out_len = if target_len > 0 { target_len } else { dim_t * hop + n_fft };
+    let mut acc = [vec![0.0f32; out_len], vec![0.0f32; out_len]];
+    let mut wsum = vec![0.0f32; out_len];
+    let inv_n = 1.0 / n_fft as f32;
+    for t in 0..dim_t {
+        let start = t * hop;
+        for c in 0..2usize {
+            for slot in buf.iter_mut() {
+                *slot = Complex::new(0.0, 0.0);
+            }
+            let re_plane = 2 * c * dim_f * dim_t;
+            let im_plane = (2 * c + 1) * dim_f * dim_t;
+            for k in 0..dim_f {
+                let idx = k * dim_t + t;
+                let re = tensor.get(re_plane + idx).copied().unwrap_or(0.0);
+                let im = tensor.get(im_plane + idx).copied().unwrap_or(0.0);
+                buf[k] = Complex::new(re, im);
+                let mirror = n_fft - k;
+                if k > 0 && mirror < n_fft {
+                    buf[mirror] = Complex::new(re, -im);
+                }
+            }
+            ifft.process_with_scratch(&mut buf, &mut scratch);
+            for i in 0..n_fft {
+                let s = start + i;
+                if s >= out_len {
+                    break;
+                }
+                acc[c][s] += buf[i].re * inv_n * win[i];
+            }
+        }
+        for i in 0..n_fft {
+            let s = start + i;
+            if s >= out_len {
+                break;
+            }
+            wsum[s] += win[i] * win[i];
+        }
+    }
+    let comp = if cfg.compensate.is_finite() && cfg.compensate > 0.0 {
+        cfg.compensate
+    } else {
+        1.0
+    };
+    // Seuil RELATIF (et non absolu) : une somme de fenêtres minuscule rend la division non
+    // conditionnée (le bruit numérique de la FFT y est amplifié sans borne). Sous `1e-4 × wmax` — les
+    // tout premiers / derniers échantillons d'une fenêtre de Hann symétrique — la sortie est posée à 0.
+    // En pratique le pipeline réel ne perd rien : `refine_vocals_mdx_onnx` recouvre le signal à 50 %,
+    // donc chaque échantillon utile est aussi couvert par une fenêtre où il est au CENTRE.
+    let wmax = wsum.iter().copied().fold(0.0f32, f32::max);
+    let floor = wmax * 1e-4;
+    for c in 0..2usize {
+        for i in 0..out_len {
+            let w = wsum[i];
+            acc[c][i] = if wmax > 0.0 && w > floor {
+                acc[c][i] / w * comp
+            } else {
+                0.0
+            };
+        }
+    }
+    let [l, r] = acc;
+    (l, r)
+}
+
+/// ALC-410 — **ensembling spectral pondéré** de la voix (inspiré de l'*Ensembling* d'UVR6).
+///
+/// Les deux sorties vocales du même mix — celle de HTDemucs (`ht_*`) et celle du réseau MDX-Net
+/// (`mdx_*`) — sont fondues **dans le domaine spectral** : sur une STFT de Hann dédiée
+/// (`n_fft = 2048`, `hop = 1024`, 50 % de recouvrement), la **magnitude** est interpolée
+/// (`mag = w × mag_mdx + (1 − w) × mag_ht`) tandis que la **phase** reste celle du modèle dominant
+/// (`mdx` si `w >= 0.5`, sinon `ht`), puis le signal est reconstruit par iSTFT + *overlap-add*
+/// normalisé (même seuil **relatif** anti-amplification `1e-4 × max` que le Mode Studio). C'est la
+/// phase — cohérente avec le modèle dominant — qui évite le « flanger » d'un simple fondu temporel,
+/// et l'interpolation de magnitude qui efface les artefacts métalliques et les fuites résiduelles du
+/// seul réseau. Poids `0.0` → HTDemucs exact, `1.0` → MDX-Net exact (aucune FFT dans ces deux cas).
+/// La longueur commune est respectée à l'échantillon près ; la sortie est finie et bornée `-1.0..=1.0`.
+pub fn ensemble_vocals_weighted(
+    ht_l: &[f32],
+    ht_r: &[f32],
+    mdx_l: &[f32],
+    mdx_r: &[f32],
+    mdx_weight: f32,
+) -> (Vec<f32>, Vec<f32>) {
+    use rustfft::{num_complex::Complex, FftPlanner};
+    let len = ht_l.len().min(mdx_l.len()).min(ht_r.len()).min(mdx_r.len());
+    let w = if mdx_weight.is_finite() {
+        mdx_weight.clamp(0.0, 1.0)
+    } else {
+        MDX_ENSEMBLE_DEFAULT_WEIGHT
+    };
+    // Cas dégénérés : un seul modèle à l'arrivée — restitution EXACTE, sans passer par la FFT.
+    if w <= 0.0 {
+        return (ht_l[..len].to_vec(), ht_r[..len].to_vec());
+    }
+    if w >= 1.0 {
+        return (mdx_l[..len].to_vec(), mdx_r[..len].to_vec());
+    }
+    if len == 0 {
+        return (Vec::new(), Vec::new());
+    }
+
+    let n_fft = ENSEMBLE_FFT;
+    let hop = ENSEMBLE_HOP;
+    let win = hann_window(n_fft);
+    let mut planner = FftPlanner::<f32>::new();
+    let fft = planner.plan_fft_forward(n_fft);
+    let ifft = planner.plan_fft_inverse(n_fft);
+    let mut sc_f = vec![Complex::new(0.0f32, 0.0f32); fft.get_inplace_scratch_len()];
+    let mut sc_i = vec![Complex::new(0.0f32, 0.0f32); ifft.get_inplace_scratch_len()];
+    let inv_n = 1.0 / n_fft as f32;
+    let phase_from_mdx = w >= 0.5;
+    let n_frames = len.div_ceil(hop) + 1;
+    let mut acc = [vec![0.0f32; len], vec![0.0f32; len]];
+    let mut wsum = vec![0.0f32; len];
+    // Deux tampons spectraux réutilisés d'une trame à l'autre (aucune allocation dans la boucle).
+    let mut spec_a = vec![Complex::new(0.0f32, 0.0f32); n_fft];
+    let mut spec_b = vec![Complex::new(0.0f32, 0.0f32); n_fft];
+    let mut frame = vec![Complex::new(0.0f32, 0.0f32); n_fft];
+    for t in 0..n_frames {
+        let start = t * hop;
+        for c in 0..2usize {
+            let (a, b) = if c == 0 { (ht_l, mdx_l) } else { (ht_r, mdx_r) };
+            for i in 0..n_fft {
+                let s = start + i;
+                let va = if s < a.len() { a[s] } else { 0.0 };
+                let vb = if s < b.len() { b[s] } else { 0.0 };
+                frame[i] = Complex::new(va * win[i], 0.0);
+                spec_a[i] = frame[i];
+                spec_b[i] = Complex::new(vb * win[i], 0.0);
+            }
+            fft.process_with_scratch(&mut spec_a, &mut sc_f);
+            fft.process_with_scratch(&mut spec_b, &mut sc_f);
+            // Magnitude interpolée + phase du modèle dominant, spectre hermitien (signal réel).
+            for k in 0..=n_fft / 2 {
+                let mag = w * spec_b[k].norm() + (1.0 - w) * spec_a[k].norm();
+                let ph = if phase_from_mdx { spec_b[k].arg() } else { spec_a[k].arg() };
+                let v = Complex::from_polar(mag, ph);
+                frame[k] = v;
+                let mirror = n_fft - k;
+                if k > 0 && mirror != k && mirror < n_fft {
+                    frame[mirror] = v.conj();
+                }
+            }
+            ifft.process_with_scratch(&mut frame, &mut sc_i);
+            for i in 0..n_fft {
+                let s = start + i;
+                if s >= len {
+                    break;
+                }
+                acc[c][s] += frame[i].re * inv_n * win[i];
+            }
+        }
+        for i in 0..n_fft {
+            let s = start + i;
+            if s >= len {
+                break;
+            }
+            wsum[s] += win[i] * win[i];
+        }
+    }
+    // Normalisation par la somme des fenêtres au carré, avec le seuil RELATIF validé en ALC-409 :
+    // les tout premiers / derniers échantillons d'une fenêtre de Hann sont mal conditionnés.
+    let wmax = wsum.iter().copied().fold(0.0f32, f32::max);
+    let floor = wmax * 1e-4;
+    for c in 0..2usize {
+        for i in 0..len {
+            let s = wsum[i];
+            let v = if wmax > 0.0 && s > floor {
+                acc[c][i] / s
+            } else {
+                0.0
+            };
+            // Garde-fou final : jamais de NaN/Inf, jamais de dépassement de la pleine échelle.
+            acc[c][i] = if v.is_finite() { v.clamp(-1.0, 1.0) } else { 0.0 };
+        }
+    }
+    let [l, r] = acc;
+    (l, r)
+}
+
+/// Voix du cache HTDemucs standard (`vocals.wav`), rééchantillonnée à 44,1 kHz — entrée de
+/// l'ensembling ALC-410.
+fn decode_standard_vocals(dir: &Path) -> Result<(Vec<f32>, Vec<f32>), Error> {
+    let (l, r, rate) = decode_planar(&dir.join("vocals.wav"))?;
+    Ok(resample_to_44100(&l, &r, rate))
+}
+
+/// Dimensions `(dim_f, dim_t)` annoncées par le modèle — contrat `[1, 4, dim_f, dim_t]` vérifié.
+/// Les dimensions dynamiques (`-1`) laissent la valeur de la configuration.
+fn mdx_io_dims(sess: &Session, cfg: &MdxModelConfig) -> (usize, usize) {
+    let mut dims = (cfg.dim_f.max(1), cfg.dim_t.max(1));
+    if let Some(outlet) = sess.inputs().first() {
+        if let ort::value::ValueType::Tensor { shape, .. } = outlet.dtype() {
+            let s: Vec<i64> = shape.iter().copied().collect();
+            if s.len() == 4 {
+                if s[2] > 0 {
+                    dims.0 = s[2] as usize;
+                }
+                if s[3] > 0 {
+                    dims.1 = s[3] as usize;
+                }
+            } else {
+                eprintln!("[stems] MDX-Net : entrée de rang {} (contrat [1,4,dim_f,dim_t] attendu) — config conservée", s.len());
+            }
+        }
+    }
+    dims
+}
+
+/// ALC-409 : **affinage vocal MDX-Net ONNX** — le mix stéréo entre, la voix affinée sort.
+///
+/// Le signal est découpé en fenêtres de `dim_t` trames avec **recouvrement 50 %** (overlap-add Hann
+/// sur la dimension temporelle) ; chaque fenêtre est convertie en tenseur `[1,4,dim_f,dim_t]`, passée
+/// au réseau, puis reconstruite par iSTFT. Les trames manquantes en fin de piste sont zéro-paddées et
+/// le résultat est **tronqué à la longueur exacte** de l'entrée. `on_progress` reçoit `0.0..1.0`.
+pub fn refine_vocals_mdx_onnx(
+    left: &[f32],
+    right: &[f32],
+    on_progress: Option<&dyn Fn(f32)>,
+) -> Result<(Vec<f32>, Vec<f32>), Error> {
+    let total = left.len().min(right.len());
+    if total == 0 {
+        return Err(Error::InvalidInput("piste vide (0 échantillon)".into()));
+    }
+    let base = mdx_config();
+    let mut guard = mdx_session_guard()?;
+    let sess = guard
+        .as_mut()
+        .ok_or_else(|| Error::OnnxInference("session MDX-Net indisponible".into()))?;
+    // Contrat de forme inspecté DYNAMIQUEMENT sur la session réelle.
+    let (dim_f, dim_t) = mdx_io_dims(sess, &base);
+    let cfg = MdxModelConfig {
+        dim_f,
+        dim_t,
+        ..base
+    };
+    let hop = cfg.hop_length.max(1);
+    let n_frames = total.div_ceil(hop) + 1;
+    let hop_frames = (dim_t / 2).max(1);
+    let n_win = if n_frames <= dim_t {
+        1
+    } else {
+        (n_frames - dim_t).div_ceil(hop_frames) + 1
+    };
+    let win_samples = dim_t * hop;
+    let block_win = hann_window(win_samples);
+    let mut acc_l = vec![0.0f32; total];
+    let mut acc_r = vec![0.0f32; total];
+    let mut wsum = vec![0.0f32; total];
+    for w in 0..n_win {
+        let start = w * hop_frames * hop;
+        let src_start = start.min(total);
+        let tensor_in = stft_to_mdx_tensor(&left[src_start..], &right[src_start..], &cfg);
+        let input = Tensor::<f32>::from_array(([1usize, 4, dim_f, dim_t], tensor_in)).map_err(onx)?;
+        let outputs = sess.run(ort::inputs![input]).map_err(onx)?;
+        let (shape, data) = outputs[0].try_extract_tensor::<f32>().map_err(onx)?;
+        let expected = [1usize, 4, dim_f, dim_t];
+        if shape.len() != 4 || shape.iter().zip(expected).any(|(a, b)| *a as usize != b) {
+            return Err(Error::OnnxInference(format!(
+                "sortie MDX-Net inattendue {shape:?} (contrat [1,4,{dim_f},{dim_t}] attendu)"
+            )));
+        }
+        let (bl, br) = mdx_tensor_to_stereo(data, &cfg, win_samples);
+        for i in 0..win_samples {
+            let s = start + i;
+            if s >= total {
+                break;
+            }
+            acc_l[s] += bl[i] * block_win[i];
+            acc_r[s] += br[i] * block_win[i];
+            wsum[s] += block_win[i] * block_win[i];
+        }
+        if let Some(cb) = on_progress {
+            cb(((w + 1) as f32 / n_win as f32).min(1.0));
+        }
+    }
+    for i in 0..total {
+        let w = wsum[i];
+        let scale = if w > 1e-20 { 1.0 / w } else { 0.0 };
+        acc_l[i] *= scale;
+        acc_r[i] *= scale;
+    }
+    acc_l.truncate(total);
+    acc_r.truncate(total);
+    Ok((acc_l, acc_r))
+}
+
+// ── Cache isolé du Mode Studio ──────────────────────────────────────────────────────────────────
+
+/// Racine du cache Studio : dossier **frère** de `stems-v7`, donc jamais partagé, jamais invalidé.
+fn studio_cache_root() -> PathBuf {
+    let base = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| ".".into());
+    Path::new(&base).join("AlcheMixII").join("stems-studio")
+}
+fn studio_stems_dir_for_sha(sha: &str) -> PathBuf {
+    studio_cache_root().join(sha)
+}
+
+/// Variante de [`cached_stem_paths`] avec une version de modèle explicite (le Mode Studio se
+/// distingue du cache HTDemucs standard jusque dans la partition retournée).
+fn cached_stem_paths_versioned(cache: &Path, source: &str, version: &str) -> Option<StemPaths> {
+    let mut paths = Vec::with_capacity(4);
+    for n in ["vocals", "drums", "bass", "other"] {
+        let p = cache.join(format!("{n}.wav"));
+        if p.exists() && p.metadata().map(|m| m.len()).unwrap_or(0) > 44 {
+            paths.push(p.to_string_lossy().into_owned());
+        } else {
+            return None;
+        }
+    }
+    Some(StemPaths {
+        source_path: source.to_string(),
+        vocals: paths[0].clone(),
+        drums: paths[1].clone(),
+        bass: paths[2].clone(),
+        other: paths[3].clone(),
+        model_version: version.into(),
+        processing_time_ms: 0,
+    })
+}
+
+/// Cache du Mode Studio déjà calculé pour ce fichier, sinon `None` — symétrique de
+/// [`check_cached_stems`], sur le dossier `stems-studio`.
+#[tauri::command]
+pub fn check_cached_stems_studio(path: String) -> Option<StemPaths> {
+    let p = path.trim();
+    if p.is_empty() {
+        return None;
+    }
+    let Ok(sha) = sha256_hex_file(p) else {
+        return None;
+    };
+    cached_stem_paths_versioned(&studio_stems_dir_for_sha(&sha), p, STUDIO_MODEL_VERSION)
+}
+
+/// ALC-409 : **Mode Studio** — HTDemucs (0.0..0.6) puis affinage vocal MDX-Net (0.6..1.0).
+///
+/// Le cache Studio est isolé (`stems-studio\<sha256>`), donc le cache HTDemucs standard reste intact
+/// et réutilisable : ses `drums.wav` / `bass.wav` / `other.wav` sont repris tels quels. Si
+/// `mdx_vocal.onnx` est absent, la voix du cache standard est reprise **sans erreur bloquante**.
+#[tauri::command]
+pub async fn separate_stems_studio(
+    path: String,
+    on_progress: tauri::ipc::Channel<f32>,
+) -> Result<StemPaths, Error> {
+    let p = path.trim().to_string();
+    if p.is_empty() {
+        return Err(Error::InvalidInput("Chemin audio requis pour le Mode Studio".into()));
+    }
+    let sha = sha256_hex_file(&p)?;
+    let studio_dir = studio_stems_dir_for_sha(&sha);
+    if let Some(sp) = cached_stem_paths_versioned(&studio_dir, &p, STUDIO_MODEL_VERSION) {
+        return Ok(sp); // cache Studio déjà calculé → retour immédiat
+    }
+    let std_dir = stems_dir_for_sha(&sha);
+    let mdx_available = mdx_model_available();
+    let pl = p.clone();
+    let sd = studio_dir.clone(); // le dossier Studio sert DANS la tâche bloquante ET au retour du cache
+    let res = tauri::async_runtime::spawn_blocking(move || -> Result<(), Error> {
+        // 1) HTDemucs standard (0.0..0.6) — cache standard PARTAGÉ, réutilisé tel quel s'il existe déjà
+        // (helper commun avec le pont externe ALC-411 : même décodage, même séparation, même télémétrie).
+        let (l, r) = {
+            let cb = |q: f32| {
+                let _ = on_progress.send(q * 0.6);
+            };
+            ensure_standard_cache(&pl, &std_dir, Some(&cb))?
+        };
+        std::fs::create_dir_all(&sd)?;
+        // 2) Le socle instrumental est IDENTIQUE au cache standard (mêmes WAV, copiés).
+        for n in ["drums", "bass", "other"] {
+            std::fs::copy(std_dir.join(format!("{n}.wav")), sd.join(format!("{n}.wav")))?;
+        }
+        // 3) Voix : affinée par MDX-Net si le modèle est présent, sinon reprise standard (non bloquant).
+        let vocals_out = sd.join("vocals.wav");
+        if mdx_available {
+            let cb = |q: f32| {
+                let _ = on_progress.send(0.6 + 0.4 * q);
+            };
+            match refine_vocals_mdx_onnx(&l, &r, Some(&cb)) {
+                Ok((vl, vr)) => {
+                    // ALC-410 : ensembling spectral pondéré MDX-Net × HTDemucs. La voix affinée n'est
+                    // plus écrite seule : elle est fondue (magnitude interpolée, phase du modèle
+                    // dominant) avec celle du cache standard du MÊME morceau, ce qui efface les
+                    // artefacts métalliques et les fuites résiduelles du seul réseau. Une voix
+                    // standard illisible ne bloque rien : la sortie MDX-Net est conservée telle quelle.
+                    let weight = mdx_config().ensemble_mdx_weight;
+                    let (el, er) = match decode_standard_vocals(&std_dir) {
+                        Ok((hl, hr)) => ensemble_vocals_weighted(&hl, &hr, &vl, &vr, weight),
+                        Err(e) => {
+                            eprintln!(
+                                "[stems] ensembling impossible (voix HTDemucs illisible : {e}), \
+                                 sortie MDX-Net conservée"
+                            );
+                            (vl, vr)
+                        }
+                    };
+                    write_wav_stereo_i16(&vocals_out, &el, &er, OUTPUT_RATE)?
+                }
+                Err(e) => {
+                    eprintln!("[stems] affinage MDX-Net impossible ({e}), repli HTDemucs standard");
+                    std::fs::copy(std_dir.join("vocals.wav"), &vocals_out)?;
+                }
+            }
+        } else {
+            eprintln!("[stems] mdx_vocal.onnx absent, repli HTDemucs standard");
+            std::fs::copy(std_dir.join("vocals.wav"), &vocals_out)?;
+        }
+        // Télémétrie : celle du cache standard (même socle) ; recalcul seulement si elle manque.
+        if std::fs::copy(
+            std_dir.join(STEMS_META_FILENAME),
+            sd.join(STEMS_META_FILENAME),
+        )
+        .is_err()
+        {
+            let _ = ensure_stems_meta(&sd, 0.0);
+        }
+        let _ = on_progress.send(1.0);
+        Ok(())
+    })
+    .await
+    .map_err(|e| Error::OnnxInference(format!("tâche Studio interrompue : {e}")))?;
+    res?;
+    cached_stem_paths_versioned(&studio_dir, &p, STUDIO_MODEL_VERSION)
+        .ok_or_else(|| Error::OnnxInference("échec du Mode Studio (aucun WAV)".into()))
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════
+// ALC-411 — Étape 4 : **pont externe facultatif** vers `UVR_CLI.exe` (Ultimate Vocal Remover 6).
+//
+// Si l'utilisateur possède déjà UVR6 sur son PC, la séparation vocale peut être déléguée à ses modèles
+// lourds (BS-RoFormer / Mel-Band RoFormer) — sans rien embarquer : aucun Python, aucun binaire livré,
+// aucun réseau. Sans exécutable, tout retombe sur le Mode Studio (ALC-409/410) puis HTDemucs standard.
+// Le cache du pont est un TROISIÈME dossier (`stems-external\`), à côté de `stems-v7` et `stems-studio`.
+// Sécurité : jamais de shell (`cmd /C`) — `std::process::Command::new(cli)` avec des arguments typés,
+// un dossier de travail isolé par morceau et une durée maximale bornée.
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════
+
+/// Configuration JSON optionnelle du pont externe (`%LOCALAPPDATA%\AlcheMixII\models\`).
+const EXTERNAL_CONFIG_FILENAME: &str = "external_separator.json";
+/// Version de modèle du cache externe — distincte de `htdemucs-4s-onnx` et de la version Studio.
+const EXTERNAL_MODEL_VERSION: &str = "htdemucs-4s-onnx+uvr-external";
+/// Nom du dossier de travail isolé, créé DANS le cache externe du morceau (jamais ailleurs).
+const EXTERNAL_TMP_DIR: &str = "uvr-run";
+/// Bornes de la durée maximale d'exécution du pont externe (secondes).
+const EXTERNAL_TIMEOUT_MIN: u64 = 30;
+const EXTERNAL_TIMEOUT_MAX: u64 = 1_800;
+/// Durée maximale par défaut (secondes).
+const EXTERNAL_TIMEOUT_DEFAULT: u64 = 600;
+/// Nom de l'exécutable recherché automatiquement.
+const EXTERNAL_CLI_FILENAME: &str = "UVR_CLI.exe";
+
+/// Configuration du pont externe — 100 % optionnelle, tout champ absent retombe sur un défaut propre.
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct ExternalSeparatorConfig {
+    /// Chemin explicite vers `UVR_CLI.exe` ; `None` (ou chemin inexistant) → recherche automatique.
+    #[serde(alias = "cliPath")]
+    pub cli_path: Option<String>,
+    /// Modèle vocal configuré côté UVR (ex. `BS-Roformer-Viperx-1297.ckpt`), passé tel quel.
+    #[serde(alias = "modelName")]
+    pub model_name: Option<String>,
+    /// Durée maximale d'exécution, bornée dans `30..=1800` (défaut `600`).
+    #[serde(alias = "timeoutSecs")]
+    pub timeout_secs: u64,
+    /// Arguments supplémentaires ajoutés **tels quels** après les arguments du pont.
+    #[serde(alias = "extraArgs")]
+    pub extra_args: Vec<String>,
+}
+
+impl Default for ExternalSeparatorConfig {
+    fn default() -> Self {
+        Self {
+            cli_path: None,
+            model_name: None,
+            timeout_secs: EXTERNAL_TIMEOUT_DEFAULT,
+            extra_args: Vec::new(),
+        }
+    }
+}
+
+impl ExternalSeparatorConfig {
+    /// Nettoyage et bornage : `timeout_secs` ramené dans `30..=1800`, chaînes vides → `None`,
+    /// arguments vides écartés. Une configuration absurde n'est jamais une raison d'échouer.
+    pub fn normalized(mut self) -> Self {
+        self.timeout_secs = self.timeout_secs.clamp(EXTERNAL_TIMEOUT_MIN, EXTERNAL_TIMEOUT_MAX);
+        self.cli_path = self
+            .cli_path
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        self.model_name = self
+            .model_name
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        self.extra_args = self
+            .extra_args
+            .into_iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        self
+    }
+}
+
+/// Lit `external_separator.json` dans un dossier donné : fichier absent ou illisible → défauts
+/// complets, jamais d'erreur bloquante (même tolérance que le sidecar MDX-Net).
+fn external_config_from(dir: &Path) -> ExternalSeparatorConfig {
+    let Ok(raw) = std::fs::read_to_string(dir.join(EXTERNAL_CONFIG_FILENAME)) else {
+        return ExternalSeparatorConfig::default();
+    };
+    match serde_json::from_str::<ExternalSeparatorConfig>(&raw) {
+        Ok(c) => c.normalized(),
+        Err(e) => {
+            eprintln!("[stems] {EXTERNAL_CONFIG_FILENAME} illisible ({e}) — défauts du pont externe conservés");
+            ExternalSeparatorConfig::default()
+        }
+    }
+}
+
+/// Configuration effective du pont externe (dossier des modèles).
+fn external_config() -> ExternalSeparatorConfig {
+    external_config_from(&models_dir())
+}
+
+/// Emplacements usuels de `UVR_CLI.exe` sous Windows (dossier d'installation d'UVR6, puis PATH).
+fn external_auto_candidates() -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let env = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
+    let sub = ["Ultimate Vocal Remover", "UltimateVocalRemover", "UVR"];
+    for base in [env("ProgramFiles"), env("ProgramFiles(x86)"), env("ProgramW6432")]
+        .into_iter()
+        .flatten()
+    {
+        for s in sub {
+            out.push(Path::new(&base).join(s).join(EXTERNAL_CLI_FILENAME));
+        }
+    }
+    if let Some(local) = env("LOCALAPPDATA") {
+        for s in ["Programs", "Programs\\Ultimate Vocal Remover", "AlcheMixII\\models"] {
+            out.push(Path::new(&local).join(s).join(EXTERNAL_CLI_FILENAME));
+        }
+    }
+    if let Some(home) = env("USERPROFILE") {
+        out.push(Path::new(&home).join(EXTERNAL_CLI_FILENAME));
+        out.push(Path::new(&home).join("UVR").join(EXTERNAL_CLI_FILENAME));
+    }
+    if let Some(path) = env("PATH") {
+        for d in path.split(';').map(str::trim).filter(|d| !d.is_empty()) {
+            out.push(Path::new(d).join(EXTERNAL_CLI_FILENAME));
+        }
+    }
+    out
+}
+
+/// Résolution de l'exécutable : chemin explicite s'il désigne un FICHIER réel, sinon premier emplacement
+/// usuel existant (dossier d'installation UVR6, `PATH`). Aucune création de chemin, aucune modification
+/// du disque — c'est une pure lecture.
+fn resolve_external_cli_in(cfg: &ExternalSeparatorConfig, candidates: &[PathBuf]) -> Option<PathBuf> {
+    if let Some(p) = cfg.cli_path.as_deref() {
+        let path = PathBuf::from(p);
+        if path.is_file() {
+            return Some(path);
+        }
+        eprintln!("[stems] external separator: {p} introuvable — recherche automatique de {EXTERNAL_CLI_FILENAME}");
+    }
+    candidates.iter().find(|c| c.is_file()).cloned()
+}
+
+/// Résolution de l'exécutable du pont externe sur la machine réelle.
+fn resolve_external_cli(cfg: &ExternalSeparatorConfig) -> Option<PathBuf> {
+    resolve_external_cli_in(cfg, &external_auto_candidates())
+}
+
+/// Statut du pont externe (« Pont UVR6 »).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExternalSeparatorStatus {
+    pub available: bool,
+    pub cli_path: Option<String>,
+    pub model_name: Option<String>,
+}
+
+/// Statut du pont externe — jamais bloquant : un `UVR_CLI.exe` absent est un état NORMAL.
+#[tauri::command]
+pub fn get_external_separator_status() -> ExternalSeparatorStatus {
+    let cfg = external_config();
+    let cli = resolve_external_cli(&cfg);
+    ExternalSeparatorStatus {
+        available: cli.is_some(),
+        cli_path: cli.map(|p| p.to_string_lossy().into_owned()),
+        model_name: cfg.model_name.clone(),
+    }
+}
+
+/// Racine du cache externe : dossier FRÈRE de `stems-v7` et de `stems-studio` — jamais partagé.
+fn external_cache_root() -> PathBuf {
+    let base = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| ".".into());
+    Path::new(&base).join("AlcheMixII").join("stems-external")
+}
+fn external_stems_dir_for_sha(sha: &str) -> PathBuf {
+    external_cache_root().join(sha)
+}
+
+/// ALC-411 — construction PURE des arguments du pont externe : le morceau en entrée, le dossier de
+/// sortie isolé, la forme WAV demandée (PCM 16 bits), le stem unique `Vocals`, puis le modèle vocal
+/// configuré et enfin les arguments supplémentaires de l'utilisateur, ajoutés **tels quels**. Aucun
+/// passage par un shell : chaque argument est un élément de liste, jamais une ligne de commande.
+pub fn build_external_cli_args(
+    input_path: &Path,
+    output_dir: &Path,
+    cfg: &ExternalSeparatorConfig,
+) -> Vec<String> {
+    let mut args = vec![
+        input_path.to_string_lossy().into_owned(),
+        output_dir.to_string_lossy().into_owned(),
+        "--output_format=WAV".to_string(),
+        "--wav_type=PCM_16".to_string(),
+        "--single_stem=Vocals".to_string(),
+    ];
+    if let Some(m) = cfg.model_name.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        args.push(format!("--model_name={m}"));
+    }
+    for x in &cfg.extra_args {
+        let t = x.trim();
+        if !t.is_empty() {
+            args.push(t.to_string());
+        }
+    }
+    args
+}
+
+/// ALC-411 — repérage PURE de la voix dans un dossier de sortie externe : `vocals.wav` d'abord, puis
+/// tout `*.wav` dont le nom contient `vocal` (conventions `*vocal*.wav` / `*(Vocals)*.wav`, insensible
+/// à la casse), en **écartant** les dérivés non vocaux (`no_vocals`, `instrumental`, `karaoke`).
+/// Un niveau de sous-dossier est exploré (certaines versions d'UVR écrivent un dossier par stem).
+pub fn locate_external_vocal_wav(output_dir: &Path) -> Option<PathBuf> {
+    let mut dirs = vec![output_dir.to_path_buf()];
+    if let Ok(rd) = std::fs::read_dir(output_dir) {
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                dirs.push(p);
+            }
+        }
+    }
+    let mut exact: Option<PathBuf> = None;
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    for d in dirs {
+        let Ok(rd) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            let p = e.path();
+            if !p.is_file() {
+                continue;
+            }
+            let name = p
+                .file_name()
+                .map(|n| n.to_string_lossy().to_lowercase())
+                .unwrap_or_default();
+            if !name.ends_with(".wav") || name.contains("no_vocal") || name.contains("instrumental")
+                || name.contains("karaoke")
+            {
+                continue;
+            }
+            if name == "vocals.wav" {
+                exact = Some(p);
+            } else if name.contains("vocal") {
+                candidates.push(p);
+            }
+        }
+    }
+    exact.or_else(|| {
+        candidates.sort();
+        candidates.into_iter().next()
+    })
+}
+
+/// ALC-411 — normalisation PURE de la voix externe : longueur calée sur le morceau (troncature ou
+/// zéro-padding), valeurs non finies neutralisées, bornage `-1.0..=1.0`. Le moteur de mashup suppose
+/// des stems alignés sur le mix : un WAV externe plus court ou plus long ne doit pas décaler la voix.
+pub fn normalize_external_vocal(l: &[f32], r: &[f32], target_len: usize) -> (Vec<f32>, Vec<f32>) {
+    let n = l.len().min(r.len()).min(target_len);
+    let mut out_l = vec![0.0f32; target_len];
+    let mut out_r = vec![0.0f32; target_len];
+    for i in 0..n {
+        out_l[i] = if l[i].is_finite() { l[i].clamp(-1.0, 1.0) } else { 0.0 };
+        out_r[i] = if r[i].is_finite() { r[i].clamp(-1.0, 1.0) } else { 0.0 };
+    }
+    (out_l, out_r)
+}
+
+/// ALC-411 — garantit le cache HTDemucs standard (`stems-v7`) du morceau : séparation complète si elle
+/// manque (le cache standard est PARTAGÉ, jamais écrasé), sinon rien. Rend le mix décodé à 44,1 kHz,
+/// dont les passes suivantes (Mode Studio, pont externe) ont besoin pour la longueur et l'inférence.
+fn ensure_standard_cache(
+    source: &str,
+    std_dir: &Path,
+    on_progress: Option<&dyn Fn(f32)>,
+) -> Result<(Vec<f32>, Vec<f32>), Error> {
+    let (l0, r0, rate) = decode_planar(Path::new(source))?;
+    let (l, r) = resample_to_44100(&l0, &r0, rate);
+    if cached_stem_paths(std_dir, source).is_none() {
+        let reference_bpm = if l.is_empty() || l.len() != r.len() {
+            0.0
+        } else {
+            let mono: Vec<f32> = l.iter().zip(&r).map(|(a, b)| (a + b) * 0.5).collect();
+            crate::audio::bpm_of_mono(&mono)
+        };
+        run_separation(&l, &r, std_dir, on_progress, reference_bpm)?;
+    } else if let Some(cb) = on_progress {
+        cb(1.0);
+    }
+    Ok((l, r))
+}
+
+/// ALC-411 — exécution du pont externe : **jamais de shell**, `Command::new(cli)` + arguments typés,
+/// sorties redirigées vers un journal du dossier de travail (aucun blocage de tube possible), attente
+/// bornée par `timeout_secs` avec `try_wait`, et `kill()` propre à l'échéance. `None` = échec propre
+/// (spawn impossible, attente impossible, dépassement de délai) : l'appelant bascule alors en repli.
+fn run_external_separator(
+    cli: &Path,
+    args: &[String],
+    workdir: &Path,
+    log_path: &Path,
+    timeout_secs: u64,
+) -> Option<std::process::ExitStatus> {
+    let log = std::fs::File::create(log_path).ok()?;
+    let log2 = log.try_clone().ok()?;
+    let mut child = std::process::Command::new(cli)
+        .args(args)
+        .current_dir(workdir)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::from(log))
+        .stderr(std::process::Stdio::from(log2))
+        .spawn()
+        .ok()?;
+    let deadline =
+        std::time::Instant::now() + std::time::Duration::from_secs(timeout_secs.max(EXTERNAL_TIMEOUT_MIN));
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Some(status),
+            Ok(None) => {}
+            Err(_) => return None,
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            eprintln!(
+                "[stems] external separator fallback: dépassement du délai de {timeout_secs} s — processus interrompu"
+            );
+            return None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+/// Cache du pont externe déjà calculé pour ce fichier, sinon `None` — symétrique de
+/// [`check_cached_stems_studio`], sur le dossier `stems-external`.
+#[tauri::command]
+pub fn check_cached_stems_external(path: String) -> Option<StemPaths> {
+    let p = path.trim();
+    if p.is_empty() {
+        return None;
+    }
+    let Ok(sha) = sha256_hex_file(p) else {
+        return None;
+    };
+    cached_stem_paths_versioned(&external_stems_dir_for_sha(&sha), p, EXTERNAL_MODEL_VERSION)
+}
+
+/// ALC-411 — **pont externe** vers `UVR_CLI.exe` (UVR6 déjà installé par l'utilisateur) : la voix est
+/// déléguée aux modèles lourds du pont (BS-RoFormer / Mel-Band RoFormer), le socle instrumental
+/// (`drums` / `bass` / `other`) vient du cache HTDemucs standard partagé, et le résultat vit dans
+/// `stems-external\<sha256>\`. Chaque échec (exécutable absent, code retour non nul, délai dépassé,
+/// WAV vocal introuvable ou illisible) journalise sa raison et bascule **proprement** sur
+/// `separate_stems_studio` — qui contient elle-même le repli HTDemucs standard. AlcheMix II reste donc
+/// pleinement autonome, sans rien embarquer.
+#[tauri::command]
+pub async fn separate_stems_external(
+    path: String,
+    on_progress: tauri::ipc::Channel<f32>,
+) -> Result<StemPaths, Error> {
+    let p = path.trim().to_string();
+    if p.is_empty() {
+        return Err(Error::InvalidInput("Chemin audio requis pour le pont externe".into()));
+    }
+    let sha = sha256_hex_file(&p)?;
+    let ext_dir = external_stems_dir_for_sha(&sha);
+    if let Some(sp) = cached_stem_paths_versioned(&ext_dir, &p, EXTERNAL_MODEL_VERSION) {
+        return Ok(sp); // cache externe déjà calculé → retour immédiat
+    }
+    let cfg = external_config();
+    let Some(cli) = resolve_external_cli(&cfg) else {
+        eprintln!(
+            "[stems] external separator fallback: {EXTERNAL_CLI_FILENAME} introuvable — repli Mode Studio / HTDemucs standard"
+        );
+        return separate_stems_studio(p, on_progress).await;
+    };
+    let std_dir = stems_dir_for_sha(&sha);
+    let pl = p.clone();
+    let ed = ext_dir.clone();
+    let sd = std_dir.clone();
+    let cli_run = cli.clone();
+    let cfg_run = cfg.clone();
+    // `Channel` n'est pas `Copy` : le clone alimente la tâche bloquante, l'original reste au repli.
+    let ch = on_progress.clone();
+    let ran = tauri::async_runtime::spawn_blocking(move || -> Result<bool, Error> {
+        // 1) Socle instrumental : cache HTDemucs standard partagé (0.0..0.5 de la progression).
+        let cbp = |q: f32| {
+            let _ = ch.send(q * 0.5);
+        };
+        let (mix_l, _mix_r) = ensure_standard_cache(&pl, &sd, Some(&cbp))?;
+        let target_len = mix_l.len();
+        std::fs::create_dir_all(&ed)?;
+        // 2) Dossier de travail ISOLÉ, propre au morceau : ni le cache standard, ni le Studio n'y touchent.
+        let tmp = ed.join(EXTERNAL_TMP_DIR);
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp)?;
+        let args = build_external_cli_args(Path::new(&pl), &tmp, &cfg_run);
+        let log = tmp.join("uvr_cli.log");
+        let Some(status) = run_external_separator(&cli_run, &args, &tmp, &log, cfg_run.timeout_secs)
+        else {
+            eprintln!("[stems] external separator fallback: exécution impossible — {}", cli_run.display());
+            return Ok(false);
+        };
+        if !status.success() {
+            eprintln!(
+                "[stems] external separator fallback: code retour {} (journal {})",
+                status.code().map(|c| c.to_string()).unwrap_or_else(|| "inconnu".into()),
+                log.display()
+            );
+            return Ok(false);
+        }
+        let Some(found) = locate_external_vocal_wav(&tmp) else {
+            eprintln!(
+                "[stems] external separator fallback: aucun WAV vocal dans {}",
+                tmp.display()
+            );
+            return Ok(false);
+        };
+        let (vl, vr, rate) = match decode_planar(&found) {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!("[stems] external separator fallback: voix externe illisible ({e})");
+                return Ok(false);
+            }
+        };
+        let (vl, vr) = resample_to_44100(&vl, &vr, rate);
+        let (vl, vr) = normalize_external_vocal(&vl, &vr, target_len);
+        write_wav_stereo_i16(&ed.join("vocals.wav"), &vl, &vr, OUTPUT_RATE)?;
+        // 3) Le reste du socle est IDENTIQUE au cache standard (mêmes WAV, copiés).
+        for n in ["drums", "bass", "other"] {
+            std::fs::copy(sd.join(format!("{n}.wav")), ed.join(format!("{n}.wav")))?;
+        }
+        if std::fs::copy(sd.join(STEMS_META_FILENAME), ed.join(STEMS_META_FILENAME)).is_err() {
+            let _ = ensure_stems_meta(&ed, 0.0);
+        }
+        let _ = ch.send(1.0);
+        Ok(true)
+    })
+    .await
+    .map_err(|e| Error::OnnxInference(format!("tâche externe interrompue : {e}")))?;
+    if !ran? {
+        // Repli non bloquant : Mode Studio (ALC-409/410), qui contient lui-même le repli HTDemucs.
+        return separate_stems_studio(p, on_progress).await;
+    }
+    // Succès : le dossier de travail isolé (et son journal) n'a plus d'utilité.
+    let _ = std::fs::remove_dir_all(ext_dir.join(EXTERNAL_TMP_DIR));
+    cached_stem_paths_versioned(&ext_dir, &p, EXTERNAL_MODEL_VERSION)
+        .ok_or_else(|| Error::OnnxInference("échec du pont externe (aucun WAV)".into()))
 }
 
 #[cfg(test)]
@@ -1264,8 +2629,8 @@ mod tests {
         }
         bands
     }
-    // (Le test de diagnostic ALC-179-1 a été exécuté puis retiré après capture des faits —
-    //  voir project-tracker/journals.json. Le gate acoustique strict est ci-dessus.)
+    // (Le test de diagnostic ALC-179-1 a été exécuté puis retiré après capture des faits.
+    //  Le gate acoustique strict est ci-dessus.)
 
     /// ALC-180-1 : diagnostic de FIDÉLITÉ — somme des 4 WAV générés vs signal d'entrée.
     /// Lit le PCM i16 brut des WAV, somme les 4 stems par canal, compare au signal original
@@ -1580,5 +2945,828 @@ mod tests_alc319_meta {
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════
+// ALC-409 — tests du « Mode Studio » MDX-Net : lois spectrales PURES, cache isolé, repli sûr.
+// Aucun fichier `.onnx` requis : les tests n'exercent que la STFT/iSTFT, les chemins de cache et les
+// contrats de configuration/statut (l'inférence réelle reste hors de portée d'un test unitaire).
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════
+#[cfg(test)]
+mod tests_alc409_mdx {
+    use super::*;
+
+    /// Signal stéréo synthétique déterministe : deux sinusoïdes + un soupçon de « bruit » reproductible.
+    fn synth_stereo(len: usize) -> (Vec<f32>, Vec<f32>) {
+        let mut l = Vec::with_capacity(len);
+        let mut r = Vec::with_capacity(len);
+        let mut seed = 0x2545_F491u32;
+        for i in 0..len {
+            let t = i as f32 / 44_100.0;
+            let a = (2.0 * std::f32::consts::PI * 220.0 * t).sin() * 0.4;
+            let b = (2.0 * std::f32::consts::PI * 440.0 * t).sin() * 0.3;
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let n = ((seed >> 8) as f32 / 16_777_216.0 - 0.5) * 0.02;
+            l.push(a + n);
+            r.push(b + n * 0.5);
+        }
+        (l, r)
+    }
+
+    fn rms(v: &[f32], from: usize, to: usize) -> f64 {
+        let n = to.min(v.len()).saturating_sub(from);
+        if n == 0 {
+            return 0.0;
+        }
+        let s: f64 = v[from..from + n].iter().map(|x| (*x as f64) * (*x as f64)).sum();
+        (s / n as f64).sqrt()
+    }
+
+    fn rms_err(a: &[f32], b: &[f32], from: usize, to: usize) -> f64 {
+        let n = to.min(a.len()).min(b.len()).saturating_sub(from);
+        if n == 0 {
+            return 0.0;
+        }
+        let s: f64 = (from..from + n)
+            .map(|i| {
+                let d = (a[i] - b[i]) as f64;
+                d * d
+            })
+            .sum();
+        (s / n as f64).sqrt()
+    }
+
+    /// ALC-409 — le round-trip pur `stft_to_mdx_tensor` → `mdx_tensor_to_stereo` reconstruit le signal
+    /// à la longueur EXACTE près, avec une erreur RMS négligeable (fenêtre de Hann COLA + division par
+    /// la somme des fenêtres au carré).
+    #[test]
+    fn alc409_stft_istft_roundtrip_is_negligible_and_keeps_exact_length() {
+        // Config réduite (la loi est identique) : le test reste rapide sans rien changer au contrat.
+        let cfg = MdxModelConfig {
+            n_fft: 1024,
+            hop_length: 256,
+            dim_f: 512,
+            dim_t: 64,
+            compensate: 1.0,
+            ensemble_mdx_weight: MDX_ENSEMBLE_DEFAULT_WEIGHT,
+        };
+        let (l, r) = synth_stereo(16_384); // = dim_t × hop : les trames couvrent EXACTEMENT le signal
+        let tensor = stft_to_mdx_tensor(&l, &r, &cfg);
+        assert_eq!(tensor.len(), 4 * 512 * 64, "tenseur [1,4,dim_f,dim_t]");
+        // Plan 0 = partie réelle de L ; plan 1 = son imaginaire ; plans 2/3 = R.
+        assert!(
+            tensor[..512 * 64].iter().any(|v| *v != 0.0),
+            "le plan réel de L porte du signal"
+        );
+
+        let (rl, rr) = mdx_tensor_to_stereo(&tensor, &cfg, l.len());
+        assert_eq!(rl.len(), l.len(), "longueur exacte préservée (L)");
+        assert_eq!(rr.len(), r.len(), "longueur exacte préservée (R)");
+
+        // Intérieur du signal : c'est le contrat RÉEL (les bords d'une fenêtre de Hann symétrique sont
+        // mal conditionnés par construction — la division y amplifierait le bruit numérique de la FFT).
+        let (from, to) = (cfg.n_fft, l.len() - cfg.n_fft);
+        let e_l = rms_err(&rl, &l, from, to);
+        let e_r = rms_err(&rr, &r, from, to);
+        let ref_l = rms(&l, from, to);
+        assert!(e_l < 1e-4, "erreur RMS intérieure L négligeable : {e_l} (référence {ref_l})");
+        assert!(e_r < 1e-4, "erreur RMS intérieure R négligeable : {e_r}");
+        assert!(e_l < ref_l * 1e-3, "erreur relative < 0,1 % : {e_l} / {ref_l}");
+        // Aucune AMPLIFICATION numérique aux bords : le seuil relatif de normalisation borne la sortie.
+        let peak_in = l.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+        let peak_out = rl.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+        assert!(
+            peak_out <= peak_in * 1.5,
+            "pas d'explosion numérique aux bords : crête {peak_out} vs entrée {peak_in}"
+        );
+        // Sur le signal entier, seule la bordure d'une fenêtre isolée est perdue — majorée par
+        // √(2·n_fft / N) × l'amplitude RMS du signal (perte de bord, pas dégradation du signal).
+        let full = rms_err(&rl, &l, 0, l.len());
+        let edge_bound = ref_l * (2.0 * cfg.n_fft as f64 / l.len() as f64).sqrt() * 1.2;
+        assert!(
+            full < edge_bound,
+            "erreur RMS globale dans la borne de bord ({full} < {edge_bound})"
+        );
+
+        // `compensate` est bien appliqué en sortie (facteur exact sur l'intérieur).
+        let boosted = MdxModelConfig {
+            compensate: 1.035,
+            ..cfg
+        };
+        let (bl, _) = mdx_tensor_to_stereo(&tensor, &boosted, l.len());
+        let ratio = rms(&bl, from, to) / ref_l.max(1e-9);
+        assert!((ratio - 1.035).abs() < 1e-3, "compensation 1.035 appliquée : {ratio}");
+
+        // Zéro-padding : une piste plus courte que `dim_t × hop` reste traitée sans panique.
+        let (sl, sr) = synth_stereo(300);
+        let short = stft_to_mdx_tensor(&sl, &sr, &cfg);
+        assert_eq!(short.len(), tensor.len(), "trames manquantes zéro-paddées");
+        let (ol, orr) = mdx_tensor_to_stereo(&short, &cfg, sl.len());
+        assert_eq!((ol.len(), orr.len()), (300, 300));
+    }
+
+    /// ALC-409 — le cache du Mode Studio est STRICTEMENT séparé du cache HTDemucs standard, pour un
+    /// même hash SHA-256 : ni écrasement, ni invalidation croisée.
+    #[test]
+    fn alc409_studio_cache_is_strictly_separated_from_standard() {
+        let sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        let std = stems_dir_for_sha(sha);
+        let studio = studio_stems_dir_for_sha(sha);
+        assert_ne!(std, studio, "deux dossiers distincts pour le même morceau");
+        assert_eq!(std.file_name().unwrap(), sha);
+        assert_eq!(studio.file_name().unwrap(), sha, "même hash, racine différente");
+        assert_eq!(
+            std.parent().unwrap().file_name().unwrap(),
+            "stems-v7",
+            "cache HTDemucs standard inchangé"
+        );
+        assert_eq!(
+            studio.parent().unwrap().file_name().unwrap(),
+            "stems-studio",
+            "cache Studio isolé"
+        );
+        assert!(!studio.starts_with(&std), "le Studio n'est jamais un sous-dossier du standard");
+        assert!(!std.starts_with(&studio));
+        assert_ne!(STUDIO_MODEL_VERSION, "htdemucs-4s-onnx", "versions de modèle distinctes");
+
+        // Un cache Studio vide n'est JAMAIS confondu avec un cache standard valide.
+        let dir = std::env::temp_dir().join(format!("alchemix_mdx_cache_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(cached_stem_paths_versioned(&dir, "x.wav", STUDIO_MODEL_VERSION).is_none());
+        for n in ["vocals", "drums", "bass", "other"] {
+            std::fs::write(dir.join(format!("{n}.wav")), vec![0u8; 64]).unwrap();
+        }
+        let sp = cached_stem_paths_versioned(&dir, "x.wav", STUDIO_MODEL_VERSION)
+            .expect("4 WAV non vides → cache Studio valide");
+        assert_eq!(sp.model_version, STUDIO_MODEL_VERSION);
+        assert_eq!(sp.vocals, dir.join("vocals.wav").to_string_lossy());
+        assert_eq!(sp.source_path, "x.wav");
+        // Le même dossier lu comme cache STANDARD porte une autre version de modèle.
+        let as_std = cached_stem_paths_versioned(&dir, "x.wav", "htdemucs-4s-onnx").unwrap();
+        assert_ne!(as_std.model_version, sp.model_version);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ALC-409 — le statut du modèle est sûr (aucune panique, chemins cohérents) et la configuration
+    /// retombe sur les défauts standards MDX-Net quand le sidecar est absent, partiel ou illisible.
+    #[test]
+    fn alc409_status_is_safe_and_config_falls_back_to_standard_defaults() {
+        let status = get_mdx_vocal_status();
+        assert!(
+            status.model_path.ends_with("mdx_vocal.onnx"),
+            "chemin canonique du modèle : {}",
+            status.model_path
+        );
+        let path = PathBuf::from(&status.model_path);
+        assert_eq!(path.parent().unwrap().file_name().unwrap(), "models");
+        assert_eq!(
+            status.installed,
+            path.exists() && status.model_size_bytes > 0,
+            "installed suit la présence réelle du fichier"
+        );
+        if !status.installed {
+            assert_eq!(status.model_size_bytes, 0);
+            assert!(!mdx_model_available());
+        }
+
+        let dir = std::env::temp_dir().join(format!("alchemix_mdx_cfg_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // 1. Sidecar absent → défauts standards complets.
+        let d = mdx_config_from(&dir);
+        assert_eq!(d, MdxModelConfig::default());
+        assert_eq!((d.n_fft, d.hop_length, d.dim_f, d.dim_t), (6_144, 1_024, 3_072, 256));
+        assert!((d.compensate - 1.035).abs() < 1e-6);
+
+        // 2. Sidecar complet → valeurs lues.
+        std::fs::write(
+            dir.join(MDX_SIDECAR_FILENAME),
+            br#"{"n_fft":4096,"hop_length":512,"dim_f":2048,"dim_t":128,"compensate":1.02}"#,
+        )
+        .unwrap();
+        let c = mdx_config_from(&dir);
+        assert_eq!((c.n_fft, c.hop_length, c.dim_f, c.dim_t), (4_096, 512, 2_048, 128));
+        assert!((c.compensate - 1.02).abs() < 1e-6);
+
+        // 3. Sidecar partiel / aberrant → chaque valeur inutilisable retombe sur son défaut.
+        std::fs::write(
+            dir.join(MDX_SIDECAR_FILENAME),
+            br#"{"n_fft":0,"hop_length":512,"dim_f":99999,"compensate":-1}"#,
+        )
+        .unwrap();
+        let a = mdx_config_from(&dir);
+        assert_eq!(a.n_fft, 6_144, "n_fft nul écarté → défaut");
+        assert_eq!(a.hop_length, 512, "valeur saine conservée");
+        assert_eq!(a.dim_f, 3_072, "dim_f > n_fft/2 ramené à la borne de Nyquist");
+        assert!((a.compensate - 1.035).abs() < 1e-6, "compensate négatif écarté");
+
+        // 4. JSON illisible → défauts complets, jamais de panique.
+        std::fs::write(dir.join(MDX_SIDECAR_FILENAME), b"{ ceci n'est pas du json").unwrap();
+        assert_eq!(mdx_config_from(&dir), MdxModelConfig::default());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ALC-409 — sans `mdx_vocal.onnx`, l'ouverture de session échoue PROPREMENT (message explicite,
+    /// aucune panique) : c'est le contrat qui autorise le repli HTDemucs standard non bloquant.
+    #[test]
+    fn alc409_absent_model_yields_clean_error_and_fallback_contract() {
+        if mdx_model_available() {
+            return; // modèle installé sur cette machine : le contrat d'absence n'est pas testable ici
+        }
+        let err = build_mdx_session().expect_err("modèle absent → Err, jamais de panique");
+        let msg = err.to_string();
+        assert!(msg.contains("mdx_vocal.onnx"), "{msg}");
+        assert!(msg.contains("absent"), "{msg}");
+        assert!(
+            msg.contains("repli HTDemucs"),
+            "le message annonce le repli : {msg}"
+        );
+        assert!(!get_mdx_vocal_status().installed);
+        // Le statut reste interrogeable et cohérent APRÈS l'échec (aucun état corrompu).
+        let again = get_mdx_vocal_status();
+        assert!(!again.installed && again.model_size_bytes == 0);
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════
+// ALC-410 — tests de l'ensembling spectral pondéré (Étape 3, inspirée de l'*Ensembling* d'UVR6).
+// Aucun fichier `.onnx` requis : seule la loi PURE `ensemble_vocals_weighted` est exercée, plus la
+// lecture du poids dans le sidecar. Les fréquences de test sont choisies SUR UN BIN de la STFT
+// d'ensembling (`bin × 44100 / 2048`) pour que la mesure DFT soit sans fuite spectrale.
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════
+#[cfg(test)]
+mod tests_alc410_ensemble {
+    use super::*;
+
+    const RATE: f64 = OUTPUT_RATE as f64;
+    /// Fréquence exactement sur un bin de la STFT d'ensembling (`n_fft = 2048`).
+    fn bin_freq(bin: usize) -> f64 {
+        bin as f64 * RATE / ENSEMBLE_FFT as f64
+    }
+    /// Sinusoïde déterministe de fréquence exactement sur un bin.
+    fn tone(freq: f64, amp: f32, len: usize) -> Vec<f32> {
+        (0..len)
+            .map(|i| amp * (2.0 * std::f64::consts::PI * freq * i as f64 / RATE).sin() as f32)
+            .collect()
+    }
+    /// Amplitude (crête) de la composante `freq` d'un signal — DFT directe en f64, sans fuite.
+    fn dft_mag(x: &[f32], freq: f64) -> f64 {
+        let (mut re, mut im) = (0.0f64, 0.0f64);
+        for (i, v) in x.iter().enumerate() {
+            let ph = 2.0 * std::f64::consts::PI * freq * i as f64 / RATE;
+            re += *v as f64 * ph.cos();
+            im -= *v as f64 * ph.sin();
+        }
+        2.0 * (re * re + im * im).sqrt() / x.len() as f64
+    }
+    /// Intérieur du signal : hors des bords mal conditionnés d'une fenêtre de Hann.
+    fn interior(x: &[f32]) -> &[f32] {
+        &x[ENSEMBLE_FFT..x.len() - ENSEMBLE_FFT]
+    }
+
+    /// ALC-410 — les poids dégénérés restituent EXACTEMENT le modèle correspondant (aucune FFT, aucune
+    /// altération d'échantillon) : `1.0` → MDX-Net pur, `0.0` → HTDemucs pur.
+    #[test]
+    fn alc410_degenerate_weights_restore_each_model_exactly() {
+        let len = 5_000;
+        let ht_l = tone(bin_freq(16), 0.5, len);
+        let ht_r = tone(bin_freq(18), 0.4, len);
+        let mdx_l = tone(bin_freq(20), 0.3, len);
+        let mdx_r = tone(bin_freq(22), 0.2, len);
+
+        let (l1, r1) = ensemble_vocals_weighted(&ht_l, &ht_r, &mdx_l, &mdx_r, 1.0);
+        assert_eq!(l1, mdx_l, "poids 1.0 → MDX-Net pur, échantillon pour échantillon");
+        assert_eq!(r1, mdx_r, "poids 1.0 → MDX-Net pur (canal R)");
+
+        let (l0, r0) = ensemble_vocals_weighted(&ht_l, &ht_r, &mdx_l, &mdx_r, 0.0);
+        assert_eq!(l0, ht_l, "poids 0.0 → HTDemucs pur, échantillon pour échantillon");
+        assert_eq!(r0, ht_r, "poids 0.0 → HTDemucs pur (canal R)");
+
+        // Un poids non fini retombe sur le défaut (0.70) au lieu de propager un NaN.
+        let (lf, rf) = ensemble_vocals_weighted(&ht_l, &ht_r, &mdx_l, &mdx_r, f32::NAN);
+        assert_eq!(lf.len(), len);
+        assert!(lf.iter().all(|v| v.is_finite()) && rf.iter().all(|v| v.is_finite()));
+        // Poids hors bornes : bornés, jamais rejetés.
+        assert_eq!(ensemble_vocals_weighted(&ht_l, &ht_r, &mdx_l, &mdx_r, 4.0).0, mdx_l);
+        assert_eq!(ensemble_vocals_weighted(&ht_l, &ht_r, &mdx_l, &mdx_r, -3.0).0, ht_l);
+    }
+
+    /// ALC-410 — le cœur du contrat : à `0.70`, une composante de **fuite** (bleed) présente seulement
+    /// dans HTDemucs est nettement atténuée (≈ 30 % conservés), tandis qu'un **formant commun** aux deux
+    /// modèles est préservé (la phase du modèle dominant évite tout « flanger »).
+    #[test]
+    fn alc410_ensemble_70_30_attenuates_ht_bleed_and_keeps_common_formant() {
+        let len = 32_768;
+        let f_formant = bin_freq(16); // ≈ 344,5 Hz — présent dans les DEUX modèles
+        let f_bleed = bin_freq(372); // ≈ 8 010,4 Hz — fuite du SEUL HTDemucs
+
+        let formant_ht = tone(f_formant, 0.5, len);
+        let bleed_ht = tone(f_bleed, 0.4, len);
+        let ht: Vec<f32> = formant_ht.iter().zip(&bleed_ht).map(|(a, b)| a + b).collect();
+        let mdx = formant_ht.clone(); // même formant, même phase, aucune fuite à 8 kHz
+
+        let (ol, orr) = ensemble_vocals_weighted(&ht, &ht, &mdx, &mdx, 0.70);
+        assert_eq!(ol.len(), len, "longueur conservée");
+        assert_eq!(orr.len(), len);
+
+        let formant_ref = dft_mag(interior(&mdx), f_formant);
+        let bleed_ref = dft_mag(interior(&ht), f_bleed);
+        let formant_out = dft_mag(interior(&ol), f_formant);
+        let bleed_out = dft_mag(interior(&ol), f_bleed);
+        println!(
+            "[ALC-410] formant {f_formant:.1} Hz : MDX {formant_ref:.5} → ensemble {formant_out:.5} \
+             ({:.1} %) | fuite {f_bleed:.1} Hz : HT {bleed_ref:.5} → ensemble {bleed_out:.5} \
+             ({:.1} % conservés)",
+            formant_out / formant_ref.max(1e-12) * 100.0,
+            bleed_out / bleed_ref.max(1e-12) * 100.0
+        );
+
+        // Formant commun : préservé (le poids ne l'atténue pas, il est dans les deux modèles).
+        assert!(
+            formant_out >= 0.90 * formant_ref,
+            "formant commun préservé : {formant_out} vs référence {formant_ref}"
+        );
+        assert!(
+            formant_out <= 1.10 * formant_ref,
+            "formant commun non gonflé : {formant_out} vs référence {formant_ref}"
+        );
+        // Fuite HTDemucs seule : atténuée d'environ 70 % (30 % conservés), bornée des deux côtés.
+        let ratio = bleed_out / bleed_ref.max(1e-12);
+        assert!(
+            ratio <= 0.45,
+            "fuite 8 kHz nettement atténuée : ratio {ratio} (sortie {bleed_out}, HT {bleed_ref})"
+        );
+        assert!(
+            ratio >= 0.15,
+            "fuite 8 kHz bien dosée (≈ 30 %), pas annulée : ratio {ratio}"
+        );
+        // Et la fuite résiduelle reste très en dessous du formant.
+        assert!(
+            bleed_out < 0.5 * formant_out,
+            "fuite résiduelle dominée par le formant : {bleed_out} vs {formant_out}"
+        );
+
+        // Symétrie des canaux : la loi est identique à gauche et à droite.
+        assert_eq!(ol, orr, "canaux identiques en entrée → sorties identiques");
+    }
+
+    /// ALC-410 — longueur stéréo exacte, sortie toujours finie et bornée `-1.0..=1.0`, y compris sur des
+    /// entrées corrompues (NaN / ±Inf) ou de longueurs différentes.
+    #[test]
+    fn alc410_lengths_preserved_and_output_always_finite_bounded() {
+        let len_ht = 5_000;
+        let len_mdx = 4_000;
+        let ht = tone(bin_freq(16), 0.6, len_ht);
+        let mdx = tone(bin_freq(16), 0.6, len_mdx);
+
+        for w in [0.25f32, 0.49, 0.5, 0.70, 0.99] {
+            let (l, r) = ensemble_vocals_weighted(&ht, &ht, &mdx, &mdx, w);
+            assert_eq!(l.len(), len_mdx, "longueur commune = min(HT, MDX) (poids {w})");
+            assert_eq!(r.len(), len_mdx);
+            assert!(
+                l.iter().chain(r.iter()).all(|v| v.is_finite()),
+                "aucun NaN/Inf (poids {w})"
+            );
+            assert!(
+                l.iter().chain(r.iter()).all(|v| v.abs() <= 1.0),
+                "bornage -1.0..=1.0 (poids {w})"
+            );
+        }
+
+        // Entrées corrompues : la sortie reste finie et bornée (les trames fautives sont neutralisées).
+        let mut ht_bad = ht.clone();
+        let mut mdx_bad = mdx.clone();
+        ht_bad[100] = f32::NAN;
+        ht_bad[300] = f32::NEG_INFINITY;
+        mdx_bad[200] = f32::INFINITY;
+        let (l, r) = ensemble_vocals_weighted(&ht_bad, &ht_bad, &mdx_bad, &mdx_bad, 0.70);
+        assert_eq!(l.len(), len_mdx);
+        assert!(
+            l.iter().chain(r.iter()).all(|v| v.is_finite() && v.abs() <= 1.0),
+            "entrées NaN/Inf → sortie finie et bornée"
+        );
+
+        // Signal saturant : le bornage s'applique réellement.
+        let loud = vec![3.0f32; 8_192];
+        let (l, _) = ensemble_vocals_weighted(&loud, &loud, &loud, &loud, 0.70);
+        assert!(l.iter().all(|v| *v <= 1.0 && *v >= -1.0), "pleine échelle respectée");
+
+        // Piste vide : aucune panique.
+        let (e1, e2) = ensemble_vocals_weighted(&[], &[], &[], &[], 0.70);
+        assert!(e1.is_empty() && e2.is_empty());
+    }
+
+    /// ALC-410 — le poids d'ensembling se lit dans `mdx_vocal.json`, borné strictement dans `0.0..=1.0`,
+    /// et toute valeur inutilisable laisse le défaut `0.70` intact.
+    #[test]
+    fn alc410_sidecar_weight_is_read_and_clamped() {
+        let dir = std::env::temp_dir().join(format!("alchemix_ens_cfg_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // Sidecar absent → défaut.
+        assert_eq!(mdx_config_from(&dir).ensemble_mdx_weight, MDX_ENSEMBLE_DEFAULT_WEIGHT);
+        assert!((MDX_ENSEMBLE_DEFAULT_WEIGHT - 0.70).abs() < 1e-6);
+
+        let write = |body: &str| std::fs::write(dir.join(MDX_SIDECAR_FILENAME), body).unwrap();
+        write(r#"{"ensemble_mdx_weight":0.35}"#);
+        assert!((mdx_config_from(&dir).ensemble_mdx_weight - 0.35).abs() < 1e-6);
+        write(r#"{"ensemble_mdx_weight":1.0}"#);
+        assert!((mdx_config_from(&dir).ensemble_mdx_weight - 1.0).abs() < 1e-6);
+        write(r#"{"ensemble_mdx_weight":1.7}"#);
+        assert!((mdx_config_from(&dir).ensemble_mdx_weight - 1.0).abs() < 1e-6, "borné à 1.0");
+        write(r#"{"ensemble_mdx_weight":-0.2}"#);
+        assert!((mdx_config_from(&dir).ensemble_mdx_weight).abs() < 1e-6, "borné à 0.0");
+        write(r#"{"ensemble_mdx_weight":"abc"}"#);
+        assert!((mdx_config_from(&dir).ensemble_mdx_weight - 0.70).abs() < 1e-6, "type invalide → défaut");
+        write(r#"{"n_fft":4096,"ensemble_mdx_weight":0.5}"#);
+        let c = mdx_config_from(&dir);
+        assert_eq!(c.n_fft, 4_096, "les autres clés du sidecar restent lues");
+        assert!((c.ensemble_mdx_weight - 0.5).abs() < 1e-6);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════
+// ALC-411 — tests du pont externe (Étape 4 : UVR_CLI.exe).
+// Aucun `UVR_CLI.exe` n'est requis : les tests n'exercent que la configuration, la construction d'arguments,
+// le repérage des sorties, la normalisation de la voix, l'isolation des caches et la sûreté du statut.
+// Le processus externe lui-même n'est JAMAIS lancé par un test.
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════
+#[cfg(test)]
+mod tests_alc411_external {
+    use super::*;
+
+    fn tmpdir(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("alchemix_ext_{tag}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// ALC-411 — la configuration du pont est 100 % optionnelle : défauts propres, `timeout_secs`
+    /// borné dans `30..=1800`, chaînes vides neutralisées, JSON illisible sans conséquence.
+    #[test]
+    fn alc411_external_config_defaults_and_timeout_clamping() {
+        let d = ExternalSeparatorConfig::default();
+        assert_eq!(d.cli_path, None);
+        assert_eq!(d.model_name, None);
+        assert_eq!(d.timeout_secs, 600);
+        assert!(d.extra_args.is_empty());
+        assert_eq!(EXTERNAL_TIMEOUT_MIN, 30);
+        assert_eq!(EXTERNAL_TIMEOUT_MAX, 1_800);
+
+        // Bornage du délai.
+        for (raw, expected) in [
+            (0u64, 30u64),
+            (5, 30),
+            (29, 30),
+            (30, 30),
+            (900, 900),
+            (1_800, 1_800),
+            (4_000, 1_800),
+            (u64::MAX, 1_800),
+        ] {
+            let c = ExternalSeparatorConfig {
+                timeout_secs: raw,
+                ..Default::default()
+            }
+            .normalized();
+            assert_eq!(c.timeout_secs, expected, "timeout {raw} → {expected}");
+        }
+
+        // Nettoyage des chaînes et des arguments.
+        let c = ExternalSeparatorConfig {
+            cli_path: Some("   ".into()),
+            model_name: Some("  BS-Roformer-Viperx-1297.ckpt  ".into()),
+            timeout_secs: 600,
+            extra_args: vec!["  ".into(), "--extra_flag".into(), String::new()],
+        }
+        .normalized();
+        assert_eq!(c.cli_path, None, "chemin vide → None");
+        assert_eq!(c.model_name.as_deref(), Some("BS-Roformer-Viperx-1297.ckpt"));
+        assert_eq!(c.extra_args, vec!["--extra_flag".to_string()]);
+        // Nettoyage idempotent.
+        assert_eq!(c.clone().normalized(), c);
+
+        // Lecture du fichier : absent → défauts ; illisible → défauts ; complet → valeurs lues.
+        let dir = tmpdir("cfg");
+        assert_eq!(external_config_from(&dir), ExternalSeparatorConfig::default());
+        std::fs::write(dir.join(EXTERNAL_CONFIG_FILENAME), b"{ pas du json").unwrap();
+        assert_eq!(external_config_from(&dir), ExternalSeparatorConfig::default());
+        std::fs::write(
+            dir.join(EXTERNAL_CONFIG_FILENAME),
+            br#"{"cli_path":"C:\\UVR\\UVR_CLI.exe","model_name":"MelBand Roformer","timeout_secs":5,"extra_args":["--a"]}"#,
+        )
+        .unwrap();
+        let c = external_config_from(&dir);
+        assert_eq!(c.cli_path.as_deref(), Some("C:\\UVR\\UVR_CLI.exe"));
+        assert_eq!(c.model_name.as_deref(), Some("MelBand Roformer"));
+        assert_eq!(c.timeout_secs, 30, "délai borné depuis le fichier");
+        assert_eq!(c.extra_args, vec!["--a".to_string()]);
+        // Les clés camelCase sont acceptées (tolérance du fichier, comme les autres sidecars).
+        std::fs::write(
+            dir.join(EXTERNAL_CONFIG_FILENAME),
+            br#"{"cliPath":"D:\\UVR\\UVR_CLI.exe","modelName":"BS-RoFormer","timeoutSecs":1200,"extraArgs":["--x","--y"]}"#,
+        )
+        .unwrap();
+        let c = external_config_from(&dir);
+        assert_eq!(c.cli_path.as_deref(), Some("D:\\UVR\\UVR_CLI.exe"));
+        assert_eq!(c.model_name.as_deref(), Some("BS-RoFormer"));
+        assert_eq!(c.timeout_secs, 1_200);
+        assert_eq!(c.extra_args.len(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ALC-411 — arguments typés (jamais de ligne de commande) et repérage insensible à la casse du WAV
+    /// vocal, qui doit écarter les dérivés non vocaux, plus la normalisation de la voix externe.
+    #[test]
+    fn alc411_cli_args_and_vocal_wav_detection() {
+        let input = Path::new("C:/musique/titre source.wav");
+        let out = Path::new("C:/cache/uvr-run");
+        let base = ExternalSeparatorConfig::default();
+        let a = build_external_cli_args(input, out, &base);
+        assert_eq!(a[0], "C:/musique/titre source.wav", "morceau en premier positionnel");
+        assert_eq!(a[1], "C:/cache/uvr-run", "dossier de sortie isolé en second positionnel");
+        assert!(a.contains(&"--output_format=WAV".to_string()));
+        assert!(a.contains(&"--wav_type=PCM_16".to_string()));
+        assert!(a.contains(&"--single_stem=Vocals".to_string()));
+        assert!(!a.iter().any(|x| x.starts_with("--model_name")), "aucun modèle configuré → pas d'option");
+
+        let with_model = ExternalSeparatorConfig {
+            model_name: Some("BS-Roformer-Viperx-1297.ckpt".into()),
+            extra_args: vec!["--extra_a".into(), "--extra_b".into()],
+            ..Default::default()
+        }
+        .normalized();
+        let a2 = build_external_cli_args(input, out, &with_model);
+        assert!(a2.contains(&"--model_name=BS-Roformer-Viperx-1297.ckpt".to_string()));
+        // Les arguments supplémentaires sont ajoutés tels quels, APRÈS les arguments du pont.
+        let pos_a = a2.iter().position(|x| x == "--extra_a").unwrap();
+        let pos_b = a2.iter().position(|x| x == "--extra_b").unwrap();
+        assert!(pos_a < pos_b && pos_b >= 5, "arguments utilisateur en fin de liste");
+        // Aucun argument n'est concaténé en une seule chaîne (pas de shell).
+        assert!(a2.iter().all(|x| !x.contains("&&") && !x.contains("|")));
+
+        // Repérage du WAV vocal.
+        let dir = tmpdir("wav");
+        std::fs::write(dir.join("other.wav"), b"x").unwrap();
+        assert!(locate_external_vocal_wav(&dir).is_none(), "aucun WAV vocal → None");
+        std::fs::write(dir.join("no_vocals.wav"), b"x").unwrap();
+        assert!(
+            locate_external_vocal_wav(&dir).is_none(),
+            "« no_vocals » est un dérivé NON vocal → écarté"
+        );
+        std::fs::write(dir.join("instrumental.wav"), b"x").unwrap();
+        std::fs::write(dir.join("Track_(Vocals).WAV"), b"x").unwrap();
+        let found = locate_external_vocal_wav(&dir).expect("convention (Vocals) détectée, casse ignorée");
+        assert_eq!(found.file_name().unwrap(), "Track_(Vocals).WAV");
+        // `vocals.wav` prime sur toute autre convention.
+        std::fs::write(dir.join("Vocals.wav"), b"x").unwrap();
+        let found = locate_external_vocal_wav(&dir).unwrap();
+        assert_eq!(found.file_name().unwrap(), "Vocals.wav", "vocals.wav prioritaire");
+        // Un dossier par stem est exploré aussi.
+        let sub = tmpdir("wavsub");
+        std::fs::create_dir_all(sub.join("vocals")).unwrap();
+        std::fs::write(sub.join("vocals").join("vocals_vocals.wav"), b"x").unwrap();
+        std::fs::write(sub.join("drums.wav"), b"x").unwrap();
+        assert!(locate_external_vocal_wav(&sub).is_some(), "sous-dossier exploré");
+
+        // Normalisation : longueur calée sur le morceau, valeurs non finies neutralisées, bornage.
+        let l = vec![0.5f32, f32::NAN, 3.0, -2.0];
+        let r = vec![0.25f32, 0.25, 0.25, 0.25];
+        let (ol, orr) = normalize_external_vocal(&l, &r, 3);
+        assert_eq!(ol.len(), 3, "troncature à la longueur du morceau");
+        assert_eq!(ol[0], 0.5);
+        assert_eq!(ol[1], 0.0, "NaN neutralisé");
+        assert_eq!(ol[2], 1.0, "bornage à la pleine échelle");
+        assert_eq!(orr, vec![0.25f32, 0.25, 0.25]);
+        let (ol2, orr2) = normalize_external_vocal(&l, &r, 6);
+        assert_eq!((ol2.len(), orr2.len()), (6, 6), "zéro-padding au-delà de la source");
+        assert_eq!(&ol2[4..], &[0.0f32, 0.0]);
+        let (ol3, orr3) = normalize_external_vocal(&l, &r, 0);
+        assert!(ol3.is_empty() && orr3.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&sub);
+    }
+
+    /// ALC-411 — les TROIS caches (`stems-v7`, `stems-studio`, `stems-external`) sont strictement isolés
+    /// pour un même SHA-256, et le statut du pont est sûr (jamais de panique, `available` cohérent).
+    #[test]
+    fn alc411_three_caches_are_separated_and_status_is_safe() {
+        let sha = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+        let standard = stems_dir_for_sha(sha);
+        let studio = studio_stems_dir_for_sha(sha);
+        let external = external_stems_dir_for_sha(sha);
+        for (a, b) in [(&standard, &studio), (&standard, &external), (&studio, &external)] {
+            assert_ne!(a, b, "dossiers distincts pour le même morceau");
+            assert!(!a.starts_with(b) && !b.starts_with(a), "aucun dossier imbriqué");
+        }
+        assert_eq!(standard.parent().unwrap().file_name().unwrap(), "stems-v7");
+        assert_eq!(studio.parent().unwrap().file_name().unwrap(), "stems-studio");
+        assert_eq!(external.parent().unwrap().file_name().unwrap(), "stems-external");
+        assert_eq!(external.file_name().unwrap(), sha);
+        // Trois versions de modèle distinctes : aucun cache ne peut être servi à la place d'un autre.
+        assert_ne!(STUDIO_MODEL_VERSION, EXTERNAL_MODEL_VERSION);
+        assert_ne!(EXTERNAL_MODEL_VERSION, "htdemucs-4s-onnx");
+        assert_ne!(STUDIO_MODEL_VERSION, "htdemucs-4s-onnx");
+        assert_eq!(EXTERNAL_TMP_DIR, "uvr-run", "dossier de travail isolé nommé");
+
+        // Un cache externe vide n'est jamais pris pour un cache valide.
+        let dir = tmpdir("cache");
+        assert!(cached_stem_paths_versioned(&dir, "x.wav", EXTERNAL_MODEL_VERSION).is_none());
+        for n in ["vocals", "drums", "bass", "other"] {
+            std::fs::write(dir.join(format!("{n}.wav")), vec![0u8; 64]).unwrap();
+        }
+        let sp = cached_stem_paths_versioned(&dir, "x.wav", EXTERNAL_MODEL_VERSION).unwrap();
+        assert_eq!(sp.model_version, EXTERNAL_MODEL_VERSION);
+        assert_eq!(sp.vocals, dir.join("vocals.wav").to_string_lossy());
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // Résolution de l'exécutable : chemin explicite existant, sinon emplacements usuels, sinon rien.
+        let empty = ExternalSeparatorConfig::default();
+        assert_eq!(
+            resolve_external_cli_in(&empty, &[]),
+            None,
+            "aucun binaire configuré ni trouvé → None"
+        );
+        let bogus = ExternalSeparatorConfig {
+            cli_path: Some("Z:\\chemin\\inexistant\\UVR_CLI.exe".into()),
+            ..Default::default()
+        }
+        .normalized();
+        assert_eq!(resolve_external_cli_in(&bogus, &[]), None, "chemin explicite absent → repli auto muet");
+
+        let dir2 = tmpdir("cli");
+        let fake = dir2.join(EXTERNAL_CLI_FILENAME);
+        std::fs::write(&fake, b"MZ").unwrap();
+        let explicit = ExternalSeparatorConfig {
+            cli_path: Some(fake.to_string_lossy().into_owned()),
+            ..Default::default()
+        }
+        .normalized();
+        assert_eq!(resolve_external_cli_in(&explicit, &[]), Some(fake.clone()), "fichier réel reconnu");
+        // L'emplacement usuel est retenu quand aucun chemin explicite n'est fourni.
+        assert_eq!(resolve_external_cli_in(&empty, std::slice::from_ref(&fake)), Some(fake));
+        // Un DOSSIER homonyme n'est jamais pris pour l'exécutable.
+        let dir3 = tmpdir("dircase");
+        std::fs::create_dir_all(dir3.join(EXTERNAL_CLI_FILENAME)).unwrap();
+        assert_eq!(resolve_external_cli_in(&empty, &[dir3.join(EXTERNAL_CLI_FILENAME)]), None);
+
+        // Statut : jamais de panique, `available` strictement cohérent avec la résolution réelle.
+        let status = get_external_separator_status();
+        let cfg = external_config();
+        assert_eq!(status.available, resolve_external_cli(&cfg).is_some());
+        assert_eq!(status.model_name, cfg.model_name);
+        match status.cli_path {
+            Some(p) => {
+                assert!(status.available, "un chemin rendu implique available");
+                assert!(p.to_lowercase().ends_with("uvr_cli.exe"), "chemin rendu : {p}");
+                assert!(Path::new(&p).is_file());
+            }
+            None => assert!(!status.available, "aucun chemin rendu → available faux"),
+        }
+        let _ = std::fs::remove_dir_all(&dir2);
+        let _ = std::fs::remove_dir_all(&dir3);
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════
+// ALC-415 — MODE STUDIO officiel : téléchargement 1-clic du modèle vocal MDX-Net. Ces tests ne
+// touchent JAMAIS le réseau : ils couvrent la loi de progression, la validation d'intégrité, le
+// nettoyage du fichier de travail et la désinstallation, sur des chemins TEMPORAIRES.
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════
+#[cfg(test)]
+mod tests_alc415_model_download {
+    use super::*;
+
+    /// Dossier temporaire UNIQUE par test (pid + compteur atomique), supprimé en sortie.
+    struct TempDir(PathBuf);
+    impl TempDir {
+        fn new(tag: &str) -> Self {
+            static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let p = std::env::temp_dir().join(format!("alchemix-alc415-{}-{tag}-{n}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&p);
+            std::fs::create_dir_all(&p).expect("dossier temporaire");
+            TempDir(p)
+        }
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn write_bytes(p: &Path, n: usize) {
+        std::fs::write(p, vec![7u8; n]).expect("écriture du fichier de test");
+    }
+
+    /// La progression est TOUJOURS finie et bornée : taille annoncée, taille absente, valeurs aberrantes.
+    #[test]
+    fn alc415_progress_is_always_finite_and_bounded() {
+        // `Content-Length` connu : proportion exacte.
+        assert!((mdx_download_progress(0, Some(100)) - 0.0).abs() < 1e-9);
+        assert!((mdx_download_progress(50, Some(100)) - 0.5).abs() < 1e-9);
+        assert!((mdx_download_progress(100, Some(100)) - 1.0).abs() < 1e-9);
+        // Un serveur qui annonce TROP PETIT ne fait pas dépasser 1.0.
+        assert!((mdx_download_progress(500, Some(100)) - 1.0).abs() < 1e-9);
+        // `Content-Length` absent (ou nul) : estimation bornée sur la taille ATTENDUE du modèle.
+        let half = (MDX_MODEL_EXPECTED_BYTES / 2) as u64;
+        assert!((mdx_download_progress(half, None) - 0.5).abs() < 1e-3);
+        assert!((mdx_download_progress(half, Some(0)) - 0.5).abs() < 1e-3);
+        // Au-delà de la taille attendue : jamais plus de 1.0 (le modèle peut être plus gros).
+        assert!((mdx_download_progress(MDX_MODEL_EXPECTED_BYTES * 3, None) - 1.0).abs() < 1e-9);
+        assert_eq!(mdx_download_progress(u64::MAX, None), 1.0);
+        // La borne de sécurité reste celle du ticket : 50 Mo.
+        assert_eq!(MDX_MODEL_MIN_BYTES, 50_000_000);
+        assert_eq!(MDX_PART_SUFFIX, ".part");
+    }
+
+    /// Intégrité : un fichier tronqué n'est JAMAIS promu, et le `.part` est nettoyé derrière lui.
+    #[test]
+    fn alc415_truncated_part_is_rejected_and_cleaned_up() {
+        let dir = TempDir::new("trunc");
+        let part = dir.path().join("mdx_vocal.onnx.part");
+        let model = dir.path().join("mdx_vocal.onnx");
+
+        // 1. Fichier trop petit (page d'erreur HTML typique) → refus explicite + `.part` supprimé.
+        write_bytes(&part, 4_096);
+        let err = promote_mdx_part(&part, &model, 8_192).expect_err("fichier tronqué refusé");
+        assert!(matches!(err, Error::ModelDownload(_)), "erreur de téléchargement attendue : {err:?}");
+        assert!(!part.exists(), "le .part est nettoyé après un échec");
+        assert!(!model.exists(), "aucun modèle tronqué n'est installé");
+
+        // 2. Limite exacte : `size == min` passe, `size == min - 1` échoue (borne inclusive).
+        write_bytes(&part, 64);
+        assert!(promote_mdx_part(&part, &model, 64).is_ok(), "taille minimale atteinte → installé");
+        assert!(model.exists() && !part.exists(), "renommage atomique : le modèle définitif existe seul");
+        assert_eq!(std::fs::metadata(&model).unwrap().len(), 64);
+
+        // 3. `.part` ABSENT (téléchargement jamais commencé) → erreur propre, pas de panique.
+        let missing = dir.path().join("absent.onnx.part");
+        let err = promote_mdx_part(&missing, &model, 64).expect_err("part absent refusé");
+        assert!(matches!(err, Error::ModelDownload(_)));
+        assert!(model.exists(), "le modèle déjà installé n'est jamais détruit par un échec");
+
+        // 4. `discard_mdx_part` est idempotent et ne ment jamais sur ce qu'il a fait.
+        write_bytes(&part, 8);
+        assert!(discard_mdx_part(&part), "un .part présent est supprimé");
+        assert!(!discard_mdx_part(&part), "un .part absent ne rend pas true");
+
+        // 5. `mdx_model_size_is_valid` : pure et bornée.
+        assert!(mdx_model_size_is_valid(50_000_000, MDX_MODEL_MIN_BYTES));
+        assert!(!mdx_model_size_is_valid(49_999_999, MDX_MODEL_MIN_BYTES));
+        assert!(!mdx_model_size_is_valid(0, MDX_MODEL_MIN_BYTES));
+    }
+
+    /// Désinstallation : fichier supprimé, `.part` nettoyé, idempotence, jamais d'erreur sur l'absence.
+    #[test]
+    fn alc415_uninstall_removes_model_and_part_idempotently() {
+        let dir = TempDir::new("uninstall");
+        let part = dir.path().join("mdx_vocal.onnx.part");
+        let model = dir.path().join("mdx_vocal.onnx");
+
+        // Modèle absent : rendre `false` (déjà désinstallé) est un SUCCÈS, pas une erreur.
+        assert_eq!(uninstall_mdx_vocal_model_at(&model, &part).ok(), Some(false));
+
+        // Modèle + reliquat `.part` : les deux disparaissent.
+        write_bytes(&model, 128);
+        write_bytes(&part, 32);
+        assert_eq!(uninstall_mdx_vocal_model_at(&model, &part).ok(), Some(true));
+        assert!(!model.exists() && !part.exists(), "modèle ET fichier de travail supprimés");
+
+        // Deuxième appel : idempotent.
+        assert_eq!(uninstall_mdx_vocal_model_at(&model, &part).ok(), Some(false));
+
+        // Le statut suit le disque : un modèle présent est « installé », sinon il ne l'est pas.
+        write_bytes(&model, 256);
+        let status = status_for(&model);
+        assert!(status.installed && status.model_size_bytes == 256);
+        std::fs::remove_file(&model).unwrap();
+        let status = status_for(&model);
+        assert!(!status.installed && status.model_size_bytes == 0 && status.model_path.ends_with("mdx_vocal.onnx"));
+
+        // La réinitialisation de session est sans effet observable et ne bloque jamais (idempotente).
+        reset_mdx_session();
+        reset_mdx_session();
+    }
+
+    /// Statut calculé sur un chemin DONNÉ (même loi que `get_mdx_vocal_status`, sans toucher au disque réel).
+    fn status_for(model: &Path) -> MdxVocalStatus {
+        let size = std::fs::metadata(model).map(|m| m.len()).unwrap_or(0);
+        MdxVocalStatus {
+            installed: size > 0,
+            model_path: model.to_string_lossy().into_owned(),
+            model_size_bytes: size,
+        }
     }
 }

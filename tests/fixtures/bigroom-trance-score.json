@@ -1,0 +1,72 @@
+{
+  "version": "1.0",
+  "title": "Big Room × Dream Trance Breakdown Theme-Swap (Animals × Children — 4A)",
+  "archetype": "bigroom-trance-breakdown-theme-swap",
+  "creativeConcept": "Utiliser le socle Big Room (A) pour l'intro, les deux drops percussifs et l'outro, et couper la batterie dans les deux breakdowns pour y injecter le thème piano Dream Trance (B.other) en montée avant chaque explosion.",
+  "masterBpm": 128.0,
+  "crossfader": 0.5,
+  "deckA": {
+    "role": "rhythmic-bed",
+    "startBar": 1
+  },
+  "deckB": {
+    "role": "theme",
+    "entryBar": 17,
+    "sourceStartBar": 1
+  },
+  "eq": {
+    "duckTarget": "A.other",
+    "duckFreqHz": 1800,
+    "duckGainDb": -3.0,
+    "duckQ": 1.2,
+    "hpfHz": 140
+  },
+  "timeline": [
+    {
+      "bar": 1,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": [],
+      "label": "Intro Club Big Room 4A (16 mes)"
+    },
+    {
+      "bar": 17,
+      "action": "STEMS",
+      "deckA": ["other"],
+      "deckB": ["other"],
+      "filterA": { "type": "lpf", "freqHz": 1200, "rampBeats": 16 },
+      "label": "Breakdown 1 & Build-Up — Thème Piano B (16 mes)"
+    },
+    {
+      "bar": 33,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": [],
+      "filterA": { "type": "none", "freqHz": 16000, "rampBeats": 1 },
+      "label": "Drop 1 Big Room — Impact Pur A (16 mes)"
+    },
+    {
+      "bar": 49,
+      "action": "STEMS",
+      "deckA": ["other"],
+      "deckB": ["other"],
+      "filterA": { "type": "lpf", "freqHz": 1200, "rampBeats": 16 },
+      "label": "Breakdown 2 & Build-Up — Retour Thème B (16 mes)"
+    },
+    {
+      "bar": 65,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": [],
+      "filterA": { "type": "none", "freqHz": 16000, "rampBeats": 1 },
+      "label": "Drop 2 Big Room — Climax A (16 mes)"
+    },
+    {
+      "bar": 81,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": [],
+      "label": "Outro Club DJ (16 mes)"
+    }
+  ]
+}

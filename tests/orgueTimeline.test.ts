@@ -59,7 +59,12 @@ test('ALC-360 §C : règle adaptative — mesures, renfort de 4 mesures, temps q
     'le départ manuel se recale UNE fois à l’arrêt du suivi'
   );
   assert.ok(ROLL.includes('aria-valuenow={Math.round(viewStartOv)}'), 'la glissière annonce la fenêtre RÉELLE');
-  assert.ok(ROLL.includes("return [1, 2, 4, 8, 16, 32, 64].find((s) => s >= raw) ?? 64;"), 'pas arrondi à une valeur lisible, jamais un pas arbitraire');
+  // ALC-389 : le repère du DJ est la phrase de 4 mesures. Le pas part de 4 et ne descend à 8/16/32
+  // que si la place manque — l'ancienne règle partait du pas minimal et n'affichait plus que les bords.
+  assert.ok(
+    ROLL.includes('return needed <= 4 ? 4 : needed <= 8 ? 8 : needed <= 16 ? 16 : needed <= 32 ? 32 : 64;'),
+    'pas de 4 mesures d’abord, jamais un pas arbitraire'
+  );
   assert.ok(ROLL.includes('for (let b = labelStep; b <= total; b += labelStep) bars.add(b);') && ROLL.includes('new Set<number>([1])'), 'graduations au pas calculé, mesure 1 toujours présente et sans doublon');
   // Renfort toutes les 4 mesures + tracé dans la grille.
   assert.ok(ROLL.includes('for (let b = 4; b <= axis; b += 4) out.push(b);'), 'renfort de 4 mesures');
@@ -127,7 +132,8 @@ test('ALC-360 §F : une seule tête de lecture, sur la position du moteur, en tr
 test('ALC-360 §A/G : zoom à quatre crans, mini-carte, suivi et clavier local', () => {
   assert.ok(MARKUP.includes('{#each ORGUE_ZOOM_LEVELS as z (z)}'), 'quatre crans issus de la couche d’adaptation');
   assert.ok(MARKUP.includes("z === 'global' ? windowBars >= axis : zoom === z"), 'état de « global » lu sur la fenêtre réelle');
-  assert.ok(MARKUP.includes('onclick={() => (zoom = z === \'global\' ? axis : z)}'), '« global » = tout l’axe, jamais une valeur inventée');
+  // ALC-429 : le geste est marqué (gel du rendu d'enveloppe) puis l'échelle change.
+  assert.ok(MARKUP.includes("onclick={() => { markWaveGesture(); zoom = z === 'global' ? axis : z; }}"), '« global » = tout l’axe, jamais une valeur inventée');
   assert.ok(MARKUP.includes('data-testid="roll-scrubber"') && MARKUP.includes('data-testid="roll-overview"') && MARKUP.includes('data-testid="roll-scroll-thumb"'), 'mini-carte : piste, aperçu des zones actives, pouce');
   assert.ok(MARKUP.includes('data-testid="roll-scroll-thumb"') && ROLL.includes('onThumbDown') && ROLL.includes('onThumbMove'), 'pouce déplaçable au glisser');
   assert.ok(ROLL.includes('onTrackClick') && ROLL.includes('scrubByWheel') && ROLL.includes('onTrackKey'), 'clic, molette et clavier sur la piste');
@@ -169,8 +175,18 @@ test('ALC-361 : le rouleau défile devant une barre de lecture FIXE, sur l’hor
   // 3) La position vient de l'HORLOGE RÉELLE du lecteur, à chaque trame, par la loi du compteur.
   assert.ok(ROLL.includes('const p = mixerStore.getPlayer(id)?.position;'), 'lecture directe de l’horloge du lecteur');
   assert.ok(ROLL.includes('requestAnimationFrame(pump)') && ROLL.includes('cancelAnimationFrame(raf)'), 'boucle d’animation propre, arrêtée à la pause');
-  assert.ok(ROLL.includes('scorePositionBar(pos, clock.downbeatSeconds, clock.barSeconds)'), 'même loi et même origine que le compteur M<n>');
-  assert.ok(MIXER.includes('get rollClock()') && MIXER.includes('downbeatSeconds: this._arrDownbeatA'), 'origine exposée en lecture seule par le store');
+  // ALC-425 : même loi, même origine — et les secondes par mesure de LA PLATINE (celles de l'axe, calées
+  // sur A, ne valent que pour A : les employer pour B faisait glisser sa courbe et sa lame).
+  assert.ok(
+    ROLL.includes('scorePositionBar(pos, clock.downbeatSeconds, clock.deckBarSeconds)'),
+    'même loi, même origine et secondes de la platine mesurée'
+  );
+  assert.ok(
+    MIXER.includes('get rollClock()') &&
+      MIXER.includes("downbeatSeconds: id === 'A' ? this._arrDownbeatA : this._arrDownbeatB") &&
+      MIXER.includes('deckBarSeconds: deckFileBarSeconds('),
+    'origine et bar-seconds exposés en lecture seule, une seule source par platine'
+  );
   assert.ok(ROLL.includes('mixerStore.isArrangementRunning'), 'pendant l’exécution, la valeur du store fait foi');
   // 4) ALLUMAGE : exactement les travées dont la durée du JSON contient la position.
   assert.ok(ROLL.includes('const litKeys = $derived(orgueLitEventKeys(lanes, paperBar));'), 'notes sous le trait');

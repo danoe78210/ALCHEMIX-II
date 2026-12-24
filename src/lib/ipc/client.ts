@@ -62,6 +62,20 @@ export interface StemPaths {
   processingTimeMs: number;
 }
 
+/**
+ * ALC-415 : statut du modèle vocal optionnel du **Mode STUDIO** (MDX-Net ONNX, licence MIT), tel que
+ * le rendent les commandes Rust `get_mdx_vocal_status` / `download_mdx_vocal_model` /
+ * `uninstall_mdx_vocal_model` (Serde `rename_all = "camelCase"`).
+ */
+export interface MdxVocalStatus {
+  /** Modèle présent sur disque (`%LOCALAPPDATA%\AlcheMixII\models\mdx_vocal.onnx`). */
+  installed: boolean;
+  /** Chemin canonique du modèle, même quand il est absent. */
+  modelPath: string;
+  /** Taille réelle du fichier (`0` si absent). */
+  modelSizeBytes: number;
+}
+
 /** ALC-242 : télémétrie HTDemucs (BPM sur drums, clé Camelot sur other+bass, densité vocale…). */
 export interface StemsTelemetry {
   bpm: number | null;
@@ -153,6 +167,26 @@ export const audioIpc = {
   /** ALC-174 : rechargement instantané des stems déjà calculés (cache disque). */
   checkCachedStems(path: string): Promise<StemPaths | null> {
     return safeInvoke<StemPaths | null>('check_cached_stems', { path });
+  },
+  /** ALC-409 : cache du Mode STUDIO (`stems-studio\<sha256>`) — jamais confondu avec le cache standard. */
+  checkCachedStemsStudio(path: string): Promise<StemPaths | null> {
+    return safeInvoke<StemPaths | null>('check_cached_stems_studio', { path });
+  },
+  /** ALC-409/ALC-410 : séparation en Mode STUDIO (HTDemucs puis affinage vocal MDX-Net + ensembling). */
+  separateStemsStudio(path: string, onProgress: Channel<number>): Promise<StemPaths> {
+    return safeInvoke<StemPaths>('separate_stems_studio', { path, onProgress });
+  },
+  /** ALC-415 : le modèle vocal du Mode STUDIO est-il installé (`%LOCALAPPDATA%\AlcheMixII\models`) ? */
+  getMdxVocalStatus(): Promise<MdxVocalStatus> {
+    return safeInvoke<MdxVocalStatus>('get_mdx_vocal_status');
+  },
+  /** ALC-415 : téléchargement 1-clic du modèle vocal (~66,8 Mo, licence MIT) — progression `0..1`. */
+  downloadMdxVocalModel(onProgress: Channel<number>): Promise<MdxVocalStatus> {
+    return safeInvoke<MdxVocalStatus>('download_mdx_vocal_model', { onProgress });
+  },
+  /** ALC-415 : désinstallation du modèle vocal (fichier + session mémoire) — idempotent. */
+  uninstallMdxVocalModel(): Promise<MdxVocalStatus> {
+    return safeInvoke<MdxVocalStatus>('uninstall_mdx_vocal_model');
   },
   /** ALC-177 : copie les 4 WAV stems du cache vers un dossier utilisateur, renommés <préfixe> - <stem>.wav. */
   exportStemsToFolder(filePath: string, destDir: string, trackPrefix: string | null): Promise<string[]> {
@@ -385,6 +419,17 @@ export interface BarEnergyBlock {
 }
 
 /**
+ * ALC-412 : plage chantée réelle d'une piste (résolution d'une mesure, mesures entières 1-indexées).
+ * Calculée par `computeVocalSpans` (`$lib/utils/barEnergyMap`) et transmise au Chef d'Orchestre.
+ */
+export interface VocalSpan {
+  /** Première mesure chantée de la plage (>= 1). */
+  startBar: number;
+  /** Dernière mesure chantée de la plage (>= startBar, inclusif). */
+  endBar: number;
+}
+
+/**
  * ALC-294 : filtre d'arrangement d'une platine sur un repère de partition.
  * - `type` : `none` = bypass neutre ; `hpf` = passe-haut ; `lpf` = passe-bas.
  * - `freqHz` : fréquence de coupure (bornée 80..16000 Hz).
@@ -431,6 +476,16 @@ export interface DeckMetaInput {
   drumsEnergy?: number | null;
   /** ALC-294 : carte énergétique par blocs de 8 mesures (optionnelle — rétrocompatible). */
   barEnergyMap?: BarEnergyBlock[];
+  /** ALC-406 : titre du morceau (optionnel) — le Chef d'Orchestre identifie le vrai style du titre. */
+  title?: string | null;
+  /** ALC-406 : artiste / interprète du morceau (optionnel). */
+  artist?: string | null;
+  /**
+   * ALC-412 : plages RÉELLEMENT chantées de la piste, calculées par `computeVocalSpans`
+   * (résolution d'une mesure, mesures entières >= 1). Optionnel et rétrocompatible : une platine
+   * sans `vocalSpans` désérialise côté Rust sur un vecteur vide.
+   */
+  vocalSpans?: VocalSpan[];
 }
 
 export interface MashupRule {

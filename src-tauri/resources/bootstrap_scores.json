@@ -1359,7 +1359,7 @@
       "bpm": 108.0,
       "camelot": "4A",
       "vocalActivity": 0.68,
-      "drumsEnergy": 0.90
+      "drumsEnergy": 0.9
     },
     "deckB": {
       "genre": "Funk / Pop 80s",
@@ -1764,6 +1764,1691 @@
           "deckA": [],
           "deckB": [],
           "label": "Sortie propre — silence (4 mes)"
+        }
+      ]
+    }
+  },
+  {
+    "specialty": "vocal-cameo-midtempo",
+    "deckA": {
+      "genre": "Funk / Soul",
+      "bpm": 108.5,
+      "camelot": "5A"
+    },
+    "deckB": {
+      "genre": "Darkwave",
+      "camelot": "5A"
+    },
+    "note": "Télémétrie partielle : genre et clé (titre « — 5A ») et tempo maître 108,5 BPM sont sourcés par la partition de référence ; vocalActivity/drumsEnergy non mesurés, donc absents.",
+    "score": {
+      "version": "1.0",
+      "title": "Mid-Tempo Genre-Flip × Bridge Vocal Swap (It's No Good × Lullaby — 5A)",
+      "archetype": "genre-flip-bridge-swap",
+      "creativeConcept": "Opposer un groove funk-soul mid-tempo (A) à une voix darkwave tendue (B) sur deux cycles couplet/refrain, puis créer une rupture narrative de 16 mesures au pont en basculant exclusivement sur la voix de A avant un double refrain climax.",
+      "masterBpm": 108.5,
+      "crossfader": 0.5,
+      "deckA": {
+        "role": "rhythmic-bed",
+        "startBar": 1
+      },
+      "deckB": {
+        "role": "vocal-lead",
+        "entryBar": 9,
+        "sourceStartBar": 1
+      },
+      "eq": {
+        "duckTarget": "A.other",
+        "duckFreqHz": 1850,
+        "duckGainDb": -3.5,
+        "duckQ": 1.2,
+        "hpfHz": 115
+      },
+      "timeline": [
+        {
+          "bar": 1,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Intro Guitare & Installation 5A (8 mes)"
+        },
+        {
+          "bar": 9,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Couplet 1 — Voix B sur Groove Sec (16 mes)"
+        },
+        {
+          "bar": 25,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Refrain 1 — Voix B + Cordes/Cuivres (8 mes)"
+        },
+        {
+          "bar": 33,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Couplet 2 — Retour Groove Aéré (16 mes)"
+        },
+        {
+          "bar": 49,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Refrain 2 — Montée Orchestrale (8 mes)"
+        },
+        {
+          "bar": 57,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Transition Demi-Couplet B (8 mes)"
+        },
+        {
+          "bar": 65,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other",
+            "vocals"
+          ],
+          "deckB": [],
+          "filterA": {
+            "type": "hpf",
+            "freqHz": 260,
+            "rampBeats": 2
+          },
+          "label": "Pont Narratif — Caméo Voix A Seule (16 mes)"
+        },
+        {
+          "bar": 81,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "filterA": {
+            "type": "none",
+            "freqHz": 16000,
+            "rampBeats": 1
+          },
+          "label": "Climax — Double Refrain Final Voix B (16 mes)"
+        },
+        {
+          "bar": 97,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Outro Instrumentale & Chute Propre (10 mes)"
+        }
+      ]
+    }
+  },
+  {
+    "specialty": "ambient-downtempo-dub-breaks",
+    "deckA": {
+      "genre": "Electro-Rock / Synthwave",
+      "bpm": 104.5,
+      "camelot": "8A"
+    },
+    "deckB": {
+      "genre": "Dream-Pop / Indie",
+      "camelot": "8A"
+    },
+    "note": "Télémétrie partielle : genres (libellés de la règle), clé « 8A » et tempo maître 104,5 BPM sont sourcés ; vocalActivity/drumsEnergy non mesurés, donc absents.",
+    "score": {
+      "version": "1.0",
+      "title": "Ambient-to-Drop & Sparse-Verse Dub Breaks (Into the Black — 8A)",
+      "archetype": "ambient-downtempo-dub-breaks",
+      "creativeConcept": "Installer une tension cinématographique sombre par un prologue filtré sans batterie (A.other), faire entrer simultanément le groove et la voix aérienne (B), puis alterner couplets épurés et breaks instrumentaux lourds avant une outro progressive resserrée sur 16 mesures.",
+      "masterBpm": 104.5,
+      "crossfader": 0.5,
+      "deckA": {
+        "role": "rhythmic-bed",
+        "startBar": 1
+      },
+      "deckB": {
+        "role": "vocal-lead",
+        "entryBar": 9,
+        "sourceStartBar": 1
+      },
+      "eq": {
+        "duckTarget": "A.other",
+        "duckFreqHz": 2100,
+        "duckGainDb": -4.0,
+        "duckQ": 1.3,
+        "hpfHz": 120
+      },
+      "timeline": [
+        {
+          "bar": 1,
+          "action": "STEMS",
+          "deckA": [
+            "other"
+          ],
+          "deckB": [],
+          "filterA": {
+            "type": "lpf",
+            "freqHz": 1200,
+            "rampBeats": 16
+          },
+          "label": "Prologue Ambient Filtré 8A (8 mes)"
+        },
+        {
+          "bar": 9,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "filterA": {
+            "type": "none",
+            "freqHz": 16000,
+            "rampBeats": 2
+          },
+          "label": "Drop Simultané — Couplet 1 Voix B (12 mes)"
+        },
+        {
+          "bar": 21,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass"
+          ],
+          "deckB": [],
+          "label": "Interlude Groove Basse/Batterie (8 mes)"
+        },
+        {
+          "bar": 29,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Couplet 2 — Voix B sur Tapis Aéré (12 mes)"
+        },
+        {
+          "bar": 41,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Grand Break Guitare & Synthés Pleine Puissance (16 mes)"
+        },
+        {
+          "bar": 57,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Couplet 3 — Retour Intimiste Voix B (12 mes)"
+        },
+        {
+          "bar": 69,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass"
+          ],
+          "deckB": [],
+          "label": "Respiration Rythmique (8 mes)"
+        },
+        {
+          "bar": 77,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Couplet Final — Apesanteur Voix B (12 mes)"
+        },
+        {
+          "bar": 89,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "filterA": {
+            "type": "lpf",
+            "freqHz": 900,
+            "rampBeats": 16
+          },
+          "label": "Outro Dub Progressive Resserrée (16 mes)"
+        }
+      ]
+    }
+  },
+  {
+    "specialty": "jazzfunk-brass-pop-groove",
+    "deckA": {
+      "genre": "Jazz-Funk / Acid-Jazz",
+      "bpm": 103.5,
+      "camelot": "1B"
+    },
+    "deckB": {
+      "genre": "Pop-Rock 80s",
+      "camelot": "1B"
+    },
+    "note": "Télémétrie partielle : genres (libellés de la règle), clé « 1B » et tempo maître 103,5 BPM sont sourcés ; vocalActivity/drumsEnergy non mesurés, donc absents.",
+    "score": {
+      "version": "1.0",
+      "title": "Jazz-Funk Brass-Showcase × Pop-Rock 80s (Walk Like an Egyptian — 1B)",
+      "archetype": "jazzfunk-brass-pop-groove",
+      "creativeConcept": "Poser un groove jazz-funk organique (A) en 8 mesures, dérouler les couplets pop-rock (B) sur un espace médium dégagé, ponctuer chaque cycle par des breaks cuivres/flûte de 8 mesures sans voix, puis conclure par un double refrain climax et une outro jam resserrée à 16 mesures.",
+      "masterBpm": 103.5,
+      "crossfader": 0.5,
+      "deckA": {
+        "role": "rhythmic-bed",
+        "startBar": 1
+      },
+      "deckB": {
+        "role": "vocal-lead",
+        "entryBar": 9,
+        "sourceStartBar": 1
+      },
+      "eq": {
+        "duckTarget": "A.other",
+        "duckFreqHz": 2200,
+        "duckGainDb": -3.5,
+        "duckQ": 1.3,
+        "hpfHz": 120
+      },
+      "timeline": [
+        {
+          "bar": 1,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass"
+          ],
+          "deckB": [],
+          "label": "Intro Percussive & Basse Funk 1B (4 mes)"
+        },
+        {
+          "bar": 5,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Entrée Rhodes & Cuivres (4 mes)"
+        },
+        {
+          "bar": 9,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Couplet 1 & Refrain 1 — Voix B sur Groove Épuré (16 mes)"
+        },
+        {
+          "bar": 25,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Interlude Flûte & Cuivres sans Voix (8 mes)"
+        },
+        {
+          "bar": 33,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Couplet 2 & Refrain 2 — Voix B & Chœurs (16 mes)"
+        },
+        {
+          "bar": 49,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Break Saxophone & Fanfare Cuivres (8 mes)"
+        },
+        {
+          "bar": 57,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Couplet 3 & Double Refrain Climax Cuivré (24 mes)"
+        },
+        {
+          "bar": 81,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "filterA": {
+            "type": "lpf",
+            "freqHz": 1400,
+            "rampBeats": 16
+          },
+          "label": "Outro Jam Cuivres Resserrée (16 mes)"
+        }
+      ]
+    }
+  },
+  {
+    "specialty": "postpunk-motorik-house-vocal",
+    "deckA": {
+      "genre": "Post-Punk / Coldwave",
+      "bpm": 130.0,
+      "camelot": "8A"
+    },
+    "deckB": {
+      "genre": "House / Indie-Pop mélancolique",
+      "camelot": "8A"
+    },
+    "note": "Télémétrie partielle : genres (libellés de la règle), clé « 8A » et tempo maître 130,0 BPM sont sourcés ; vocalActivity/drumsEnergy non mesurés, donc absents.",
+    "score": {
+      "version": "1.0",
+      "title": "Post-Punk Motorik × Melancholic House Vocal (A Forest × Missing — 8A)",
+      "archetype": "postpunk-motorik-house-vocal",
+      "creativeConcept": "Installer un climat coldwave sombre (A.other), enclencher un ostinato basse/batterie post-punk ininterrompu à 130 BPM pour porter une voix mélancolique continue (B), puis conclure par un pic de guitare suivi d'une sortie dénudée sur la ligne de basse seule.",
+      "masterBpm": 130.0,
+      "crossfader": 0.5,
+      "deckA": {
+        "role": "rhythmic-bed",
+        "startBar": 1
+      },
+      "deckB": {
+        "role": "vocal-lead",
+        "entryBar": 17,
+        "sourceStartBar": 1
+      },
+      "eq": {
+        "duckTarget": "A.other",
+        "duckFreqHz": 2000,
+        "duckGainDb": -3.0,
+        "duckQ": 1.2,
+        "hpfHz": 120
+      },
+      "timeline": [
+        {
+          "bar": 1,
+          "action": "STEMS",
+          "deckA": [
+            "other"
+          ],
+          "deckB": [],
+          "filterA": {
+            "type": "lpf",
+            "freqHz": 1400,
+            "rampBeats": 16
+          },
+          "label": "Prologue Drone & Guitare Coldwave 8A (8 mes)"
+        },
+        {
+          "bar": 9,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "filterA": {
+            "type": "none",
+            "freqHz": 16000,
+            "rampBeats": 4
+          },
+          "label": "Installation Ostinato Post-Punk (8 mes)"
+        },
+        {
+          "bar": 17,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Couplet 1 & Refrain 1 — Voix B Continue (24 mes)"
+        },
+        {
+          "bar": 41,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Couplet 2 & Refrain 2 — Tension Hypnotique (24 mes)"
+        },
+        {
+          "bar": 65,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Couplet 3, Refrain 3 & Climax Vocal (32 mes)"
+        },
+        {
+          "bar": 97,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Outro Partie 1 — Riff Guitare Pleine Puissance (8 mes)"
+        },
+        {
+          "bar": 105,
+          "action": "STEMS",
+          "deckA": [
+            "bass"
+          ],
+          "deckB": [],
+          "label": "Outro Partie 2 — Strip-Down Basse Seule (8 mes)"
+        }
+      ]
+    }
+  },
+  {
+    "specialty": "cinematic-ballad-anthem-drop",
+    "deckA": {
+      "genre": "Cinématique / Electro-Rock",
+      "bpm": 108.0,
+      "camelot": "5A"
+    },
+    "deckB": {
+      "genre": "Pop / Indie mélancolique",
+      "camelot": "5A"
+    },
+    "note": "Télémétrie partielle : genres (libellés de la règle), clé « 5A » et tempo maître 108,0 BPM sont sourcés ; vocalActivity/drumsEnergy non mesurés, donc absents.",
+    "score": {
+      "version": "1.0",
+      "title": "Cinematic Ballad-to-Anthem Drop (Running Up That Hill — 5A)",
+      "archetype": "cinematic-ballad-anthem-drop",
+      "creativeConcept": "Ouvrir sur un thème piano/nappe nu (A.other), porter tout le premier couplet vocal (B) en apesanteur sans batterie, puis déclencher l'explosion rythmique au premier refrain, alterner respirations lyriques et montée climax avant une coupure nette sur une outro cinématique nue.",
+      "masterBpm": 108.0,
+      "crossfader": 0.5,
+      "deckA": {
+        "role": "rhythmic-bed",
+        "startBar": 1
+      },
+      "deckB": {
+        "role": "vocal-lead",
+        "entryBar": 9,
+        "sourceStartBar": 1
+      },
+      "eq": {
+        "duckTarget": "A.other",
+        "duckFreqHz": 1950,
+        "duckGainDb": -3.5,
+        "duckQ": 1.2,
+        "hpfHz": 115
+      },
+      "timeline": [
+        {
+          "bar": 1,
+          "action": "STEMS",
+          "deckA": [
+            "other"
+          ],
+          "deckB": [],
+          "filterA": {
+            "type": "lpf",
+            "freqHz": 1500,
+            "rampBeats": 16
+          },
+          "label": "Prologue Cinéma & Thème Piano 5A (8 mes)"
+        },
+        {
+          "bar": 9,
+          "action": "STEMS",
+          "deckA": [
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "filterA": {
+            "type": "none",
+            "freqHz": 16000,
+            "rampBeats": 4
+          },
+          "label": "Couplet 1 en Apesanteur sans Batterie (12 mes)"
+        },
+        {
+          "bar": 21,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Drop Refrain 1 — Explosion Anthem (12 mes)"
+        },
+        {
+          "bar": 33,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Post-Refrain Lyrique / Instrumental (8 mes)"
+        },
+        {
+          "bar": 41,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Couplet 2 Pulsé & Refrain 2 (24 mes)"
+        },
+        {
+          "bar": 65,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Pont Climax & Refrain Final Apothéose (24 mes)"
+        },
+        {
+          "bar": 89,
+          "action": "STEMS",
+          "deckA": [
+            "other"
+          ],
+          "deckB": [],
+          "filterA": {
+            "type": "lpf",
+            "freqHz": 950,
+            "rampBeats": 16
+          },
+          "label": "Épilogue Cinéma Nu & Extinction (8 mes)"
+        }
+      ]
+    }
+  },
+  {
+    "specialty": "bigroom-trance-breakdown-theme-swap",
+    "deckA": {
+      "genre": "Big Room / Electro",
+      "bpm": 128.0,
+      "camelot": "4A"
+    },
+    "deckB": {
+      "genre": "Dream Trance",
+      "camelot": "4A"
+    },
+    "note": "Télémétrie partielle : genres (libellés de la règle), clé « 4A » et tempo maître 128,0 BPM sont sourcés ; vocalActivity/drumsEnergy non mesurés, donc absents (partition instrumentale).",
+    "score": {
+      "version": "1.0",
+      "title": "Big Room × Dream Trance Breakdown Theme-Swap (Animals × Children — 4A)",
+      "archetype": "bigroom-trance-breakdown-theme-swap",
+      "creativeConcept": "Utiliser le socle Big Room (A) pour l'intro, les deux drops percussifs et l'outro, et couper la batterie dans les deux breakdowns pour y injecter le thème piano Dream Trance (B.other) en montée avant chaque explosion.",
+      "masterBpm": 128.0,
+      "crossfader": 0.5,
+      "deckA": {
+        "role": "rhythmic-bed",
+        "startBar": 1
+      },
+      "deckB": {
+        "role": "theme",
+        "entryBar": 17,
+        "sourceStartBar": 1
+      },
+      "eq": {
+        "duckTarget": "A.other",
+        "duckFreqHz": 1800,
+        "duckGainDb": -3.0,
+        "duckQ": 1.2,
+        "hpfHz": 140
+      },
+      "timeline": [
+        {
+          "bar": 1,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Intro Club Big Room 4A (16 mes)"
+        },
+        {
+          "bar": 17,
+          "action": "STEMS",
+          "deckA": [
+            "other"
+          ],
+          "deckB": [
+            "other"
+          ],
+          "filterA": {
+            "type": "lpf",
+            "freqHz": 1200,
+            "rampBeats": 16
+          },
+          "label": "Breakdown 1 & Build-Up — Thème Piano B (16 mes)"
+        },
+        {
+          "bar": 33,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "filterA": {
+            "type": "none",
+            "freqHz": 16000,
+            "rampBeats": 1
+          },
+          "label": "Drop 1 Big Room — Impact Pur A (16 mes)"
+        },
+        {
+          "bar": 49,
+          "action": "STEMS",
+          "deckA": [
+            "other"
+          ],
+          "deckB": [
+            "other"
+          ],
+          "filterA": {
+            "type": "lpf",
+            "freqHz": 1200,
+            "rampBeats": 16
+          },
+          "label": "Breakdown 2 & Build-Up — Retour Thème B (16 mes)"
+        },
+        {
+          "bar": 65,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "filterA": {
+            "type": "none",
+            "freqHz": 16000,
+            "rampBeats": 1
+          },
+          "label": "Drop 2 Big Room — Climax A (16 mes)"
+        },
+        {
+          "bar": 81,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Outro Club DJ (16 mes)"
+        }
+      ]
+    }
+  },
+  {
+    "specialty": "bilingual-duet-alternating-synthpop",
+    "deckA": {
+      "genre": "Synth-Pop / Dark-Pop",
+      "bpm": 104.5,
+      "camelot": "11A"
+    },
+    "deckB": {
+      "genre": "Synth-Pop cinématique",
+      "camelot": "11A"
+    },
+    "note": "Télémétrie partielle : genres (libellés de la règle), clé « 11A » et tempo maître 104,5 BPM sont sourcés ; vocalActivity/drumsEnergy non mesurés, donc absents.",
+    "score": {
+      "version": "1.0",
+      "title": "Cinematic Synth-Pop Bilingual Alternating Duet (11A)",
+      "archetype": "bilingual-duet-alternating-synthpop",
+      "creativeConcept": "Faire dialoguer deux voix contrastées (A.vocals et B.vocals) sans jamais les superposer sur un socle synth-pop cinématique sombre, en alternant couplets croisés, refrains en relais et climax dramatique avant un épilogue vocal nu sans batterie.",
+      "masterBpm": 104.5,
+      "crossfader": 0.5,
+      "deckA": {
+        "role": "rhythmic-bed",
+        "startBar": 1
+      },
+      "deckB": {
+        "role": "vocal-lead",
+        "entryBar": 13,
+        "sourceStartBar": 1
+      },
+      "eq": {
+        "duckTarget": "A.other",
+        "duckFreqHz": 2000,
+        "duckGainDb": -3.5,
+        "duckQ": 1.2,
+        "hpfHz": 120
+      },
+      "timeline": [
+        {
+          "bar": 1,
+          "action": "STEMS",
+          "deckA": [
+            "other"
+          ],
+          "deckB": [],
+          "filterA": {
+            "type": "lpf",
+            "freqHz": 1300,
+            "rampBeats": 16
+          },
+          "label": "Intro Nappe Cinématique Sombre (8 mes)"
+        },
+        {
+          "bar": 9,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other",
+            "vocals"
+          ],
+          "deckB": [],
+          "filterA": {
+            "type": "none",
+            "freqHz": 16000,
+            "rampBeats": 2
+          },
+          "label": "Couplet 1A — Voix A Intimiste (4 mes)"
+        },
+        {
+          "bar": 13,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Couplet 1B — Relais Voix B (8 mes)"
+        },
+        {
+          "bar": 21,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other",
+            "vocals"
+          ],
+          "deckB": [],
+          "label": "Refrain 1 — Explosion Voix A (8 mes)"
+        },
+        {
+          "bar": 29,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Couplet 2A — Retour Aéré Voix B (8 mes)"
+        },
+        {
+          "bar": 37,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other",
+            "vocals"
+          ],
+          "deckB": [],
+          "label": "Couplet 2B — Pont Rampe Voix A (4 mes)"
+        },
+        {
+          "bar": 41,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Refrain 2 — Hymne Voix B (8 mes)"
+        },
+        {
+          "bar": 49,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other",
+            "vocals"
+          ],
+          "deckB": [],
+          "label": "Refrain 3 — Enchaînement Voix A (8 mes)"
+        },
+        {
+          "bar": 57,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Pont Climax Dramatique — Voix B (8 mes)"
+        },
+        {
+          "bar": 65,
+          "action": "STEMS",
+          "deckA": [
+            "other",
+            "vocals"
+          ],
+          "deckB": [],
+          "filterA": {
+            "type": "lpf",
+            "freqHz": 1100,
+            "rampBeats": 16
+          },
+          "label": "Épilogue Nu sans Batterie — Voix A (8 mes)"
+        }
+      ]
+    }
+  },
+  {
+    "specialty": "deep-progressive-hypnotic-layering",
+    "deckA": {
+      "genre": "Deep / Melodic Progressive House",
+      "bpm": 120.0,
+      "camelot": "7A"
+    },
+    "deckB": {
+      "genre": "Vocalises éthérées",
+      "camelot": "7A"
+    },
+    "note": "Télémétrie partielle : genres (libellés de la règle), clé « 7A » et tempo maître 120,0 BPM sont sourcés ; vocalActivity/drumsEnergy non mesurés, donc absents.",
+    "score": {
+      "version": "1.0",
+      "title": "Deep Progressive Hypnotic Layering × Ethereal Vocal Pads (7A)",
+      "archetype": "deep-progressive-hypnotic-layering",
+      "creativeConcept": "Installer un climat analogique chaud (A.other) puis un groove Deep House continu à 120 BPM sans rupture brutale, injecter tardivement une couche de vocalises éthérées (B.vocals) au cœur du morceau en climax planant, et refermer par un retrait progressif jusqu'aux synthés filtrés nus.",
+      "masterBpm": 120.0,
+      "crossfader": 0.5,
+      "deckA": {
+        "role": "rhythmic-bed",
+        "startBar": 1
+      },
+      "deckB": {
+        "role": "vocal-lead",
+        "entryBar": 41,
+        "sourceStartBar": 1
+      },
+      "eq": {
+        "duckTarget": "A.other",
+        "duckFreqHz": 2200,
+        "duckGainDb": -2.5,
+        "duckQ": 1.1,
+        "hpfHz": 130
+      },
+      "timeline": [
+        {
+          "bar": 1,
+          "action": "STEMS",
+          "deckA": [
+            "other"
+          ],
+          "deckB": [],
+          "filterA": {
+            "type": "lpf",
+            "freqHz": 1200,
+            "rampBeats": 16
+          },
+          "label": "Intro Orgue & Nappes Analogiques 7A (8 mes)"
+        },
+        {
+          "bar": 9,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "filterA": {
+            "type": "none",
+            "freqHz": 16000,
+            "rampBeats": 8
+          },
+          "label": "Entrée Groove Deep House & Motif Lead (16 mes)"
+        },
+        {
+          "bar": 25,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Développement Hypnotique Continu (16 mes)"
+        },
+        {
+          "bar": 41,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Climax Éthéré — Couche Vocalises B (32 mes)"
+        },
+        {
+          "bar": 73,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Descente Instrumentale Deep House (16 mes)"
+        },
+        {
+          "bar": 89,
+          "action": "STEMS",
+          "deckA": [
+            "other"
+          ],
+          "deckB": [],
+          "filterA": {
+            "type": "lpf",
+            "freqHz": 900,
+            "rampBeats": 16
+          },
+          "label": "Outro Strip-Down — Arpège Filtré Nu (8 mes)"
+        }
+      ]
+    }
+  },
+  {
+    "specialty": "sophistipop-synthpop80s-radio-groove",
+    "deckA": {
+      "genre": "Synth-Pop / Dance-Pop 80s",
+      "bpm": 116.5,
+      "camelot": "7B"
+    },
+    "deckB": {
+      "genre": "Soul / Sophisti-Pop",
+      "camelot": "7A"
+    },
+    "note": "Télémétrie partielle : genres (libellés de la règle), clés « 7B/7A » (contraste relatif du titre) et tempo maître 116,5 BPM sont sourcés ; vocalActivity/drumsEnergy non mesurés, donc absents.",
+    "score": {
+      "version": "1.0",
+      "title": "Sophisti-Pop × Upbeat 80s Synth-Pop Radio Groove (Smooth Operator — 7A/7B)",
+      "archetype": "sophistipop-synthpop80s-radio-groove",
+      "creativeConcept": "Éclaircir une voix soul/sophisti-pop mineure (B) par un groove synth-pop 80s lumineux en relatif majeur/mineur (A) sur un format radio tendu : intro de 8 mesures, groove ininterrompu, un seul break synthé de 8 mesures à mi-parcours, pont et double refrain final.",
+      "masterBpm": 116.5,
+      "crossfader": 0.5,
+      "deckA": {
+        "role": "rhythmic-bed",
+        "startBar": 1
+      },
+      "deckB": {
+        "role": "vocal-lead",
+        "entryBar": 9,
+        "sourceStartBar": 1
+      },
+      "eq": {
+        "duckTarget": "A.other",
+        "duckFreqHz": 2050,
+        "duckGainDb": -3.0,
+        "duckQ": 1.2,
+        "hpfHz": 115
+      },
+      "timeline": [
+        {
+          "bar": 1,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Intro Synth-Pop 80s 7A/7B (8 mes)"
+        },
+        {
+          "bar": 9,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Couplet 1, Pré-Refrain & Refrain 1 — Voix B Continue (40 mes)"
+        },
+        {
+          "bar": 49,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Break Hook Synthé 80s sans Voix (8 mes)"
+        },
+        {
+          "bar": 57,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Couplet 2 & Refrain 2 (24 mes)"
+        },
+        {
+          "bar": 81,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Pont & Relance Vocale (8 mes)"
+        },
+        {
+          "bar": 89,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "filterA": {
+            "type": "lpf",
+            "freqHz": 1600,
+            "rampBeats": 16
+          },
+          "label": "Double Refrain Final & Fondu Doux (16 mes)"
+        }
+      ]
+    }
+  },
+  {
+    "specialty": "breakbeat-french-funk-soul-groove",
+    "deckA": {
+      "genre": "Breakbeat / Hip-Hop organique",
+      "bpm": 97.0,
+      "camelot": "9A"
+    },
+    "deckB": {
+      "genre": "Funk-Soul",
+      "camelot": "9A"
+    },
+    "note": "Télémétrie partielle : genres (libellés de la règle), clé « 9A » et tempo maître 97,0 BPM sont sourcés ; vocalActivity/drumsEnergy non mesurés, donc absents.",
+    "score": {
+      "version": "1.0",
+      "title": "Breakbeat Trip-Hop × French Funk-Soul Groove (Ensemble — 9A)",
+      "archetype": "breakbeat-french-funk-soul-groove",
+      "creativeConcept": "Marier un breakbeat organique syncopé à 97 BPM (A) avec une voix funk-soul très rythmique (B), dynamiser chaque cycle par un micro-break percussif sec de 4 mesures sans voix, puis ouvrir un pont piano aéré avant le refrain final soul/scat.",
+      "masterBpm": 97.0,
+      "crossfader": 0.5,
+      "deckA": {
+        "role": "rhythmic-bed",
+        "startBar": 1
+      },
+      "deckB": {
+        "role": "vocal-lead",
+        "entryBar": 9,
+        "sourceStartBar": 1
+      },
+      "eq": {
+        "duckTarget": "A.other",
+        "duckFreqHz": 1900,
+        "duckGainDb": -3.0,
+        "duckQ": 1.2,
+        "hpfHz": 115
+      },
+      "timeline": [
+        {
+          "bar": 1,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Intro Breakbeat, Percussions & Scratchs 9A (8 mes)"
+        },
+        {
+          "bar": 9,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Couplet 1 & Refrain 1 — Voix Funk B (24 mes)"
+        },
+        {
+          "bar": 33,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass"
+          ],
+          "deckB": [],
+          "label": "Micro-Break Percussif Sec 1 (4 mes)"
+        },
+        {
+          "bar": 37,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Couplet 2 & Refrain 2 — Voix B (20 mes)"
+        },
+        {
+          "bar": 57,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass"
+          ],
+          "deckB": [],
+          "label": "Micro-Break Percussif Sec 2 (4 mes)"
+        },
+        {
+          "bar": 61,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Couplet 3 & Refrain 3 Montée (12 mes)"
+        },
+        {
+          "bar": 73,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "other"
+          ],
+          "deckB": [],
+          "filterA": {
+            "type": "hpf",
+            "freqHz": 220,
+            "rampBeats": 4
+          },
+          "label": "Pont Aéré Piano & Groove Léger (8 mes)"
+        },
+        {
+          "bar": 81,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "filterA": {
+            "type": "none",
+            "freqHz": 16000,
+            "rampBeats": 1
+          },
+          "label": "Climax — Refrain Final Scat & Soul (8 mes)"
+        },
+        {
+          "bar": 89,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "filterA": {
+            "type": "lpf",
+            "freqHz": 1400,
+            "rampBeats": 16
+          },
+          "label": "Outro Groove & Piano (8 mes)"
+        }
+      ]
+    }
+  },
+  {
+    "specialty": "softrock80s-wallofsound-finale-handover",
+    "deckA": {
+      "genre": "Soft-Rock / Pop-Rock 80s (wall-of-sound)",
+      "bpm": 107.0,
+      "camelot": "10B"
+    },
+    "deckB": {
+      "genre": "Pop 80s chantée",
+      "camelot": "10B"
+    },
+    "note": "Télémétrie partielle : genres (libellés de la règle), clé « 10B » et tempo maître 107,0 BPM sont sourcés ; vocalActivity/drumsEnergy non mesurés, donc absents.",
+    "score": {
+      "version": "1.0",
+      "title": "80s Wall-of-Sound Hook-First × Finale Vocal Handover (Last Christmas × Don't Answer Me — 10B)",
+      "archetype": "softrock80s-wallofsound-finale-handover",
+      "creativeConcept": "Démarrer immédiatement à M1 sur le refrain de B posé sur le socle Wall-of-Sound de A, dérouler deux cycles complets avec la voix B, utiliser un solo instrumental de 8 mesures comme sas pivot, puis confier définitivement tout le grand final à la voix de A.",
+      "masterBpm": 107.0,
+      "crossfader": 0.5,
+      "deckA": {
+        "role": "rhythmic-bed",
+        "startBar": 1
+      },
+      "deckB": {
+        "role": "vocal-lead",
+        "entryBar": 1,
+        "sourceStartBar": 1
+      },
+      "eq": {
+        "duckTarget": "A.other",
+        "duckFreqHz": 2000,
+        "duckGainDb": -3.0,
+        "duckQ": 1.2,
+        "hpfHz": 115
+      },
+      "timeline": [
+        {
+          "bar": 1,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Ouverture In Medias Res — Refrain 1 Voix B (8 mes)"
+        },
+        {
+          "bar": 9,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Couplet 1 & Double Refrain Voix B (32 mes)"
+        },
+        {
+          "bar": 41,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Couplet 2 & Refrain Climax Voix B (24 mes)"
+        },
+        {
+          "bar": 65,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Sas Pivot — Solo Saxophone / Instrumental A (8 mes)"
+        },
+        {
+          "bar": 73,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other",
+            "vocals"
+          ],
+          "deckB": [],
+          "label": "Passation Finale — Hymne Voix A Seule (24 mes)"
+        },
+        {
+          "bar": 97,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other",
+            "vocals"
+          ],
+          "deckB": [],
+          "filterA": {
+            "type": "lpf",
+            "freqHz": 1500,
+            "rampBeats": 16
+          },
+          "label": "Outro Hymne A & Fondu Doux (8 mes)"
+        }
+      ]
+    }
+  },
+  {
+    "specialty": "funkpop80s-hiphop90s-hook-duet",
+    "deckA": {
+      "genre": "Funk-Pop 80s",
+      "bpm": 115.5,
+      "camelot": "1B"
+    },
+    "deckB": {
+      "genre": "Hip-Hop / Rap 90s",
+      "camelot": "1B"
+    },
+    "note": "Télémétrie partielle : genres (libellés de la règle), clé « 1B » et tempo maître 115,5 BPM sont sourcés ; vocalActivity/drumsEnergy non mesurés, donc absents.",
+    "score": {
+      "version": "1.0",
+      "title": "80s Funk-Pop × 90s Hip-Hop Hook-Substitution & Dance Break (Ghostbusters × Men in Black — 1B)",
+      "archetype": "funkpop80s-hiphop90s-hook-duet",
+      "creativeConcept": "Marier un groove Funk-Pop 80s (A) avec un flow Rap/Hip-Hop 90s (B) en ouvrant par un appel-réponse de hooks, en isolant les couplets rap sur le groove sec, puis en glissant un break percussif sans harmonies avant le climax et l'outro dialogue.",
+      "masterBpm": 115.5,
+      "crossfader": 0.5,
+      "deckA": {
+        "role": "rhythmic-bed",
+        "startBar": 1
+      },
+      "deckB": {
+        "role": "vocal-lead",
+        "entryBar": 9,
+        "sourceStartBar": 1
+      },
+      "eq": {
+        "duckTarget": "A.other",
+        "duckFreqHz": 1950,
+        "duckGainDb": -3.5,
+        "duckQ": 1.2,
+        "hpfHz": 115
+      },
+      "timeline": [
+        {
+          "bar": 1,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [],
+          "label": "Intro Groove Funk-Pop 80s 1B (8 mes)"
+        },
+        {
+          "bar": 9,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other",
+            "vocals"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Hook Appel-Réponse Détourné & Refrain 1 (16 mes)"
+        },
+        {
+          "bar": 25,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Couplet 1 Rap Isolé sur Groove Sec (16 mes)"
+        },
+        {
+          "bar": 41,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other",
+            "vocals"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Refrain 2 Contrapuntique (8 mes)"
+        },
+        {
+          "bar": 49,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "label": "Couplet 2 Rap Continu (16 mes)"
+        },
+        {
+          "bar": 65,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "filterA": {
+            "type": "hpf",
+            "freqHz": 200,
+            "rampBeats": 4
+          },
+          "label": "Dance Break Percussif Allégé (8 mes)"
+        },
+        {
+          "bar": 73,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other",
+            "vocals"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "filterA": {
+            "type": "none",
+            "freqHz": 16000,
+            "rampBeats": 1
+          },
+          "label": "Climax — Refrain 3, Couplet 3 & Refrain Final (24 mes)"
+        },
+        {
+          "bar": 97,
+          "action": "STEMS",
+          "deckA": [
+            "drums",
+            "bass",
+            "other",
+            "vocals"
+          ],
+          "deckB": [
+            "vocals"
+          ],
+          "filterA": {
+            "type": "lpf",
+            "freqHz": 1500,
+            "rampBeats": 16
+          },
+          "label": "Outro Appel-Réponse & Chute Propre (8 mes)"
         }
       ]
     }

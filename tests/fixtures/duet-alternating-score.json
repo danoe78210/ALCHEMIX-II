@@ -1,0 +1,99 @@
+{
+  "version": "1.0",
+  "title": "Cinematic Synth-Pop Bilingual Alternating Duet (11A)",
+  "archetype": "bilingual-duet-alternating-synthpop",
+  "creativeConcept": "Faire dialoguer deux voix contrastées (A.vocals et B.vocals) sans jamais les superposer sur un socle synth-pop cinématique sombre, en alternant couplets croisés, refrains en relais et climax dramatique avant un épilogue vocal nu sans batterie.",
+  "masterBpm": 104.5,
+  "crossfader": 0.5,
+  "deckA": {
+    "role": "rhythmic-bed",
+    "startBar": 1
+  },
+  "deckB": {
+    "role": "vocal-lead",
+    "entryBar": 13,
+    "sourceStartBar": 1
+  },
+  "eq": {
+    "duckTarget": "A.other",
+    "duckFreqHz": 2000,
+    "duckGainDb": -3.5,
+    "duckQ": 1.2,
+    "hpfHz": 120
+  },
+  "timeline": [
+    {
+      "bar": 1,
+      "action": "STEMS",
+      "deckA": ["other"],
+      "deckB": [],
+      "filterA": { "type": "lpf", "freqHz": 1300, "rampBeats": 16 },
+      "label": "Intro Nappe Cinématique Sombre (8 mes)"
+    },
+    {
+      "bar": 9,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other", "vocals"],
+      "deckB": [],
+      "filterA": { "type": "none", "freqHz": 16000, "rampBeats": 2 },
+      "label": "Couplet 1A — Voix A Intimiste (4 mes)"
+    },
+    {
+      "bar": 13,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "label": "Couplet 1B — Relais Voix B (8 mes)"
+    },
+    {
+      "bar": 21,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other", "vocals"],
+      "deckB": [],
+      "label": "Refrain 1 — Explosion Voix A (8 mes)"
+    },
+    {
+      "bar": 29,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "label": "Couplet 2A — Retour Aéré Voix B (8 mes)"
+    },
+    {
+      "bar": 37,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other", "vocals"],
+      "deckB": [],
+      "label": "Couplet 2B — Pont Rampe Voix A (4 mes)"
+    },
+    {
+      "bar": 41,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "label": "Refrain 2 — Hymne Voix B (8 mes)"
+    },
+    {
+      "bar": 49,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other", "vocals"],
+      "deckB": [],
+      "label": "Refrain 3 — Enchaînement Voix A (8 mes)"
+    },
+    {
+      "bar": 57,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "label": "Pont Climax Dramatique — Voix B (8 mes)"
+    },
+    {
+      "bar": 65,
+      "action": "STEMS",
+      "deckA": ["other", "vocals"],
+      "deckB": [],
+      "filterA": { "type": "lpf", "freqHz": 1100, "rampBeats": 16 },
+      "label": "Épilogue Nu sans Batterie — Voix A (8 mes)"
+    }
+  ]
+}

@@ -20,7 +20,6 @@ const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.met
 const norm = (s: string) => s.replace(/\r\n/g, '\n');
 const DECK_A = norm(read('../src/lib/components/DeckA.svelte'));
 const DECK_B = norm(read('../src/lib/components/DeckB.svelte'));
-const RAIL = norm(read('../src/lib/components/VzSliderRail.svelte'));
 
 const RAIL_V: RailRect = { left: 100, top: 10, width: 26, height: 100 };
 
@@ -71,39 +70,41 @@ test('ALC-377 : le sens est annoncé aux lecteurs d’écran', () => {
   assert.equal(ariaOrientation('horizontal'), 'horizontal');
 });
 
-for (const [file, deck] of [
-  ['DeckA', DECK_A],
-  ['DeckB', DECK_B],
+for (const [file, deck, suf, accent] of [
+  ['DeckA', DECK_A, 'a', 'emerald'],
+  ['DeckB', DECK_B, 'b', 'sky'],
 ] as const) {
-  test(`ALC-377 (${file}) : deux faders VERTICAUX, capot en bas%, sens annoncé`, () => {
-    // les deux rails déclarent leur orientation, une fois chacun
-    assert.equal((deck.match(/VzSliderRail orientation="vertical"/g) ?? []).length, 2);
-    assert.equal((deck.match(/role="slider" aria-orientation="vertical"/g) ?? []).length, 2);
-    // le capot est posé par le BAS, plus par la gauche
-    assert.match(deck, /style="bottom: \{volumeNormalized\}%;"/);
-    assert.match(deck, /style="bottom: \{pitchNormalized\}%;"/);
-    assert.doesNotMatch(deck, /style="left: \{volumeNormalized\}%"/);
-    assert.doesNotMatch(deck, /style="left: \{pitchNormalized\}%"/);
-    // la saisie passe par la loi verticale, jamais par l'horizontale
-    assert.match(deck, /const pctFromEventV = \(e: PointerEvent, el: HTMLElement\) =>\n\s*pointerFraction\(e\.clientX, e\.clientY, el\.getBoundingClientRect\(\), 'vertical'\)/);
-    assert.match(deck, /const p = pctFromEventV\(e, el\);/);
-    assert.match(deck, /deck\.pitchPercent = Number\(\(-8 \+ pctFromEventV\(e, el\) \* 16\)\.toFixed\(2\)\)/);
-    // la course est ÉLASTIQUE : elle absorbe la hauteur libre, elle ne pousse pas le transport
-    assert.match(deck, /\.deck-faders \{[^}]*flex: 1;/);
-    assert.match(deck, /\.deck-vslot \{[^}]*flex: 1;[^}]*min-height: 96px;/);
-    // le capot est de la même matière que les touches de transport (laiton, index gravé)
-    assert.match(deck, /\.deck-vcap \{[^}]*linear-gradient\(180deg, #f0d79a, #c9a24a 45%, #8c6a2f\)/);
-    assert.match(deck, /\.deck-vindex \{[^}]*repeating-linear-gradient/);
+  test(`ALC-428 (${file}) : QUATRE potentiomètres rotatifs remplacent les faders`, () => {
+    // LOW EQ, HIGH EQ, VOLUME, CADENCE — un par platine par platine, nommés, repérables.
+    assert.equal((deck.match(/<VzPot\b/g) ?? []).length, 4, 'quatre potentiomètres par platine');
+    for (const id of [`deck-pot-low-${suf}`, `deck-pot-high-${suf}`, `deck-pot-volume-${suf}`, `deck-pot-pitch-${suf}`]) {
+      assert.ok(deck.includes(`testId="${id}"`), `repère ${id}`);
+    }
+    // Plus aucun fader linéaire : ni rail glissant, ni capot de curseur.
+    assert.ok(!/VzSliderRail/.test(deck), 'aucun rail de fader dans la vue');
+    assert.ok(!/deck-vslot|deck-vcap|deck-vtrack|deck-vindex|vz-fader-slot/.test(deck), 'aucun reste de fader');
+    // La loi est PARTAGÉE et rien n'est recalculé dans la vue.
+    assert.ok(deck.includes("from './VzPot.svelte'"), 'composant partagé');
+    assert.ok(!/volumeNormalized|pitchNormalized|pctFromEventV|clamp01/.test(deck), 'aucune conversion locale');
+    // Volume = taper NON LINÉAIRE (0,0 dB au milieu), cadence linéaire, EQ linéaire.
+    assert.match(deck, /bind:value=\{deck\.volumeDb\}[^>]*taper="fader"/s, 'volume au taper fader');
+    assert.match(deck, /bind:value=\{deck\.lowEqDb\}/, 'LOW EQ lié au store');
+    assert.match(deck, /bind:value=\{deck\.highEqDb\}/, 'HIGH EQ lié au store');
+    assert.match(deck, /bind:value=\{deck\.pitchPercent\}/, 'cadence liée au store');
+    // ALC-169 conservé : le réglage MANUEL du LOW EQ interrompt l'AUTO-MIX.
+    // ALC-169 conservé : le geste MANUEL sur le LOW EQ interrompt l'AUTO-MIX (bloc du pot LOW EQ).
+    const lowAt = deck.indexOf(`testId="deck-pot-low-${suf}"`);
+    const nextPot = deck.indexOf('<VzPot', lowAt + 1);
+    const lowBlock = deck.slice(lowAt, nextPot > lowAt ? nextPot : lowAt + 600);
+    assert.ok(lowBlock.includes('mixerStore.cancelAutoMix()'), 'AUTO-MIX coupé au geste EQ');
+    // Couleur de canal : émeraude en A, bleu électrique en B — et jamais l'une pour l'autre.
+    assert.ok(deck.includes(`accent="${accent}"`), `accent ${accent}`);
+    assert.ok(!deck.includes('accent="emerald"') || accent === 'emerald');
+    // L'élasticité du banc est CONSERVÉE : elle absorbe la hauteur libre.
+    // ALC-429 : les quatre commandes tiennent sur UNE rangée ; la hauteur libre porte la barre de stems.
+    assert.match(deck, /\.deck-faders \{[^}]*flex: 1;/, 'élasticité conservée');
+    assert.match(deck, /class="deck-faders deck-stem-bank/);
+    assert.equal((deck.match(/<VzPot\b/g) ?? []).length, 4, 'quatre pots, une seule rangée');
+    assert.ok(!/deck-pot-bank/.test(deck), 'aucun second banc de potentiomètres');
   });
 }
-
-test('ALC-377 : VzSliderRail porte une orientation, repères à droite et rampe en colonne', () => {
-  assert.match(RAIL, /orientation = 'horizontal' as 'horizontal' \| 'vertical'/);
-  assert.match(RAIL, /data-orientation=\{orientation\}/);
-  // les repères passent en `bottom:%` quand le rail est vertical (l'inline ne peut pas être en CSS)
-  assert.match(RAIL, /style=\{isVertical \? `bottom:\$\{t\.at \* 100\}%;` : `left:\$\{t\.at \* 100\}%;`\}/);
-  // la rampe de LEDs devient une colonne inversée : index 0 en bas
-  assert.match(RAIL, /\.vz-rail\[data-orientation='vertical'\] \.vz-leds \{[^}]*flex-direction: column-reverse;/);
-  // l'échelle sort à droite du rail (26 px de large : elle ne peut pas tenir dedans)
-  assert.match(RAIL, /\.vz-rail\[data-orientation='vertical'\] \.vz-scal \{[^}]*right: -30px;/);
-});

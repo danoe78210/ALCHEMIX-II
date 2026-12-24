@@ -254,3 +254,21 @@ Règles **obligatoires** pour tout composant UI d'AlcheMix II, présents **et fu
 - [ ] The first screen is composed as a whole with no dead empty band
 - [ ] No looping or bouncy motion, one easing curve, no animated layout properties
 - [ ] Template check. If you swapped the product name for another product's, would the screen still fit? If yes, push the direction harder in the copy, the visual and the signature detail
+
+
+## Skeuomorphisme obligatoire sur tout contrôle (règle absolue — ALC-481)
+
+Tout objet de contrôle interactif — bouton, toggle, fader, slider, crossfader, cue, loop, sélecteur,
+tiroir, pad — est **skeuomorphique** : il porte un relief, une matière et un état VISIBLES.
+
+- **Socle unique** : `VzKey` (capot ivoire / laiton / cuir, LED d'état), rails encastrés, capots rainurés.
+  Un `<button>` nu, un `<input type="range">` natif ou un toggle sans relief ni LED sont **interdits**
+  dans les vues actives.
+- **L'état se lit SUR le contrôle** : LED allumée = actif, capot enfoncé = pressé, rail creusé = valeur.
+  Un état seulement écrit à côté du contrôle ne compte pas.
+- **Relief par couches** : `transform`, `opacity`, `background-image`, pseudo-éléments. **Jamais** une
+  `box-shadow` animée à 60 fps.
+- **`prefers-reduced-motion`** coupe les transitions — le contrôle reste lisible sans elles.
+- **Désactivé = raison écrite** (infobulle), jamais un gris muet.
+- **Garde-fou** : `tests/alc481Skeuo.test.ts` compte les contrôles plats par composant et refuse toute
+  augmentation. Le compte ne peut que descendre.

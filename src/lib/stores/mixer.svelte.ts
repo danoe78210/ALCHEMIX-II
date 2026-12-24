@@ -1,4 +1,7 @@
 import { mimeFromPath, Player, STEM_TRANSITION_RAMP_MS, type StemName, STEM_NAMES, GLUE_REVERB_DEFAULT_WET } from '$lib/audio/player';
+import { computeEffectiveBpm } from '$lib/utils/tempo'; // ALC-444 : loi pure de tempo (testable hors bundler)
+// ALC-444 : la loi reste exposée par le store pour ses appelants historiques (DeckA/DeckB/Télémétrie).
+export { computeEffectiveBpm };
 import { Channel } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import {
@@ -16,6 +19,8 @@ import {
   alignArrangementLaunch,
   alignPhaseOnDownbeat,
   entryCatchUpPosition, // ALC-352 : rattrapage de phase de l'entrée différée de B
+  deckFileBarSeconds, // ALC-425 : secondes de fichier par mesure, propres à chaque platine
+  deckSourceAnchorForBar, // ALC-425 : ancre de la mesure 1 dans le fichier, mêmes unités que la conversion
   firstBeatSecOf,
   nudgePhaseSeconds,
   scoreBarAtPosition, // ALC-343 : mesure courante lue sur l'AXE DE LA PARTITION
@@ -40,8 +45,10 @@ import {
 } from '$lib/utils/arrangementLaunch'; // ALC-313/315/316 : pré-conditions, remontées d'erreur, garde-fou de temps et assainissement des offsets
 // ALC-348 : verdict d'import d'une partition collée/éditée — loi pure, partagée avec la modale.
 import { resolveArrangementImport } from '$lib/utils/arrangementImport';
+import { resoudreCacheStems } from '$lib/utils/stemsCache'; // ALC-502 : repli de cache en loi pure
 import { duckEnvelopeValue, duckStateText } from '$lib/utils/arrangementDuck'; // ALC-363 : ducking d'une voix audible
 import { deckGateOpen, arrangementBlockStems, arrangementAnchorSec } from '$lib/utils/deckGate'; // ALC-370 : coupe-circuit absolu
+import { vocalRouteDefect, vocalRouteTraceLine, type VocalRouteActual } from '$lib/utils/vocalRoute'; // ALC-421 : diagnostic & réparation du routage vocal
 import { projectCueStemsForVocalOnly, barToSourceSeconds, secPerBarMaster } from '$lib/utils/rollWaveform'; // ALC-373 : projection vocal-only + loi bar→sourceSec
 import { normalizePlaybackRate } from '$lib/utils/tempo'; // ALC-373 : ratio réellement appliqué au média
 import {
@@ -64,6 +71,7 @@ import { searchMusicBrainz, fetchCoverArtArchive, fetchAcousticBrainzKey } from 
 import { resolveHybridCamelotKey } from '$lib/audio/hybridKey';
 import { camelotLabelFromKey, parseCamelot, relationFrom } from '$lib/audio/harmony';
 import { effectiveBpmDelta } from '$lib/utils/tempo'; // ALC-222 : Δ BPM effectifs normalisés octave
+import { stableTempoDisplay } from '$lib/utils/tempoDisplay'; // ALC-426 : verrou d'affichage du BPM de Deck B
 import { swapDeckState } from '$lib/utils/deckSwap'; // ALC-225 : échange A <-> B
 import { METER_REST_DB } from '$lib/utils/meterLevels'; // ALC-326 : repos du galvanomètre = butée GAUCHE de l'échelle
 import { encodeWav16Stereo, mashupWavFilename } from '$lib/utils/wavEncoder'; // ALC-226 : REC mashup WAV
@@ -74,14 +82,38 @@ import {
   type OracleSnapshot,
 } from '$lib/audio/oracleAdvice'; // ALC-221 : APPLIQUER LES CONSEILS
 import { findNextStanzaStartAfter, findFirstVocalStanzaStart, extractVocalStanzas,
+  vocalEntryRealignTargetSeconds, VOCAL_ENTRY_REALIGN, // ALC-414 : calage de B sur un vrai début de phrase
   type MashupClashSeverity,
   arrangementBarSeconds, // ALC-361 : durée de mesure de l'horloge d'affichage du rouleau
   type ArrangementTimelineCue, // ALC-364 : objet du repère courant (dosage des platines)
+
+  appliquerBedSection, // ALC-505 : priorité manuelle sur les automates de sections
+  raisonMuteStem, // ALC-511 : pourquoi un registre est muet (affichage live)
+  RAISON_MUTE_CODE,
+  RAISON_MUTE_TEXTE,
+  type RaisonMute,
 } from '$lib/audio/stemMix'; // ALC-227 : strophes · ALC-329 : strophes en mesures pour le plan d'alternance
+// ALC-415 : « la platine produit-elle réellement du son ? » — loi PURE du halo lumineux des platines.
+import { isDeckAudiblyPlaying, type DeckAudibilityInput } from '$lib/utils/deckAudibility';
+// ALC-428 : clôture de partition — loi pure de fin + durée de fondu partagée (son, affichage, tests).
+import { ARRANGEMENT_END_GRACE_BARS, ARRANGEMENT_FADE_OUT_SEC, arrangementHasReachedEnd } from '$lib/utils/arrangementLaunch';
+// ALC-415 : MODE STUDIO — loi PURE de sélection de la qualité de séparation + mémoire du choix.
+import {
+  isStemQualityMode,
+  readStoredStemQualityMode,
+  resolveStemQualityMode,
+  stemQualityNeedsModel as stemQualityNeedsModelLaw,
+  stemsModelVersionIsStudio,
+  storeStemQualityMode,
+  STEM_QUALITY_AFTER_DOWNLOAD,
+  type StemQualityMode,
+} from '$lib/utils/stemQuality';
 // ALC-332 : détection PURE du tag « (vocal only) » — court-circuite la séparation et n'affiche que VOIX.
 import { detectVocalOnlyTag, shouldSkipStemSeparation } from '$lib/utils/trackTags';
 import {
   clampStemVolume,
+  computeVocalMatchProfile, // ALC-408 : profil Auto-Match Vocal (pur, testable sous node --test)
+  type VocalMatchProfile, // ALC-408 : profil appliqué à la platine vocale
   applyStemPreset,
   freshStemMutes,
   planDeckAVocalOverDeckAInst,
@@ -100,6 +132,16 @@ import {
   resolveAutoMixTarget,
   detectFirstVocalEntrySeconds,
   detectActiveVocalZoneAt,
+  // ALC-433 : segments de parole (détection, mute et déplacement par phrase).
+  detectVocalSegments,
+  toggleVocalSegmentMute,
+  moveVocalSegment,
+  quantizeVocalSegments,
+  vocalSegmentAt,
+  vocalSegmentMutedAt,
+  vocalSegmentBarSeconds,
+  VOCAL_SEGMENT_DEFAULTS,
+  type VocalSegment,
   computeAutoVocalPlan,
   computeOstVocalMashupPlan,
   computeOstVocalEnergyRatio,
@@ -147,6 +189,54 @@ import {
   computeGenreFlipPlan, // ALC-282 : plan pur Genre-Flip Rock/Pop × Hip-Hop
   GENRE_FLIP_RULE, // ALC-282 : constantes (bars 9 / 47 / 55, Vocal Pocket 115 Hz + 2 kHz Q 1.2)
   type GenreFlipPlan, // ALC-282
+  computeVocalCameoPlan, // ALC-393 : plan pur Genre-Flip mid-tempo × Pont caméo vocal
+  evaluateVocalCameoCompatibility, // ALC-393 : compatibilité clé (0 pas / relative) + tempo ≤ 4 %
+  VOCAL_CAMEO_RULE, // ALC-393 : constantes (100–115 BPM, HP 115 Hz, ducking 1 850 Hz Q 1.2, jalons M9/M57/M65/M81/M97)
+  type VocalCameoPlan, // ALC-393
+  computeAmbientDropPlan, // ALC-394 : plan pur Ambient-to-Drop & breaks instrumentaux sombres
+  evaluateAmbientDropCompatibility, // ALC-394 : harmonie mineure stricte + tempo 98–108 BPM ≤ 4 %
+  AMBIENT_DROP_RULE, // ALC-394 : constantes (prologue LPF 1 200 Hz, HPF 120 Hz, creux 2 100 Hz Q 1,3, outro 16 mes)
+  type AmbientDropPlan, // ALC-394
+  computeJazzfunkBrassPlan, // ALC-395 : plan pur Jazz-Funk cuivré × Pop-Rock 80s
+  evaluateJazzfunkBrassCompatibility, // ALC-395 : harmonie majeure stricte + tempo 100–108 BPM ≤ 4 %
+  JAZZFUNK_BRASS_RULE, // ALC-395 : constantes (HPF 120 Hz, creux 2 200 Hz Q 1,3, intro 8, cycles 16, interludes 8, climax 24, outro 16)
+  type JazzfunkBrassPlan, // ALC-395
+  computePostpunkMotorikPlan, // ALC-396 : plan pur Post-Punk motorik × voix House / Pop mélancolique
+  evaluatePostpunkMotorikCompatibility, // ALC-396 : mineur strict + 126–134 BPM, écart ≤ 5 %
+  POSTPUNK_MOTORIK_RULE, // ALC-396 : constantes (HPF 120 Hz, creux 2 000 Hz Q 1,2, prologue 8, cycles 24/24/32, outro 8+8)
+  type PostpunkMotorikPlan, // ALC-396
+  computeCinematicBalladPlan, // ALC-397 : plan pur Ballade cinématique × hymne Electro-Rock
+  evaluateCinematicBalladCompatibility, // ALC-397 : mineur strict + 102–114 BPM, écart ≤ 4 %
+  CINEMATIC_BALLAD_RULE, // ALC-397 : constantes (HPF 115 Hz, creux 1 950 Hz Q 1,2, prologue 8, couplet nu 12, drop 12, épilogue 8)
+  type CinematicBalladPlan, // ALC-397
+  computeBigroomTrancePlan, // ALC-398 : plan pur Big Room × Trance breakdown theme-swap (instrumental)
+  evaluateBigroomTranceCompatibility, // ALC-398 : mineur strict, 0 ou ±1 quinte, 124–132 BPM ≤ 7 %
+  BIGROOM_TRANCE_RULE, // ALC-398 : constantes (thème HPF 140 Hz, creux 1 800 Hz Q 1,2, intro 16, breakdown 16, drop 16, outro 16)
+  type BigroomTrancePlan, // ALC-398
+  computeDuetAlternatingPlan, // ALC-399 : plan pur Duo vocal alterné synth-pop cinématique
+  evaluateDuetAlternatingCompatibility, // ALC-399 : mineur strict + 100–110 BPM, écart ≤ 4 %, deux voix fortes
+  DUET_ALTERNATING_RULE, // ALC-399 : constantes (HPF 120 Hz sur les deux voix, creux 2 000 Hz Q 1,2, format 72 mes)
+  type DuetAlternatingPlan, // ALC-399
+  computeDeepLayeringPlan, // ALC-400 : plan pur Deep House hypnotique × vocalises éthérées
+  evaluateDeepLayeringCompatibility, // ALC-400 : mineur strict, 0 ou ±1 quinte, 116–124 BPM ≤ 4 %
+  DEEP_LAYERING_RULE, // ALC-400 : constantes (HPF 130 Hz, creux −2,5 dB @ 2 200 Hz Q 1,1, 96 mes)
+  type DeepLayeringPlan, // ALC-400
+  computeSophistipopRadioPlan, // ALC-401 : plan pur Sophisti-pop × Synth-pop dance radio groove
+  evaluateSophistipopRadioCompatibility, // ALC-401 : même clé ou relatif majeur/mineur, 114–120 BPM ≤ 4 %
+  SOPHISTIPOP_RADIO_RULE, // ALC-401 : constantes (HPF 115 Hz, creux −3,0 dB @ 2 050 Hz Q 1,2, format 104 mes)
+  type SophistipopRadioPlan, // ALC-401
+  computeBreakbeatFunkPlan, // ALC-402 : plan pur Breakbeat / Trip-Hop × voix Funk-Soul
+  evaluateBreakbeatFunkCompatibility, // ALC-402 : mineur strict, 92–102 BPM, écart ≤ 4 %
+  BREAKBEAT_FUNK_RULE, // ALC-402 : constantes (HPF 115 Hz, creux 1 900 Hz Q 1,2, micro-breaks 4 mes, format 96 mes)
+  type BreakbeatFunkPlan, // ALC-402
+  computeSoftrockHandoverPlan, // ALC-403 : plan pur Soft-Rock 80s wall-of-sound × passation finale
+  evaluateSoftrockHandoverCompatibility, // ALC-403 : socle majeur, 102–112 BPM, écart ≤ 4 %
+  SOFTROCK_HANDOVER_RULE, // ALC-403 : constantes (HPF 115 Hz, creux 2 000 Hz Q 1,2, hook 8 mes, sas 8 mes, finale 32 mes)
+  type SoftrockHandoverPlan, // ALC-403
+  computeFunkpopHiphopPlan, // ALC-404 : plan pur Funk-Pop 80s × Rap 90s (appel-réponse)
+  evaluateFunkpopHiphopCompatibility, // ALC-404 : harmonie ≤ ±1 pas, 112–120 BPM, écart ≤ 7 %
+  FUNKPOP_HIPHOP_RULE, // ALC-404 : constantes (HPF 115 Hz, creux 1 950 Hz Q 1,2, dance break 8 mes)
+  type FunkpopHiphopPlan, // ALC-404
   resolveVocalFallback, // ALC-328 : politique de repli de la voix secondaire (respiration vs chant titulaire)
   vocalFallbackStemPlan, // ALC-328 : mutes de stems induits par le plan de repli
   type VocalFallbackMode, // ALC-328
@@ -228,6 +318,11 @@ export interface DeckState {
   /** ALC-146 : segments sonores (RMS 3 bandes + tempo/clé locaux), $state.raw — sous-tableau hors proxy profond. */
   segments: TrackSegment[];
   baseBpm: number;
+  /**
+   * ALC-471 : divergence arbitrée entre la RÉFÉRENCE de tempo et la MESURE des drums (relation 3:2).
+   * `null` = rien à dire. L'interface la montre, parce qu'elle a recalé la grille sur la mesure.
+   */
+  tempoConflict: { ratio: number; measured: number; reference: number; label: string } | null;
   pitchPercent: number;
   volumeDb: number;
   lowEqDb: number;
@@ -268,9 +363,7 @@ export function formatTime(totalSeconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-export function computeEffectiveBpm(baseBpm: number, pitchPercent: number): number {
-  return Number((baseBpm * (1 + pitchPercent / 100)).toFixed(1));
-}
+
 
 /** Convertit un niveau en dB vers un gain linéaire (helper crossfader égal-puissance). */
 export function dbToLinear(db: number): number {
@@ -288,6 +381,118 @@ export function normalizeTitle(s: string): string {
 }
 
 class AlchemixMixerStore {
+  // ── ALC-415 : MODE STUDIO (MDX-Net + ensembling) — état réactif, persisté et reflétant le disque ──
+
+  /** Qualité de séparation DEMANDÉE : `standard` (HTDemucs) ou `studio` (MDX-Net + ensembling). */
+  stemQualityMode = $state<StemQualityMode>(readStoredStemQualityMode() ?? 'standard');
+  /** Modèle vocal MDX-Net présent sur disque (interrogé au démarrage, mis à jour après téléchargement). */
+  mdxModelInstalled = $state(false);
+  /** Marqueur de téléchargement du modèle : `idle` | `downloading` | `error`. */
+  mdxDownloadStatus = $state<'idle' | 'downloading' | 'error'>('idle');
+  /** Progression du téléchargement du modèle, en pourcentage ENTIER (`0..100`). */
+  mdxDownloadProgress = $state(0);
+  /** Dernière erreur de téléchargement (jamais de secret, jamais de pile d'appels). */
+  mdxDownloadError = $state<string | null>(null);
+
+  /**
+   * ALC-415 : mode effectif — `studio` seulement si le modèle est réellement installé. Toute la
+   * logique de séparation lit CETTE valeur, jamais le seul choix utilisateur : un mode Studio sans
+   * modèle ferait tourner HTDemucs en le présentant comme du Studio.
+   */
+  get effectiveStemQualityMode(): StemQualityMode {
+    return resolveStemQualityMode(this.stemQualityMode, this.mdxModelInstalled);
+  }
+
+  /** Le mode demandé réclame-t-il le modèle, absent ? (le panneau proposera le téléchargement 1-clic) */
+  get stemQualityNeedsModel(): boolean {
+    return stemQualityNeedsModelLaw(this.stemQualityMode, this.mdxModelInstalled);
+  }
+
+  constructor() {
+    // ALC-415 : au démarrage, refléter l'état RÉEL du modèle sur disque. Hors WebView2 (tests
+    // `node --test`, page servie sans backend), aucun appel n'est tenté : l'état reste « non installé ».
+    if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
+      void this.refreshMdxModelStatus();
+    }
+  }
+
+  /** ALC-415 : interroge le disque (au démarrage, après une installation ou une désinstallation). */
+  async refreshMdxModelStatus(): Promise<boolean> {
+    try {
+      const st = await audioIpc.getMdxVocalStatus();
+      this.mdxModelInstalled = st.installed && st.modelSizeBytes > 0;
+    } catch (err) {
+      // Un backend muet (build sans les commandes Studio) ne doit jamais bloquer l'application.
+      this.mdxModelInstalled = false;
+      this.mdxDownloadError = err instanceof Error ? err.message : 'Statut du modèle indisponible';
+    }
+    return this.mdxModelInstalled;
+  }
+
+  /** ALC-415 : choisit la qualité de séparation (mémorisée entre les sessions). */
+  setStemQualityMode(mode: StemQualityMode) {
+    if (!isStemQualityMode(mode)) return;
+    this.stemQualityMode = mode;
+    storeStemQualityMode(mode);
+    this.traceArrangement(
+      'stems',
+      mode === 'studio'
+        ? `Mode STUDIO demandé — ${this.effectiveStemQualityMode === 'studio' ? 'actif (MDX-Net + ensembling)' : 'modèle non installé, séparation en standard'}`
+        : 'Mode STANDARD — HTDemucs local'
+    );
+  }
+
+  /**
+   * ALC-415 : **téléchargement 1-clic du modèle vocal** (~66,8 Mo, licence MIT) puis bascule
+   * automatique en Studio. La progression réelle (`0..1` côté Rust) alimente `mdxDownloadProgress`.
+   * Un échec laisse le mode sur `standard` — jamais de séparation Studio sur un modèle incomplet.
+   */
+  async installMdxVocalModel(): Promise<boolean> {
+    if (this.mdxDownloadStatus === 'downloading') return false;
+    this.mdxDownloadStatus = 'downloading';
+    this.mdxDownloadProgress = 0;
+    this.mdxDownloadError = null;
+    const ch = new Channel<number>();
+    ch.onmessage = (p: number) => {
+      this.mdxDownloadProgress = Math.round(Math.max(0, Math.min(1, Number(p) || 0)) * 100);
+    };
+    try {
+      const st = await audioIpc.downloadMdxVocalModel(ch);
+      this.mdxModelInstalled = st.installed && st.modelSizeBytes > 0;
+      this.mdxDownloadProgress = 100;
+      this.mdxDownloadStatus = this.mdxModelInstalled ? 'idle' : 'error';
+      if (!this.mdxModelInstalled) {
+        this.mdxDownloadError = 'Modèle absent après téléchargement';
+        return false;
+      }
+      this.setStemQualityMode(STEM_QUALITY_AFTER_DOWNLOAD);
+      this.traceArrangement('stems', 'Modèle vocal MDX-Net installé — Mode STUDIO disponible');
+      return true;
+    } catch (err) {
+      this.mdxDownloadStatus = 'error';
+      this.mdxDownloadProgress = 0;
+      this.mdxDownloadError = err instanceof Error ? err.message : 'Téléchargement du modèle échoué';
+      return false;
+    }
+  }
+
+  /** ALC-415 : désinstalle le modèle (fichier + session mémoire) et revient en Standard. */
+  async uninstallMdxVocalModel(): Promise<boolean> {
+    try {
+      const st = await audioIpc.uninstallMdxVocalModel();
+      this.mdxModelInstalled = st.installed && st.modelSizeBytes > 0;
+      this.mdxDownloadStatus = 'idle';
+      this.mdxDownloadProgress = 0;
+      this.mdxDownloadError = null;
+      if (!this.mdxModelInstalled) this.setStemQualityMode('standard');
+      this.traceArrangement('stems', 'Modèle vocal MDX-Net désinstallé — retour en Standard');
+      return true;
+    } catch (err) {
+      this.mdxDownloadError = err instanceof Error ? err.message : 'Désinstallation échouée';
+      return false;
+    }
+  }
+
   deckA = $state<DeckState>({
     id: 'A',
     theme: 'emerald',
@@ -322,6 +527,7 @@ class AlchemixMixerStore {
     keyTimeline: [],
     segments: [],
     baseBpm: 122.5,
+      tempoConflict: null,
     pitchPercent: 0.0,
     volumeDb: 0.0,
     lowEqDb: 0,
@@ -380,6 +586,7 @@ firstDownbeatSeconds: null, // ALC-253-1
     keyTimeline: [],
     segments: [],
     baseBpm: 126.0,
+      tempoConflict: null,
     pitchPercent: 0.0,
     volumeDb: 0.0,
     lowEqDb: 0,
@@ -412,6 +619,13 @@ firstDownbeatSeconds: null, // ALC-253-1
 
   // ── ALC-269 : Mode Chef d'Orchestre — partition d'arrangement JSON ──────────
   activeArrangementScore = $state<MashupArrangementScore | null>(null);
+  /**
+   * ALC-433 : SEGMENTS DE PAROLE détectés sur le stem `vocals` de chaque platine (`V1`, `V2`…).
+   * La vue les affiche, les mute et les déplace ; le moteur les lit par le veto de phrase de
+   * `applyStemMutes` — jamais un second écrivain de gains.
+   */
+  vocalSegmentsA = $state<VocalSegment[]>([]);
+  vocalSegmentsB = $state<VocalSegment[]>([]);
   arrangementScorePlaying = $state(false);
   /**
    * ALC-315 : état TRANSITOIRE du bouton de lecture (« Démarrage… ») — libéré par le `finally` de
@@ -425,6 +639,9 @@ firstDownbeatSeconds: null, // ALC-253-1
    */
   arrangementTrace = $state<string[]>([]);
   arrangementCurrentCueLabel = $state<string | null>(null);
+  /** ALC-367-10 : platines que la partition a VIDÉES au repère courant — publié par la MÊME trame que
+   *  `arrangementCurrentCueLabel`, donc le galvanomètre ne peut pas contredire la puce de rôle. */
+  private _arrangementDeckEmpty = $state<{ A: boolean; B: boolean }>({ A: false, B: false });
   arrangementError = $state<string | null>(null);
   /** ALC-313 : avertissement NON bloquant (écart de tempo natif > 25 %) — bandeau ambré, infobulle. */
   arrangementWarning = $state<string | null>(null);
@@ -461,9 +678,12 @@ firstDownbeatSeconds: null, // ALC-253-1
    * Aucun décalage possible entre le défilement des notes et le compteur affiché ; `null` quand aucune
    * partition n'est chargée (la vue retombe alors sur la grille de la platine).
    */
-  get rollClock(): { deck: DeckId; downbeatSeconds: number; barSeconds: number } | null {
-    if (!this.activeArrangementScore) return null;
-    return { deck: 'A', downbeatSeconds: this._arrDownbeatA, barSeconds: arrangementBarSeconds(this._arrMasterBpm) };
+  /**
+   * Horloge du rouleau pour la platine MAÎTRE — délègue à `rollClockFor`, donc un seul relevé : la vue
+   * n'a pas deux formes de temps à connaître (`deckBarSeconds` compris, ALC-425).
+   */
+  get rollClock() {
+    return this.rollClockFor('A');
   }
   /**
    * ALC-372 : SOURCE DE VÉRITÉ UNIQUE du mapping `bar → sourceSec` d'UNE platine. C'est exactement
@@ -471,13 +691,27 @@ firstDownbeatSeconds: null, // ALC-253-1
    * en mesure (`_arrDownbeatA/_arrDownbeatB`) : la courbe du rouleau et l'audio partagent donc une
    * seule loi, et ne peuvent plus diverger. `null` sans partition.
    */
-  rollClockFor(id: DeckId): { deck: DeckId; downbeatSeconds: number; barSeconds: number; playbackRate: number; masterBpm: number } | null {
+  rollClockFor(id: DeckId): {
+    deck: DeckId;
+    downbeatSeconds: number;
+    /** Secondes RÉELLES d'une mesure de l'axe (loi de la grille et du compteur `M<n>`) — commune. */
+    barSeconds: number;
+    /** ALC-425 : secondes de FICHIER par mesure de score, PROPRES à cette platine. */
+    deckBarSeconds: number;
+    /** ALC-425 : ratio réellement appliqué au média de CETTE platine (octave et bornes comprises). */
+    playbackRate: number;
+    masterBpm: number;
+  } | null {
     if (!this.activeArrangementScore) return null;
+    const rate = id === 'B' ? this._arrRateB : this._arrRateA;
     return {
       deck: id,
       downbeatSeconds: id === 'A' ? this._arrDownbeatA : this._arrDownbeatB,
       barSeconds: this._arrAxisBarSec,
-      playbackRate: this._arrRateA,
+      // ALC-425 : la conversion position → mesure d'une platine emploie SES secondes par mesure ; celle
+      // de la platine A décalait la voix B de `(rate_B / rate_A − 1)` mesure par mesure.
+      deckBarSeconds: deckFileBarSeconds(this._arrMasterBpm, rate),
+      playbackRate: rate,
       masterBpm: this._arrMasterBpm,
     };
   }
@@ -501,6 +735,7 @@ firstDownbeatSeconds: null, // ALC-253-1
 
   /** BPM maître effectif verrouillé par `launchArrangementScore` (durée de mesure). */
   private _arrMasterBpm = 120;
+
   /** Downbeat réel de la platine maître (drums.wav) pour `currentBar`. */
   private _arrDownbeatA = 0;
   /**
@@ -517,6 +752,12 @@ firstDownbeatSeconds: null, // ALC-253-1
    * la grille de quelques secondes sur la longueur d'un morceau.
    */
   private _arrRateA = 1;
+  /**
+   * ALC-425 : ratio réel de la platine B. Même loi que A (`normalizePlaybackRate` du pitch posé par le
+   * verrou de tempo) — les deux platines sont verrouillées au tempo maître, mais leurs BPM NATIFS
+   * diffèrent, donc leurs ratios aussi.
+   */
+  private _arrRateB = 1;
   private get _arrAxisBarSec(): number {
     // ALC-373 : temps de FICHIER par mesure de score = mesure réelle × ratio de lecture. C'est la loi
     // de `barToSourceSeconds` (la courbe) ET celle du compteur : une seule arithmétique, donc l'identité
@@ -1064,20 +1305,31 @@ firstDownbeatSeconds: null, // ALC-253-1
       console.error('[Pré-écoute] lecture des octets impossible :', filePath, err);
     }
   }
-  centerView = $state<CenterView>('camelot');
+  /** ALC-480 : Wave Studio est la vue d'ouverture — le Beatgrid n'est plus proposé. */
+  centerView = $state<CenterView>('wave_studio');
   /** ALC-191-1 : mémorise la vue centrale active AVANT l'ouverture du guide Mashup. */
   previousCenterView = $state<CenterView>('camelot');
+
+  /**
+   * ALC-489 : POINT DE PASSAGE UNIQUE de la vue centrale.
+   * L'ancien Beatgrid n'est plus atteignable : toute demande de `beatgrid` devient `wave_studio`.
+   * Un seul endroit à corriger, et aucune vue ne peut plus y retomber par un chemin oublié.
+   */
+  private _vueCentraleSure(v: CenterView): CenterView {
+    return v === 'beatgrid' ? 'wave_studio' : v;
+  }
 
   /** ALC-191-1 : ouvre/ferme le guide Mashup — la fermeture restaure exactement la vue précédente. */
   toggleMashupGuide() {
     const r = guideTransition(this.centerView, this.previousCenterView);
-    this.previousCenterView = r.memorize;
-    this.centerView = r.view;
+    // ALC-489 : la vue mémorisée AVANT le guide peut être l'ancien Beatgrid — on la filtre aussi.
+    this.previousCenterView = this._vueCentraleSure(r.memorize);
+    this.centerView = this._vueCentraleSure(r.view);
   }
   /** ALC-191-1 : ferme l'aide et bascule directement sur l'onglet demandé. */
-  openTabFromGuide(tab: 'camelot' | 'beatgrid' | 'library' | 'stems') {
-    this.centerView = tab;
-    if (tab === 'beatgrid') this.syncStyleProfileFromLoadedDecks(); // ALC-245-2 : auto-profil 🎬 OST
+  openTabFromGuide(tab: 'camelot' | 'wave_studio' | 'library' | 'stems') {
+    // ALC-489 : plus d'appel à l'auto-profil du Beatgrid — l'atelier n'existe plus dans le parcours.
+    this.centerView = this._vueCentraleSure(tab);
   }
 
   /** ALC-206-2 : écart signé du dernier pas de Barillet (+1 suivant / -1 précédent / écart court d'un rivet), source de la synchro roue ↔ chariot central. */
@@ -1097,22 +1349,19 @@ firstDownbeatSeconds: null, // ALC-253-1
   nextCenterModule() {
     const next = nextCenterModuleId(this.centerView);
     this._publishStepDelta(computeModuleStepDelta(this.centerView, next));
-    this.centerView = next;
-    if (this.centerView === 'beatgrid') this.syncStyleProfileFromLoadedDecks(); // ALC-245-2
+    this.centerView = this._vueCentraleSure(next);
   }
   /** ALC-205-1 : cran précédent (bouclage 01 → 06). */
   prevCenterModule() {
     const next = prevCenterModuleId(this.centerView);
     this._publishStepDelta(computeModuleStepDelta(this.centerView, next));
-    this.centerView = next;
-    if (this.centerView === 'beatgrid') this.syncStyleProfileFromLoadedDecks(); // ALC-245-2
+    this.centerView = this._vueCentraleSure(next);
   }
   /** ALC-205-1 : accès direct à un module précis (rivets / raccourcis clavier). */
   setCenterModule(id: CenterModuleId) {
     const next = setCenterModuleId(this.centerView, id);
     this._publishStepDelta(computeModuleStepDelta(this.centerView, next));
-    this.centerView = next;
-    if (this.centerView === 'beatgrid') this.syncStyleProfileFromLoadedDecks(); // ALC-245-2
+    this.centerView = this._vueCentraleSure(next);
   }
 
   // ── ALC-213 : RACK FX — état réactif + synchronisation immédiate vers le Player ──
@@ -1282,6 +1531,85 @@ firstDownbeatSeconds: null, // ALC-253-1
 
   effectiveBpmA = $derived(computeEffectiveBpm(this.deckA.baseBpm, this.deckA.pitchPercent));
   effectiveBpmB = $derived(computeEffectiveBpm(this.deckB.baseBpm, this.deckB.pitchPercent));
+  /**
+   * ALC-479 (v3) — L'HORLOGE MAÎTRE, UNE SEULE.
+   *
+   * La grille, le compteur M01.1, la tête de lecture et le CLIC doivent battre le MÊME tempo. Jusqu'ici
+   * le CLIC lisait `effectiveBpmA` (le tempo de la platine) pendant que la grille lisait le tempo maître
+   * du montage : deux horloges pour un seul écran, et un métronome qui pouvait battre à côté de la règle.
+   * Cette valeur est la seule source : partition écrite d'abord, sinon la mesure de la platine A.
+   */
+  masterBpmNow = $derived(
+    this.activeArrangementScore?.masterBpm && this.activeArrangementScore.masterBpm > 0
+      ? this.activeArrangementScore.masterBpm
+      : this.effectiveBpmA > 0
+        ? this.effectiveBpmA
+        : 120
+  );
+
+  /**
+   * ALC-428 — CLÔTURE DE PARTITION : la portée est finie ou plus rien ne joue. On ne coupe plus le son
+   * d'un coup : la clôture APPLIQUE LE FONDU (`ARRANGEMENT_FADE_OUT_SEC`), arrête l'enregistrement
+   * APRÈS ce fondu (le fichier se termine en musique) et ne rend la main qu'ensuite. `partitionEnded`
+   * reste levé pour que la console propose de rejouer.
+   */
+  arrangementEnding = $state(false);
+  partitionEnded = $state(false);
+  private _arrEndTimer: number | undefined;
+
+  /**
+   * ALC-426 — BPM RÉELLEMENT JOUÉ par la partition, figé au lancement. Le BPM EFFECTIF d'une platine est
+   * une donnée vivante (l'analyseur de grille peut réécrire `baseBpm` en cours de lecture) : l'afficheur
+   * sautait alors de 163,0 à 172,4 BPM sans qu'une seconde d'audio ait changé. Ces valeurs sont ce qui
+   * sonne ; elles ne servent QUE l'affichage.
+   */
+  private _arrLockedBpmA = 0;
+  private _arrLockedBpmB = 0;
+  private _arrLockedOctaveB = 1;
+
+  /**
+   * La partition est-elle en SESSION (lecture, démarrage en vol ou pause) ? Critère du verrou
+   * d'affichage. ALC-428 : une PAUSE ne rouvre plus la porte au saut — la valeur affichée reste celle
+   * qui sonnera à la reprise, et le verrou ne tombe qu'à l'arrêt ou au retour au départ.
+   */
+  get arrangementDisplayActive(): boolean {
+    return this.arrangementScorePlaying || this.startingArrangement || this._pausedScore !== null;
+  }
+
+  /** BPM verrouillé d'une platine (`null` hors partition : rien à tenir). */
+  lockedBpmFor(id: DeckId): number | null {
+    if (!this.arrangementDisplayActive) return null;
+    const locked = id === 'B' ? this._arrLockedBpmB : this._arrLockedBpmA;
+    return locked > 0 ? locked : null;
+  }
+
+  /**
+   * BPM AFFICHÉ d'une platine : la mesure tant qu'elle ne contredit pas ce qui sonne, la valeur
+   * verrouillée pendant la lecture — loi pure `stableTempoDisplay`, donc testable sans store.
+   */
+  bpmDisplayFor(id: DeckId): number {
+    const incoming = id === 'B' ? this.effectiveBpmB : this.effectiveBpmA;
+    return stableTempoDisplay({
+      incoming,
+      held: this.lockedBpmFor(id),
+      playing: this.arrangementDisplayActive,
+    });
+  }
+
+  /** Origine du BPM affiché — l'infobulle la nomme, jamais une couleur seule. */
+  get bpmDisplaySourceA(): 'mesure' | 'verrouille' {
+    return this.bpmDisplayFor('A') === this.effectiveBpmA ? 'mesure' : 'verrouille';
+  }
+
+  get bpmDisplaySourceB(): 'mesure' | 'verrouille' {
+    return this.bpmDisplayFor('B') === this.effectiveBpmB ? 'mesure' : 'verrouille';
+  }
+
+  /** ALC-426 : facteur d'octave AFFICHÉ de B — même verrou que le tempo pendant la lecture. */
+  get octaveFactorDisplayB(): number {
+    if (!this.arrangementDisplayActive) return this.bpmOctaveB?.octaveFactor ?? 1;
+    return this._arrLockedOctaveB > 0 ? this._arrLockedOctaveB : this.bpmOctaveB?.octaveFactor ?? 1;
+  }
 
   /** Écart de BPM calculé réactivement entre Deck B et Deck A — sur les BPM EFFECTIFS, normalisé octave. */
   bpmDelta = $derived(effectiveBpmDelta(this.effectiveBpmA, this.effectiveBpmB));
@@ -1335,6 +1663,25 @@ firstDownbeatSeconds: null, // ALC-253-1
   private _arrangementRaf = 0;
   /** ALC-368 : mutes DICTÉS par le repère courant du Rouleau — l'autorité finale des gains. */
   private _arrangementMutes: Record<DeckId, Partial<Record<StemName, boolean>>> = { A: {}, B: {} };
+  /**
+   * ALC-472 — L'ÉTAT QUI SONNE, par registre. Incident du 22 déc. 10h07 : la voix B portait un badge
+   * MUET alors qu'elle s'entendait. Le badge lisait le mute MANUEL (`deck.stemMutes`), l'audio obéissait
+   * à la couche EFFICACE (mute manuel, verrou vocal, veto de la partition, veto de phrase, override DJ).
+   * Deux vérités pour un même bouton : celle qui compte est celle du gain réellement appliqué, et c'est
+   * elle qu'on mémorise ici — le seul écrivain des gains de stems est `applyStemMutes`.
+   */
+  soundingMutes = $state<Record<DeckId, Partial<Record<StemName, boolean>>>>({ A: {}, B: {} });
+  /** Vrai si le registre est RÉELLEMENT silencieux en ce moment (gain effectif nul). */
+  soundingStemMute(id: DeckId, stem: StemName): boolean {
+    return this.soundingMutes[id]?.[stem] === true;
+  }
+  /** ALC-433 : derniers segments de parole publiés — VÉRITÉ NON RÉACTIVE relue par `applyStemMutes`,
+   *  exactement comme `_arrangementMutes` l'est pour les repères du Rouleau. */
+  private _vocalSegments: Record<DeckId, VocalSegment[]> = { A: [], B: [] };
+  /** ALC-433 : automate 60 fps du franchissement de phrase — handle, et clé du dernier état observé
+   *  par platine (l'idempotence par clé évite de relancer une rampe à chaque trame). */
+  private _vocalSegRaf = 0;
+  private _vocalSegFrameKey: Record<DeckId, string> = { A: '', B: '' };
   /** ALC-315 : jeton de lancement — incrémenté à chaque démarrage ET à chaque annulation, de sorte
    *  qu'une préparation en vol ne puisse jamais terminer un lancement déjà annulé. */
   private _arrLaunchGen = 0;
@@ -1359,6 +1706,49 @@ firstDownbeatSeconds: null, // ALC-253-1
     this._players[id] = p;
     if (p) this.wirePlayerTrace(p);
   }
+  /**
+   * ALC-505 — les mutes DÉCIDÉS À LA MAIN, par platine. Alimenté par les seuls gestes utilisateur
+   * (toggleStemMute, consoleState) ; lu par les automates de sections via `appliquerBedSection`.
+   */
+  private _mutesManuels: Record<DeckId, Partial<Record<string, boolean>>> = { A: {}, B: {} };
+
+  /** Enregistre (ou efface) un mute manuel — point d'entrée unique des gestes utilisateur. */
+  noterMuteManuel(id: DeckId, stem: StemName, muted: boolean): void {
+    if (muted) this._mutesManuels[id][stem] = true;
+    else delete this._mutesManuels[id][stem];
+  }
+
+  /** Les mutes manuels courants d'une platine (lecture seule pour les automates). */
+  get mutesManuels(): Record<DeckId, Partial<Record<string, boolean>>> { return this._mutesManuels; }
+
+  /** ALC-511 : le registre armé en solo sur chaque platine (null si aucun solo). Écrit par la console. */
+  private _soloArme: Record<DeckId, StemName | null> = { A: null, B: null };
+
+  get soloArme(): Record<DeckId, StemName | null> { return this._soloArme; }
+
+  setSoloArme(id: DeckId, stem: StemName | null): void { this._soloArme[id] = stem; }
+
+  /**
+   * ALC-511 — LA CAUSE D'UN MUTE, pour l'affichage live. Lecture seule, aucune écriture d'état :
+   * l'appeler à chaque trame ne relance ni rampe ni seek.
+   */
+  raisonMute(id: DeckId, stem: StemName): RaisonMute {
+    const d = this.getDeck(id);
+    const solo = this._soloArme[id];
+    const segs = this._vocalSegments[id] ?? [];
+    const seg = segs.length ? vocalSegmentAt(segs, d.elapsedSeconds || 0) : null;
+    return raisonMuteStem({
+      mute: !!d.stemMutes[stem],
+      soloArme: solo !== null && solo !== stem,
+      manuel: this._mutesManuels[id][stem] === true,
+      phraseCoupee: stem === 'vocals' && seg?.muted === true,
+    });
+  }
+
+  /** ALC-511 : code compact (« S· », « M· », « P· », « A· ») et phrase de cause pour l'infobulle. */
+  raisonMuteCode(id: DeckId, stem: StemName): string { return RAISON_MUTE_CODE[this.raisonMute(id, stem)]; }
+  raisonMuteTexte(id: DeckId, stem: StemName): string { return RAISON_MUTE_TEXTE[this.raisonMute(id, stem)]; }
+
   getPlayer(id: DeckId): Player | null { return this._players[id]; }
 
   /** ALC-193-1 : crée/adopte le Player d'une platine (sans lecture) — utilisé pour le pré-chauffage. */
@@ -1714,7 +2104,32 @@ firstDownbeatSeconds: null, // ALC-253-1
   async applyCachedStems(id: DeckId, path: string) {
     const deck = this.getDeck(id);
     try {
-      const cached = await audioIpc.checkCachedStems(path);
+      // ALC-415 : en MODE STUDIO (modèle installé), on regarde d'abord le cache Studio
+      // (`stems-studio\<sha256>`) ; s'il n'existe pas encore pour ce morceau, repli sur le cache
+      // standard — la piste reste jouable immédiatement et « AFFINER VOIX » lancera la passe à la
+      // demande. En mode standard, un seul aller-retour, comme avant.
+      // ALC-501 — LA RECHERCHE DE CACHE ÉTAIT À SENS UNIQUE.
+      //
+      // En mode STUDIO : studio puis repli standard ✔. En mode STANDARD : le seul cache `stems-v7`
+      // était interrogé — jamais `stems-studio`. Des stems extraits en Studio (cache FRÈRE
+      // `stems-studio\<sha256>`) étaient donc invisibles dès que le mode retombait en standard
+      // (modèle non installé, bascule de mode, démarrage à froid) : `stemsStatus` restait `idle`,
+      // `stems` restait null, `ensureDeckPlayer` n'était jamais appelé → `getPlayer('A')` null →
+      // `stemsRate: null` au relevé. « Stems absents » alors que l'extraction avait bien eu lieu.
+      //
+      // Le repli est désormais SYMÉTRIQUE : chaque mode interroge son cache, puis l'autre.
+      // Aucune re-séparation n'est déclenchée : on ne fait que LIRE un cache existant.
+      // ALC-502 — la décision d'ordre est une LOI PURE (`$lib/utils/stemsCache`) : chaque mode
+      // interroge son cache, puis l'autre. Ici on ne fait que brancher les deux sondes en lecture —
+      // aucune séparation n'est atteignable depuis ce chemin.
+      const sonde = async (cache: 'standard' | 'studio'): Promise<StemPaths | null> =>
+        cache === 'studio'
+          ? await audioIpc.checkCachedStemsStudio(path)
+          : await audioIpc.checkCachedStems(path);
+      const { chemins: cached } = await resoudreCacheStems<StemPaths>(
+        this.effectiveStemQualityMode as 'standard' | 'studio',
+        sonde,
+      );
       if (cached) {
         deck.stemsStatus = 'ready';
         deck.stems = cached;
@@ -1748,8 +2163,11 @@ firstDownbeatSeconds: null, // ALC-253-1
       let decided = resolveStemsTelemetryBpm(tel?.bpm, knownBpm);
       if (decided.recompute) {
         tel = await audioIpc.stemsTelemetry(path, knownBpm, true); // purge + recalcul propre (réf. écrite)
-        decided = resolveStemsTelemetryBpm(tel?.bpm, knownBpm);
+        // ALC-471 : le second passage CONFIRME la mesure — un désaccord de ratio musical (×1,5) est
+        // adopté ici, au lieu d'être rejeté au profit d'une référence d'étiquette peut-être fausse.
+        decided = resolveStemsTelemetryBpm(tel?.bpm, knownBpm, { afterRecompute: true });
       }
+      deck.tempoConflict = decided.conflict;
       if (!tel) return;
       deck.stemsCalibrated = true;
       deck.stemsMeta = {
@@ -1826,7 +2244,7 @@ firstDownbeatSeconds: null, // ALC-253-1
   }
 
   /** Lance la séparation 4 Stems (HTDemucs / ONNX local) avec progression en direct. */
-  async extractDeckStems(id: DeckId) {
+  async extractDeckStems(id: DeckId, opts: { forceStudio?: boolean } = {}) {
     const deck = this.getDeck(id);
     const path = deck.filePath;
     if (!path) return;
@@ -1853,7 +2271,13 @@ firstDownbeatSeconds: null, // ALC-253-1
       deck.stemsProgress = Math.round(Math.max(0, Math.min(1, p)) * 100);
     };
     try {
-      const r = await audioIpc.separateStems(path, ch);
+      // ALC-415 : MODE STUDIO (modèle installé) → `separate_stems_studio` (HTDemucs puis affinage
+      // vocal MDX-Net + ensembling, cache isolé `stems-studio\<sha256>`) ; sinon séparation standard.
+      // `forceStudio` sert au bouton « AFFINER VOIX », qui ré-extrait en Studio une piste déjà en cache
+      // standard sans changer le mode global.
+      const useStudio = opts.forceStudio === true || this.effectiveStemQualityMode === 'studio';
+      if (useStudio) this.traceArrangement('stems', 'Séparation en Mode STUDIO (MDX-Net + ensembling)');
+      const r = useStudio ? await audioIpc.separateStemsStudio(path, ch) : await audioIpc.separateStems(path, ch);
       deck.stemsStatus = 'ready';
       deck.stems = r;
       deck.stemsProgress = 100;
@@ -1865,6 +2289,30 @@ firstDownbeatSeconds: null, // ALC-253-1
       deck.stemsStatus = 'error';
       deck.lastError = err instanceof Error ? err.message : 'Séparation des stems échouée';
     }
+  }
+
+  /**
+   * ALC-415 : les stems de cette platine viennent-ils déjà du cache STUDIO (MDX-Net + ensembling) ?
+   * Loi pure `stemsModelVersionIsStudio` sur la version de modèle inscrite par le backend.
+   */
+  deckStemsAreStudio(id: DeckId): boolean {
+    return stemsModelVersionIsStudio(this.getDeck(id).stems?.modelVersion);
+  }
+
+  /**
+   * ALC-415 : **AFFINER VOIX** — ré-extrait en Mode STUDIO une piste déjà en cache standard, sans
+   * changer le mode global. Sans effet si le modèle n'est pas installé (la séparation serait identique
+   * au standard) ou si la piste est déjà issue du cache Studio.
+   */
+  async reextractDeckStemsStudio(id: DeckId): Promise<boolean> {
+    const deck = this.getDeck(id);
+    if (!deck.filePath || deck.stemsStatus === 'separating') return false;
+    if (!this.mdxModelInstalled) return false;
+    // Déjà issus du cache Studio : il n'y a rien à affiner (le statut transitoire de la platine —
+    // télémétrie en cours, par exemple — ne doit jamais déclencher un recalcul inutile).
+    if (this.deckStemsAreStudio(id)) return false;
+    await this.extractDeckStems(id, { forceStudio: true });
+    return deck.stemsStatus === 'ready';
   }
 
   /**
@@ -1909,13 +2357,19 @@ firstDownbeatSeconds: null, // ALC-253-1
       // court-circuite aussi l'ouverture de complément (`openGain`). Il ne fait que couper : il ne
       // peut donc jamais contredire un geste de mute du DJ, seulement une réouverture d'automate.
       const veto = this.arrangementScorePlaying === true && this._arrangementMutes[id]?.[s] === true;
-      const eff = veto
+      // ALC-433 : VETO DE PHRASE VOCALE — une phrase coupée dans l'éditeur de segments coupe la voix
+      // tant que la tête de lecture est DANS cette phrase. Comme le veto du repère, il ne fait que
+      // couper : il ne peut donc jamais contredire un geste de mute du DJ (ni le fader du registre).
+      const phraseVeto = s === 'vocals' && vocalSegmentMutedAt(this._vocalSegments[id], d.elapsedSeconds || 0);
+      const eff = veto || phraseVeto
         ? 0
         : modifiedStemGain(s, !!d.stemMutes[s], clampStemVolume(d.stemGains[s] ?? 1), mod, {
             djOverride: !!dj[s] || (s === 'vocals' && lockAudible !== undefined),
           });
       // ALC-312 : `rampMs === 0` = application NETTE (lancement de partition, avant le premier
       // échantillon) ; en lecture, la rampe douce (90 ms) évite bascules sèches et clics.
+      // ALC-472 : mémorisé AVANT l'envoi — la valeur qui part au moteur est celle qu'on affiche.
+      this.soundingMutes[id] = { ...this.soundingMutes[id], [s]: !(eff > 0.001) };
       if (rampMs > 0) p?.setStemVolume(s, eff, rampMs);
       else p?.setStemGain(s, eff);
       // ALC-322-2 : le passe-haut de complément suit le modificateur — posé pendant la respiration,
@@ -1936,6 +2390,8 @@ firstDownbeatSeconds: null, // ALC-253-1
     );
     // ALC-312 : toute bascule de stems recalcule le *Vocal Pocket* (voix active sur A ou B).
     this.refreshVocalPocket();
+    // ALC-408 : et le profil *Auto-Match Vocal* (voix calée sur le lit instrumental porteur).
+    this.refreshVocalMatch();
     // ALC-178 : diagnostic console — Player réel + gains RÉELS des 4 GainNode stems.
     const diag = Object.fromEntries(
       STEM_NAMES.map((s) => [s, p ? p.stemGainValue(s) : null])
@@ -1943,6 +2399,136 @@ firstDownbeatSeconds: null, // ALC-253-1
     console.log(
       `[STEMS-DEBUG] MUTE deck=${id} player=${p ? `#${p.id}` : 'NULL'} stemModeActive=${p?.isStemModeActive() ?? false} mutes=${JSON.stringify(d.stemMutes)} vols=${JSON.stringify(d.stemGains)} gains=${JSON.stringify(diag)}`
     );
+  }
+
+  // ── ALC-433 : segments de parole (détection, mute et déplacement par phrase) ─────────────────
+
+  /** Segments publiés d'une platine — la même vérité que celle lue par le veto de phrase. */
+  vocalSegments(id: DeckId): VocalSegment[] {
+    return this._vocalSegments[id] ?? [];
+  }
+
+  /** Publie une liste de segments : vérité NON réactive + état réactif + automate si nécessaire. */
+  private publishVocalSegments(id: DeckId, list: VocalSegment[]): void {
+    const clean = list.map((s) => ({ ...s }));
+    this._vocalSegments[id] = clean;
+    if (id === 'A') this.vocalSegmentsA = clean;
+    else this.vocalSegmentsB = clean;
+    this._vocalSegFrameKey[id] = '';
+    if (clean.some((s) => s.muted)) this.startVocalSegmentLoop();
+    // Le veto de phrase a pu changer : les gains de stems se remettent à jour tout de suite.
+    this.applyStemMutes(id, this.getDeck(id).transport === 'playing' ? SEQUENCE_SOFT_RAMP_MS : 15);
+  }
+
+  /**
+   * ALC-433 — Détecte (ou redétecte) les phrases vocales d'une platine sur l'enveloppe RÉELLE du stem
+   * `vocals`. Un mute déjà posé est reporté sur la phrase qui RECOUVRE l'ancienne (jamais sur le rang
+   * de la phrase : une redétection ne doit pas muter un passage que le DJ n'a jamais coupé). Rend le
+   * nombre de segments publiés, sans rien inventer quand l'enveloppe ou la durée manquent.
+   */
+  deriveVocalSegments(id: DeckId): number {
+    const deck = this.getDeck(id);
+    const env = this.getPlayer(id)?.getStemEnvelopes()?.vocals ?? null;
+    const bpm = id === 'A' ? this.effectiveBpmA : this.effectiveBpmB;
+    if (!env || !(deck.durationSeconds > 0)) {
+      this.publishVocalSegments(id, []);
+      return 0;
+    }
+    const mutedBefore = (this._vocalSegments[id] ?? []).filter((s) => s.muted);
+    const detected = detectVocalSegments(env, {
+      durationSeconds: deck.durationSeconds,
+      bpm,
+      beatsPerBar: VOCAL_SEGMENT_DEFAULTS.beatsPerBar,
+      gridOffsetMs: deck.gridOffsetMs || 0,
+      deck: id,
+      idPrefix: 'V',
+    }).map((s) => ({
+      ...s,
+      muted: mutedBefore.some((m) => m.startSeconds < s.endSeconds && s.startSeconds < m.endSeconds),
+    }));
+    this.publishVocalSegments(id, detected);
+    return detected.length;
+  }
+
+  /**
+   * ALC-433 — Mute (ou rouvre) une phrase. Elle garde sa place : c'est le veto de phrase qui décide,
+   * dans la même écriture de gains que tout le reste. Rend `false` si l'identifiant est inconnu.
+   */
+  setVocalSegmentMuted(id: DeckId, segmentId: string, muted: boolean): boolean {
+    const current = (this._vocalSegments[id] ?? []).find((s) => s.id === segmentId);
+    if (!current) return false;
+    if (current.muted === muted) return true;
+    this.publishVocalSegments(id, toggleVocalSegmentMute(this._vocalSegments[id] ?? [], segmentId));
+    return true;
+  }
+
+  /**
+   * ALC-433 — Décale une phrase de `deltaSeconds` en conservant sa durée. L'aimant est celui de la
+   * mesure quand un tempo est connu (`snapSeconds` explicite pour l'imposer ou le retirer), et les
+   * bornes restent toujours dans `[0, durée de la source]`.
+   */
+  shiftVocalSegment(id: DeckId, segmentId: string, deltaSeconds: number, snapSeconds?: number): boolean {
+    const deck = this.getDeck(id);
+    const list = this._vocalSegments[id] ?? [];
+    const current = list.find((s) => s.id === segmentId);
+    if (!current || !Number.isFinite(deltaSeconds) || deltaSeconds === 0) return false;
+    const barSeconds = vocalSegmentBarSeconds(id === 'A' ? this.effectiveBpmA : this.effectiveBpmB, VOCAL_SEGMENT_DEFAULTS.beatsPerBar);
+    const snap = snapSeconds === undefined ? Math.max(0, barSeconds) : Math.max(0, snapSeconds);
+    const target = Math.max(0, current.startSeconds + deltaSeconds);
+    const moved = moveVocalSegment(list, segmentId, target, snap > 0 ? snap : undefined);
+    const next = moved.find((s) => s.id === segmentId);
+    if (!next || next.startSeconds === current.startSeconds) return false;
+    const clamped = Math.max(0, Math.min(next.startSeconds, Math.max(0, (deck.durationSeconds || 0) - (current.endSeconds - current.startSeconds))));
+    const fitted = moveVocalSegment(moved, segmentId, clamped, undefined);
+    this.publishVocalSegments(
+      id,
+      quantizeVocalSegments(fitted, {
+        bpm: id === 'A' ? this.effectiveBpmA : this.effectiveBpmB,
+        beatsPerBar: VOCAL_SEGMENT_DEFAULTS.beatsPerBar,
+        gridOffsetMs: deck.gridOffsetMs || 0,
+      })
+    );
+    return true;
+  }
+
+  /** Le segment sous la tête de lecture est-il coupé ? (diagnostic + tests de câblage). */
+  vocalSegmentCut(id: DeckId): boolean {
+    return vocalSegmentMutedAt(this._vocalSegments[id], this.getDeck(id).elapsedSeconds || 0);
+  }
+
+  /** Segment sous la tête de lecture, ou `null` (même loi que le veto). */
+  vocalSegmentNow(id: DeckId): VocalSegment | null {
+    return vocalSegmentAt(this._vocalSegments[id], this.getDeck(id).elapsedSeconds || 0);
+  }
+
+  /**
+   * ALC-433 — Automate 60 fps du FRANCHISSEMENT de phrase : il ne réécrit les gains que lorsque la
+   * tête de lecture entre dans une phrase coupée ou en sort (clé d'état par platine), et il s'arrête
+   * de lui-même dès qu'aucune phrase n'est coupée. Aucune rampe n'est donc relancée à chaque trame.
+   */
+  private tickVocalSegments(): void {
+    let keep = false;
+    for (const id of ['A', 'B'] as DeckId[]) {
+      const list = this._vocalSegments[id] ?? [];
+      if (!list.some((s) => s.muted)) {
+        this._vocalSegFrameKey[id] = '';
+        continue;
+      }
+      keep = true;
+      const deck = this.getDeck(id);
+      if (deck.transport !== 'playing') continue;
+      const seg = vocalSegmentAt(list, deck.elapsedSeconds || 0);
+      const key = `${seg?.id ?? 'hors-phrase'}:${seg?.muted === true ? 'coupee' : 'ouverte'}`;
+      if (key === this._vocalSegFrameKey[id]) continue;
+      this._vocalSegFrameKey[id] = key;
+      this.applyStemMutes(id, SEQUENCE_SOFT_RAMP_MS);
+    }
+    this._vocalSegRaf = keep ? requestAnimationFrame(() => this.tickVocalSegments()) : 0;
+  }
+
+  private startVocalSegmentLoop(): void {
+    if (this._vocalSegRaf) return;
+    this._vocalSegRaf = requestAnimationFrame(() => this.tickVocalSegments());
   }
 
   /**
@@ -1969,6 +2555,9 @@ firstDownbeatSeconds: null, // ALC-253-1
       // Verrou exclusif stems + application des mutes COURANTES (premier PLAY inclus, donc un
       // VOIX coupé avant PLAY est respecté). PAS d'auto-play ici : startPlayer() gère play().
       p.setStemMode(true);
+      // ALC-433 : les enveloppes viennent d'être calculées → on détecte les phrases vocales de la
+      // platine sans attendre un geste (la vue et le veto de phrase ont besoin de la même vérité).
+      this.deriveVocalSegments(id);
       this.applyStemMutes(id);
       // ALC-334 : dès que les DEUX voix sont exploitables, l'alternance devient VISIBLE sur le
       // Rouleau (`Voix A` ↔ `Voix B` + respirations) sans exiger un armement manuel (⇄ RELAIS A ↔ B).
@@ -1978,6 +2567,24 @@ firstDownbeatSeconds: null, // ALC-253-1
     });
     this._loadingStems[id] = job;
     return job;
+  }
+
+  /**
+   * ALC-439 : prépare une platine pour l'ÉDITION de ses stems, SANS lancer la lecture.
+   *
+   * Pourquoi cette porte existe : le Player n'est créé que paresseusement, au premier PLAY (cf. ALC-178),
+   * et `getStemEnvelopes()` rend `null` tant que les stems n'y sont pas décodés. Ouvrir l'éditeur sur une
+   * platine jamais jouée donnait donc une piste PLATE et zéro phrase détectée — « la voix B n'apparaît
+   * pas ». Ici : on crée (ou adopte) le Player, on décode les stems, on détecte les phrases, et on rend
+   * `true` seulement si une enveloppe existe VRAIMENT (sinon l'appelant peut le dire à l'utilisateur).
+   */
+  async prepareStemsForEdit(id: DeckId): Promise<boolean> {
+    const d = this.getDeck(id);
+    if (d.stemsStatus !== 'ready' || !d.stems) return false;
+    this.ensureDeckPlayer(id);
+    await this.ensureStemsLoaded(id);
+    this.deriveVocalSegments(id);
+    return !!this.getPlayer(id)?.getStemEnvelopes();
   }
 
   /**
@@ -3071,10 +3678,185 @@ firstDownbeatSeconds: null, // ALC-253-1
    */
   private handOverVoice(close: DeckId, open: DeckId, rampMs: number) {
     const rc = Math.max(100, rampMs || CALL_RESPONSE.handoverRampMs);
+    // ALC-414 — VERROU DUR « ZÉRO CHEVAUCHEMENT VOCAL » : sur une partition, l'alternance ne prend la
+    // parole sur une platine que si le repère courant la laisse chanter. Sinon elle n'écrit RIEN (ni
+    // ouverture, ni fermeture) : le repère reste l'autorité et deux voix ne peuvent plus se superposer.
+    if (this.arrangementCut(open, 'vocals')) return;
     this.getDeck(close).stemMutes.vocals = true;
     this.applyStemMutes(close, rc);
     this.getDeck(open).stemMutes.vocals = false;
     this.applyStemMutes(open, rc);
+  }
+
+  /**
+   * ALC-414 — CALAGE DE B SUR UN VRAI DÉBUT DE PHRASE à chaque entrée vocale : à l'instant où la voix
+   * d'une platine passe de muette à active sur une partition, sa tête de lecture ne doit tomber ni
+   * dans un silence de plus d'une mesure, ni au milieu d'une phrase déjà entamée. Sinon on recale
+   * proprement la lecture sur le début de la strophe suivante, quantifié au downbeat, avec un fondu
+   * court anti-clic (la voix se ferme, la tête saute, le repère la rouvre).
+   *
+   * La décision est prise par la loi PURE `vocalEntryRealignTargetSeconds` (stemMix) ; cette méthode ne
+   * fait que l'appliquer au lecteur. Rend `true` quand un recalage a eu lieu.
+   */
+  private realignVocalEntryOnPhrase(id: DeckId): boolean {
+    const d = this.getDeck(id);
+    const p = this.getPlayer(id);
+    if (!p || d.transport !== 'playing') return false;
+    const env = this.stanzasOf(id);
+    if (!env || !env.length || !(d.durationSeconds > 0)) return false;
+    const bpm = id === 'A' ? this.effectiveBpmA : this.effectiveBpmB;
+    const safeBpm = bpm > 0 ? bpm : 120;
+    const stanzas = extractVocalStanzas(env, d.durationSeconds, safeBpm, d.gridOffsetMs || 0);
+    if (!stanzas.length) return false;
+    const target = vocalEntryRealignTargetSeconds({
+      positionSeconds: d.elapsedSeconds,
+      barSeconds: 4 * (60 / safeBpm),
+      stanzas,
+      gridOffsetSeconds: (d.gridOffsetMs || 0) / 1000,
+    });
+    if (target == null || target <= d.elapsedSeconds) return false;
+    // Anti-clic : la voix se ferme AVANT le saut. ALC-421 — ELLE DOIT SE ROUVRIR ICI : le repère a été
+    // appliqué AVANT ce recalage (`applyDeckArrangementMutes`), donc rien d'autre ne rejouerait la loi de
+    // gains — la voix restait fermée (gain 0 + élément média muet) alors que le rouleau l'annonçait :
+    // c'était la cause du « bloc vocal visible mais muet à l'écoute ». On rejoue la loi de gains de la
+    // platine APRÈS le saut, avec la même rampe de fondu.
+    p.setStemVolume('vocals', 0, VOCAL_ENTRY_REALIGN.fadeMs);
+    p.seek(target);
+    d.elapsedSeconds = target;
+    this.applyStemMutes(id, VOCAL_ENTRY_REALIGN.fadeMs);
+    this.traceVocalRoute(id, 'realign-apres-seek');
+    this.traceArrangement(
+      'phrasé',
+      `entrée vocale recalée sur un vrai début de phrase — ${id} → ${target.toFixed(2)} s`
+    );
+    return true;
+  }
+
+  /**
+   * ALC-421 — **ÉTAT RÉEL de la chaîne vocale d'une platine**, pour le diagnostic : mode stems, élément
+   * média (`el.muted` / pause), gain du stem, dry/wet du rack FX et porte de platine. Aucune donnée de
+   * session, aucun secret : uniquement des nombres et des booléens du graphe audio.
+   */
+  private vocalRouteActual(id: DeckId): VocalRouteActual | null {
+    const p = this.getPlayer(id);
+    if (!p) return null;
+    // ALC-421 : le diagnostic est STRICTEMENT non intrusif — un lecteur partiel (doublure de test,
+    // lecteur d'une version antérieure) ne doit jamais interrompre la boucle de partition. Toute lecture
+    // manquante vaut `null`, et une exception est absorbée.
+    try {
+      const media = typeof p.getStemMediaState === 'function' ? p.getStemMediaState() : null;
+      const buses = typeof p.fxBusGains === 'function' ? p.fxBusGains() : { dry: null, wet: null };
+      return {
+        stemModeActive: typeof p.isStemModeActive === 'function' ? p.isStemModeActive() : true,
+        mediaMuted: media?.vocals?.muted ?? null,
+        mediaPaused: media?.vocals?.paused ?? null,
+        stemGain: typeof p.stemGainValue === 'function' ? p.stemGainValue('vocals') : null,
+        dryGain: buses.dry,
+        wetGain: buses.wet,
+        deckGate: typeof p.deckGateValue === 'function' ? p.deckGateValue() : null,
+        currentTime: typeof p.position === 'number' ? p.position : 0,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /** ALC-421 — l'intention d'un repère pour une platine : porte-t-elle la voix, le DJ l'a-t-il coupée ? */
+  private vocalRouteIntent(id: DeckId) {
+    const d = this.getDeck(id);
+    return {
+      deck: id,
+      blockAsksVocals: this.arrangementScorePlaying === true && this._arrangementMutes[id]?.vocals === false,
+      djVocalMuted: !!d.stemMutes.vocals,
+      inArrangement: this.arrangementScorePlaying === true,
+    };
+  }
+
+  /**
+   * ALC-421 — journal `[VOCAL-B-TRACE]` au franchissement d'un bloc vocal : ce que le rouleau annonce,
+   * ce que le lecteur fait réellement, et le défaut éventuel. Une seule ligne, sur `console.log`.
+   */
+  traceVocalRoute(id: DeckId, cause: string): void {
+    // ALC-421 : un journal ne casse JAMAIS la lecture — toute erreur de diagnostic est absorbée ici.
+    try {
+      const intent = this.vocalRouteIntent(id);
+      const actual = this.vocalRouteActual(id);
+      const defect = vocalRouteDefect(intent, actual);
+      const existing = this._arrangementMutes[id]?.vocals;
+      console.log(
+        vocalRouteTraceLine({
+          deck: id,
+          cause,
+          bar: existing === undefined ? null : this.arrangementBarNow ?? null,
+          intent,
+          actual,
+          defect,
+        })
+      );
+    } catch {
+      /* diagnostic uniquement */
+    }
+  }
+
+  /**
+   * ALC-421 — **RÉPARATION** : le rouleau annonce la voix mais la chaîne est fermée (élément média muet,
+   * gain réduit à zéro ou porte de platine fermée). On rejoue la loi de gains de la platine (le repère
+   * reste l'autorité) et on rouvre la porte, avec la rampe de transition. Rend `true` si une réparation
+   * a eu lieu.
+   */
+  repairVocalRoute(id: DeckId, cause: string): boolean {
+    const intent = this.vocalRouteIntent(id);
+    let before: ReturnType<typeof vocalRouteDefect>;
+    try {
+      before = vocalRouteDefect(intent, this.vocalRouteActual(id));
+    } catch {
+      return false; // diagnostic indisponible : on ne touche pas à la chaîne
+    }
+    if (!before) return false;
+    const d = this.getDeck(id);
+    this.applyStemMutes(id, effectiveStemRampMs(0, d.transport === 'playing'));
+    const p = this.getPlayer(id);
+    p?.setDeckGate(true, effectiveStemRampMs(0, d.transport === 'playing'));
+    let after: ReturnType<typeof vocalRouteDefect> = null;
+    try {
+      after = vocalRouteDefect(intent, this.vocalRouteActual(id));
+    } catch {
+      /* le re-contrôle est un bonus de diagnostic */
+    }
+    this.traceArrangement(
+      'routage vocal',
+      `défaut « ${before} » détecté (${cause}) — chaîne rejouée, défaut résiduel : ${after ?? 'aucun'}`
+    );
+    console.warn(`[VOCAL-B-TRACE] réparation deck=${id} cause=${cause} avant=${before} apres=${after ?? 'aucun'}`);
+    return true;
+  }
+
+  /**
+   * ALC-414 — **cette platine produit-elle réellement du son ?** Transport en lecture ET gains ouverts
+   * (volume × crossfader × dosage d'arrangement) ET au moins un stem audible selon les mutes
+   * EFFECTIFS du DJ et le veto du repère courant. C'est la seule vérité que doivent lire le halo
+   * lumineux et les voyants des platines : allumer une platine coupée était un mensonge d'interface.
+   */
+  isDeckAudiblyPlaying(id: DeckId): boolean {
+    const d = this.getDeck(id);
+    // Mutes EFFECTIFS : geste DJ + autorité du repère de partition (même vérité que `applyStemMutes`).
+    const mutes: Partial<Record<StemName, boolean>> = { ...d.stemMutes };
+    if (this.arrangementScorePlaying) {
+      for (const s of STEM_NAMES) {
+        if (this._arrangementMutes[id]?.[s] === true) mutes[s] = true;
+      }
+    }
+    const vocalOnly = this.deckIsVocalOnly(id);
+    return isDeckAudiblyPlaying({
+      transport: d.transport,
+      volumeDb: d.volumeDb,
+      crossfaderGain: id === 'A' ? this.gainCrossA : this.gainCrossB,
+      arrangementTrimDb: this.arrangementTrimDb(id),
+      stemMutes: mutes,
+      // Une platine non séparée joue son fichier complet ; une platine « vocal only » n'a que la voix.
+      stemsReady: d.stemsStatus === 'ready' || vocalOnly,
+      stems: vocalOnly ? (['vocals'] as const) : undefined,
+    });
   }
 
   private stanzasOf(id: DeckId): Float32Array | null {
@@ -3301,6 +4083,157 @@ firstDownbeatSeconds: null, // ALC-253-1
     const genreFlip =
       (specialty.specialty === 'genre-flip' || specialty.specialty === 'genre-flip-rock-hiphop') &&
       mode !== 'crossover';
+    // ALC-393 : Genre-Flip mid-tempo × Pont caméo vocal — la règle IMPOSE les rôles (Platine A =
+    // socle complet, Platine B = voix principale, pont par `A.vocals`) : la recette est forcée.
+    const vocalCameo = specialty.specialty === 'vocal-cameo-midtempo' && mode !== 'crossover';
+    // ALC-394 : Ambient-to-Drop & breaks instrumentaux sombres — la règle IMPOSE les rôles (Platine A
+    // = socle filtré, Platine B = voix seule) : la recette est forcée de la même façon.
+    const ambientDrop = specialty.specialty === 'ambient-downtempo-dub-breaks' && mode !== 'crossover';
+    // ALC-395 : Jazz-Funk cuivré × Pop-Rock 80s — la règle IMPOSE les rôles (Platine A = socle
+    // jazz-funk organique, Platine B = voix seule) : la recette est forcée de la même façon.
+    const jazzfunkBrass = specialty.specialty === 'jazzfunk-brass-pop-groove' && mode !== 'crossover';
+    // ALC-396 : Post-Punk motorik × voix House / Pop mélancolique — rôles imposés (Platine A = socle
+    // coldwave, Platine B = voix continue) : recette forcée.
+    const postpunkMotorik = specialty.specialty === 'postpunk-motorik-house-vocal' && mode !== 'crossover';
+    // ALC-397 : Ballade cinématique × hymne Electro-Rock — rôles imposés (Platine A = socle
+    // cinématique, Platine B = voix) : recette forcée.
+    const cinematicBallad = specialty.specialty === 'cinematic-ballad-anthem-drop' && mode !== 'crossover';
+    // ALC-398 : Big Room × Trance breakdown theme-swap — règle INSTRUMENTALE : la Platine B ne porte
+    // pas de voix mais le thème (`other` seul), d'où une recette dédiée (presets instrumental/theme).
+    const bigroomTrance =
+      specialty.specialty === 'bigroom-trance-breakdown-theme-swap' && mode !== 'crossover';
+    // ALC-399 : Duo vocal alterné — la Platine A porte AUSSI sa propre voix (`A.vocals`), en
+    // alternance stricte avec `B.vocals` : recette dédiée (A = 'all', B = 'acapella').
+    const duetAlternating =
+      specialty.specialty === 'bilingual-duet-alternating-synthpop' && mode !== 'crossover';
+    // ALC-400 : Deep House hypnotique × vocalises — rôles imposés (Platine A = socle, Platine B =
+    // couche vocale seule) : recette forcée.
+    const deepLayering = specialty.specialty === 'deep-progressive-hypnotic-layering' && mode !== 'crossover';
+    // ALC-401 : Sophisti-pop × Synth-pop radio groove — rôles imposés (A = socle continu, B = voix) :
+    // recette forcée, comme les autres spécialités à rôles fixes.
+    const sophistipopRadio =
+      specialty.specialty === 'sophistipop-synthpop80s-radio-groove' && mode !== 'crossover';
+    // ALC-402 : Breakbeat / Trip-Hop × Funk-Soul — rôles imposés (A = socle organique, B = voix) :
+    // recette forcée, comme les autres spécialités à rôles fixes.
+    const breakbeatFunk =
+      specialty.specialty === 'breakbeat-french-funk-soul-groove' && mode !== 'crossover';
+    // ALC-403 : Soft-Rock 80s wall-of-sound × passation finale — rôles imposés (A = socle qui chante
+    // le grand final, B = voix des deux premiers tiers) : recette forcée, comme les autres spécialités.
+    const softrockHandover =
+      specialty.specialty === 'softrock80s-wallofsound-finale-handover' && mode !== 'crossover';
+    // ALC-404 : Funk-Pop 80s × Rap 90s — appel-réponse (deux voix) et dance break percussif.
+    const funkpopHiphop =
+      specialty.specialty === 'funkpop80s-hiphop90s-hook-duet' && mode !== 'crossover';
+    if (
+      vocalCameo ||
+      ambientDrop ||
+      jazzfunkBrass ||
+      postpunkMotorik ||
+      cinematicBallad ||
+      deepLayering ||
+      sophistipopRadio ||
+      breakbeatFunk ||
+      softrockHandover ||
+      funkpopHiphop
+    ) {
+      mode = 'instA_vocB';
+    }
+    if (funkpopHiphop) {
+      this.mashupRecipeReason = evaluateFunkpopHiphopCompatibility({
+        bpmA: this.effectiveBpmA,
+        bpmB: this.deckB.baseBpm,
+        camelotA: this.deckA.camelotKey,
+        camelotB: this.deckB.camelotKey,
+      }).reason;
+    }
+    if (softrockHandover) {
+      this.mashupRecipeReason = evaluateSoftrockHandoverCompatibility({
+        bpmA: this.effectiveBpmA,
+        bpmB: this.deckB.baseBpm,
+        camelotA: this.deckA.camelotKey,
+        camelotB: this.deckB.camelotKey,
+      }).reason;
+    }
+    if (breakbeatFunk) {
+      this.mashupRecipeReason = evaluateBreakbeatFunkCompatibility({
+        bpmA: this.effectiveBpmA,
+        bpmB: this.deckB.baseBpm,
+        camelotA: this.deckA.camelotKey,
+        camelotB: this.deckB.camelotKey,
+      }).reason;
+    }
+    if (sophistipopRadio) {
+      this.mashupRecipeReason = evaluateSophistipopRadioCompatibility({
+        bpmA: this.effectiveBpmA,
+        bpmB: this.deckB.baseBpm,
+        camelotA: this.deckA.camelotKey,
+        camelotB: this.deckB.camelotKey,
+      }).reason;
+    }
+    if (deepLayering) {
+      this.mashupRecipeReason = evaluateDeepLayeringCompatibility({
+        bpmA: this.effectiveBpmA,
+        bpmB: this.deckB.baseBpm,
+        camelotA: this.deckA.camelotKey,
+        camelotB: this.deckB.camelotKey,
+      }).reason;
+    }
+    if (duetAlternating) {
+      this.mashupRecipeReason = evaluateDuetAlternatingCompatibility({
+        bpmA: this.effectiveBpmA,
+        bpmB: this.deckB.baseBpm,
+        camelotA: this.deckA.camelotKey,
+        camelotB: this.deckB.camelotKey,
+      }).reason;
+    }
+    if (bigroomTrance) {
+      this.mashupRecipeReason = evaluateBigroomTranceCompatibility({
+        bpmA: this.effectiveBpmA,
+        bpmB: this.deckB.baseBpm,
+        camelotA: this.deckA.camelotKey,
+        camelotB: this.deckB.camelotKey,
+      }).reason;
+    }
+    if (cinematicBallad) {
+      this.mashupRecipeReason = evaluateCinematicBalladCompatibility({
+        bpmA: this.effectiveBpmA,
+        bpmB: this.deckB.baseBpm,
+        camelotA: this.deckA.camelotKey,
+        camelotB: this.deckB.camelotKey,
+      }).reason;
+    }
+    if (postpunkMotorik) {
+      this.mashupRecipeReason = evaluatePostpunkMotorikCompatibility({
+        bpmA: this.effectiveBpmA,
+        bpmB: this.deckB.baseBpm,
+        camelotA: this.deckA.camelotKey,
+        camelotB: this.deckB.camelotKey,
+      }).reason;
+    }
+    if (jazzfunkBrass) {
+      this.mashupRecipeReason = evaluateJazzfunkBrassCompatibility({
+        bpmA: this.effectiveBpmA,
+        bpmB: this.deckB.baseBpm,
+        camelotA: this.deckA.camelotKey,
+        camelotB: this.deckB.camelotKey,
+      }).reason;
+    }
+    if (ambientDrop) {
+      this.mashupRecipeReason = evaluateAmbientDropCompatibility({
+        bpmA: this.effectiveBpmA,
+        bpmB: this.deckB.baseBpm,
+        camelotA: this.deckA.camelotKey,
+        camelotB: this.deckB.camelotKey,
+      }).reason;
+    }
+    if (vocalCameo) {
+      this.mashupRecipeReason = evaluateVocalCameoCompatibility({
+        bpmA: this.effectiveBpmA,
+        bpmB: this.deckB.baseBpm,
+        camelotA: this.deckA.camelotKey,
+        camelotB: this.deckB.camelotKey,
+      }).reason;
+    }
     this.autoMashupPipelineState = {
       running: true,
       stepLabel: 'ALIGNEMENT HARMONIQUE & TEMPO',
@@ -3313,6 +4246,91 @@ firstDownbeatSeconds: null, // ALC-253-1
       // Crossover OST × OST : les deux platines instrumentales restent à 1.0x (Key Lock, timbre/clé intacts).
       this.setDeckPitch('A', 0);
       this.setDeckPitch('B', 0);
+      this.deckB.elapsedSeconds = this.deckA.elapsedSeconds;
+    } else if (funkpopHiphop) {
+      // ALC-404 : Platine A = tempo maître (1.0x, Key Lock) ; voix B pliée de moins de 7 %.
+      const bpmA = this.effectiveBpmA || this.deckA.baseBpm || 115.5;
+      const bpmB = this.deckB.baseBpm || bpmA;
+      this.setDeckPitch('A', 0);
+      this.setDeckPitch('B', Number(((bpmA / bpmB - 1) * 100).toFixed(2)));
+      this.deckB.elapsedSeconds = this.deckA.elapsedSeconds;
+    } else if (softrockHandover) {
+      // ALC-403 : Platine A = tempo maître (1.0x, Key Lock) ; voix B pliée de moins de 4 %.
+      const bpmA = this.effectiveBpmA || this.deckA.baseBpm || 107;
+      const bpmB = this.deckB.baseBpm || bpmA;
+      this.setDeckPitch('A', 0);
+      this.setDeckPitch('B', Number(((bpmA / bpmB - 1) * 100).toFixed(2)));
+      this.deckB.elapsedSeconds = this.deckA.elapsedSeconds;
+    } else if (breakbeatFunk) {
+      // ALC-402 : Platine A = tempo maître (1.0x, Key Lock) ; voix Funk-Soul pliée de moins de 4 %.
+      const bpmA = this.effectiveBpmA || this.deckA.baseBpm || 97;
+      const bpmB = this.deckB.baseBpm || bpmA;
+      this.setDeckPitch('A', 0);
+      this.setDeckPitch('B', Number(((bpmA / bpmB - 1) * 100).toFixed(2)));
+      this.deckB.elapsedSeconds = this.deckA.elapsedSeconds;
+    } else if (sophistipopRadio) {
+      // ALC-401 : Platine A = tempo maître (1.0x, Key Lock) ; voix B pliée de moins de 4 %.
+      const bpmA = this.effectiveBpmA || this.deckA.baseBpm || 116;
+      const bpmB = this.deckB.baseBpm || bpmA;
+      this.setDeckPitch('A', 0);
+      this.setDeckPitch('B', Number(((bpmA / bpmB - 1) * 100).toFixed(2)));
+      this.deckB.elapsedSeconds = this.deckA.elapsedSeconds;
+    } else if (deepLayering) {
+      // ALC-400 : Platine A = tempo maître (1.0x, Key Lock) ; vocalises pliées de moins de 4 %.
+      const bpmA = this.effectiveBpmA || this.deckA.baseBpm || 120;
+      const bpmB = this.deckB.baseBpm || bpmA;
+      this.setDeckPitch('A', 0);
+      this.setDeckPitch('B', Number(((bpmA / bpmB - 1) * 100).toFixed(2)));
+      this.deckB.elapsedSeconds = this.deckA.elapsedSeconds;
+    } else if (duetAlternating) {
+      // ALC-399 : Platine A = tempo maître (1.0x, Key Lock) ; Voix 2 pliée de moins de 4 %.
+      const bpmA = this.effectiveBpmA || this.deckA.baseBpm || 104;
+      const bpmB = this.deckB.baseBpm || bpmA;
+      this.setDeckPitch('A', 0);
+      this.setDeckPitch('B', Number(((bpmA / bpmB - 1) * 100).toFixed(2)));
+      this.deckB.elapsedSeconds = this.deckA.elapsedSeconds;
+    } else if (bigroomTrance) {
+      // ALC-398 : Platine A = tempo maître (1.0x, Key Lock) ; thème B plié de moins de 7 %.
+      const bpmA = this.effectiveBpmA || this.deckA.baseBpm || 128;
+      const bpmB = this.deckB.baseBpm || bpmA;
+      this.setDeckPitch('A', 0);
+      this.setDeckPitch('B', Number(((bpmA / bpmB - 1) * 100).toFixed(2)));
+      this.deckB.elapsedSeconds = this.deckA.elapsedSeconds;
+    } else if (cinematicBallad) {
+      // ALC-397 : Platine A = tempo maître (1.0x, Key Lock) ; voix B pliée de moins de 4 %.
+      const bpmA = this.effectiveBpmA || this.deckA.baseBpm || 108;
+      const bpmB = this.deckB.baseBpm || bpmA;
+      this.setDeckPitch('A', 0);
+      this.setDeckPitch('B', Number(((bpmA / bpmB - 1) * 100).toFixed(2)));
+      this.deckB.elapsedSeconds = this.deckA.elapsedSeconds;
+    } else if (postpunkMotorik) {
+      // ALC-396 : Platine A = tempo maître (1.0x, Key Lock) ; voix B pliée de moins de 5 %.
+      const bpmA = this.effectiveBpmA || this.deckA.baseBpm || 130;
+      const bpmB = this.deckB.baseBpm || bpmA;
+      this.setDeckPitch('A', 0);
+      this.setDeckPitch('B', Number(((bpmA / bpmB - 1) * 100).toFixed(2)));
+      this.deckB.elapsedSeconds = this.deckA.elapsedSeconds;
+    } else if (jazzfunkBrass) {
+      // ALC-395 : Platine A = tempo maître (1.0x, Key Lock) ; voix B pliée de moins de 4 %.
+      const bpmA = this.effectiveBpmA || this.deckA.baseBpm || 104;
+      const bpmB = this.deckB.baseBpm || bpmA;
+      this.setDeckPitch('A', 0);
+      this.setDeckPitch('B', Number(((bpmA / bpmB - 1) * 100).toFixed(2)));
+      this.deckB.elapsedSeconds = this.deckA.elapsedSeconds;
+    } else if (ambientDrop) {
+      // ALC-394 : Platine A = tempo maître (1.0x, Key Lock) ; voix B pliée de moins de 4 %.
+      const bpmA = this.effectiveBpmA || this.deckA.baseBpm || 104;
+      const bpmB = this.deckB.baseBpm || bpmA;
+      this.setDeckPitch('A', 0);
+      this.setDeckPitch('B', Number(((bpmA / bpmB - 1) * 100).toFixed(2)));
+      this.deckB.elapsedSeconds = this.deckA.elapsedSeconds;
+    } else if (vocalCameo) {
+      // ALC-393 : Platine A = tempo maître (1.0x, Key Lock `preservesPitch`) ; voix B pliée de
+      // moins de 4 % (écart garanti par `evaluateVocalCameoCompatibility`).
+      const bpmA = this.effectiveBpmA || this.deckA.baseBpm || 112;
+      const bpmB = this.deckB.baseBpm || bpmA;
+      this.setDeckPitch('A', 0);
+      this.setDeckPitch('B', Number(((bpmA / bpmB - 1) * 100).toFixed(2)));
       this.deckB.elapsedSeconds = this.deckA.elapsedSeconds;
     } else if (genreFlip) {
       // ALC-282 Genre-Flip : le TEMPO MAÎTRE = pulsation binaire du groove Hip-Hop (Key Lock,
@@ -3369,7 +4387,16 @@ firstDownbeatSeconds: null, // ALC-253-1
       stepLabel: 'RECETTE MASHUP & SCULPTURE SPECTRALE',
       stepIndex: 3,
     };
-    if (mode === 'crossover') {
+    if (duetAlternating) {
+      // ALC-399 : la Platine A porte le socle complet ET sa propre voix ; B reste la Voix 2 seule.
+      // Les mutes sont ensuite pilotés section par section (alternance stricte, jamais deux voix).
+      this.setStemPreset('A', 'all');
+      this.setStemPreset('B', 'acapella');
+    } else if (bigroomTrance) {
+      // ALC-398 : socle A complet (drums + bass + other), thème B = `other` seul (aucune voix).
+      this.setStemPreset('A', 'instrumental');
+      this.setStemPreset('B', 'theme');
+    } else if (mode === 'crossover') {
       this.applyCrossoverMashup(crossoverRhythm);
     } else if (mode === 'instA_vocB') {
       this.setStemPreset('A', 'instrumental');
@@ -3397,6 +4424,82 @@ firstDownbeatSeconds: null, // ALC-253-1
     // passe-haut 115 Hz sur le stem `vocals` de la platine vocale + creux médium (−3,5 dB à la fréquence
     // de la spécialité : 2 000 Hz genre-flip / 2 100 Hz funk80s, Q = 1,2) sur le stem `other` du socle
     // rythmique (PENDANT le chant ; l'automate genre-flip relâche le creux à `outroStartSeconds`).
+    if (funkpopHiphop) {
+      // ALC-404 Vocal Pocket Rap/Funk : passe-haut 115 Hz sur `B.vocals` + creux −3,5 dB @ 1 950 Hz
+      // (Q 1,2) armé sur `A.other` à 0 dB — l'automate ne l'enfonce que sur les couplets rap.
+      this.getPlayer('B')?.setStemBandFilter('vocals', 'highpass', FUNKPOP_HIPHOP_RULE.vocalHighpassHz);
+      this.getPlayer('A')?.setStemMidNotch('other', FUNKPOP_HIPHOP_RULE.duckFreqHz, 0, FUNKPOP_HIPHOP_RULE.duckQ);
+    }
+    if (softrockHandover) {
+      // ALC-403 Vocal Pocket Wall-of-Sound : passe-haut 115 Hz sur LES DEUX voix + creux −3,0 dB
+      // @ 2 000 Hz (Q 1,2) armé sur `A.other` à 0 dB — l'automate ne l'enfonce que sur les sections
+      // chantées, et jamais pendant le sas instrumental.
+      this.getPlayer('B')?.setStemBandFilter('vocals', 'highpass', SOFTROCK_HANDOVER_RULE.vocalHighpassHz);
+      this.getPlayer('A')?.setStemBandFilter('vocals', 'highpass', SOFTROCK_HANDOVER_RULE.vocalHighpassHz);
+      this.getPlayer('A')?.setStemMidNotch('other', SOFTROCK_HANDOVER_RULE.duckFreqHz, 0, SOFTROCK_HANDOVER_RULE.duckQ);
+    }
+    if (breakbeatFunk) {
+      // ALC-402 Vocal Pocket Funk : passe-haut 115 Hz sur `B.vocals` + creux −3,0 dB @ 1 900 Hz
+      // (Q 1,2) armé sur `A.other` à 0 dB — l'automate ne l'enfonce que sur couplets et refrains.
+      this.getPlayer('B')?.setStemBandFilter('vocals', 'highpass', BREAKBEAT_FUNK_RULE.vocalHighpassHz);
+      this.getPlayer('A')?.setStemMidNotch('other', BREAKBEAT_FUNK_RULE.duckFreqHz, 0, BREAKBEAT_FUNK_RULE.duckQ);
+    }
+    if (sophistipopRadio) {
+      // ALC-401 Vocal Pocket : passe-haut 115 Hz sur `B.vocals` + creux modéré −3,0 dB @ 2 050 Hz
+      // (Q 1,2) armé sur `A.other` à 0 dB — l'automate ne l'enfonce que sur les sections chantées.
+      this.getPlayer('B')?.setStemBandFilter('vocals', 'highpass', SOPHISTIPOP_RADIO_RULE.vocalHighpassHz);
+      this.getPlayer('A')?.setStemMidNotch('other', SOPHISTIPOP_RADIO_RULE.duckFreqHz, 0, SOPHISTIPOP_RADIO_RULE.duckQ);
+    }
+    if (deepLayering) {
+      // ALC-400 Fusion Soyeuse : passe-haut 130 Hz sur `B.vocals` + creux doux −2,5 dB @ 2 200 Hz
+      // (Q 1,1) armé sur `A.other` à 0 dB — l'automate l'engage pendant les seules vocalises.
+      this.getPlayer('B')?.setStemBandFilter('vocals', 'highpass', DEEP_LAYERING_RULE.vocalHighpassHz);
+      this.getPlayer('A')?.setStemMidNotch('other', DEEP_LAYERING_RULE.duckFreqHz, 0, DEEP_LAYERING_RULE.duckQ);
+    }
+    if (duetAlternating) {
+      // ALC-399 Vocal Pocket : passe-haut 120 Hz sur LES DEUX voix + creux −3,5 dB @ 2 000 Hz
+      // (Q 1,2) armé sur `A.other` à 0 dB — l'automate ne l'enfonce que sur les refrains denses.
+      for (const id of ['A', 'B'] as DeckId[]) {
+        this.getPlayer(id)?.setStemBandFilter('vocals', 'highpass', DUET_ALTERNATING_RULE.vocalHighpassHz);
+      }
+      this.getPlayer('A')?.setStemMidNotch('other', DUET_ALTERNATING_RULE.duckFreqHz, 0, DUET_ALTERNATING_RULE.duckQ);
+    }
+    if (bigroomTrance) {
+      // ALC-398 : passe-haut 140 Hz sur `B.other` (thème) + creux −3,0 dB @ 1 800 Hz (Q 1,2) sur
+      // `A.other`, armé à 0 dB — l'automate ne l'enfonce que pendant les breakdowns.
+      this.getPlayer('B')?.setStemBandFilter('other', 'highpass', BIGROOM_TRANCE_RULE.themeHighpassHz);
+      this.getPlayer('A')?.setStemMidNotch('other', BIGROOM_TRANCE_RULE.duckFreqHz, 0, BIGROOM_TRANCE_RULE.duckQ);
+    }
+    if (cinematicBallad) {
+      // ALC-397 Vocal Pocket Cinématique : passe-haut 115 Hz sur `B.vocals` + creux −3,5 dB
+      // @ 1 950 Hz (Q 1,2) armé sur `A.other` à 0 dB — engagé sur les seuls refrains chargés.
+      this.getPlayer('B')?.setStemBandFilter('vocals', 'highpass', CINEMATIC_BALLAD_RULE.vocalHighpassHz);
+      this.getPlayer('A')?.setStemMidNotch('other', CINEMATIC_BALLAD_RULE.duckFreqHz, 0, CINEMATIC_BALLAD_RULE.duckQ);
+    }
+    if (postpunkMotorik) {
+      // ALC-396 Vocal Pocket : passe-haut 120 Hz sur `B.vocals` + creux léger −3,0 dB @ 2 000 Hz
+      // (Q 1,2) armé sur `A.other` à 0 dB — l'automate l'engage pendant tout le chant.
+      this.getPlayer('B')?.setStemBandFilter('vocals', 'highpass', POSTPUNK_MOTORIK_RULE.vocalHighpassHz);
+      this.getPlayer('A')?.setStemMidNotch('other', POSTPUNK_MOTORIK_RULE.duckFreqHz, 0, POSTPUNK_MOTORIK_RULE.duckQ);
+    }
+    if (jazzfunkBrass) {
+      // ALC-395 Vocal Pocket Cuivres : passe-haut 120 Hz sur `B.vocals` + creux −3,5 dB @ 2 200 Hz
+      // (Q 1,3) armé sur `A.other` à 0 dB — l'automate ne l'enfonce que sur les sections chantées.
+      this.getPlayer('B')?.setStemBandFilter('vocals', 'highpass', JAZZFUNK_BRASS_RULE.vocalHighpassHz);
+      this.getPlayer('A')?.setStemMidNotch('other', JAZZFUNK_BRASS_RULE.duckFreqHz, 0, JAZZFUNK_BRASS_RULE.duckQ);
+    }
+    if (ambientDrop) {
+      // ALC-394 Vocal Pocket & Espace : passe-haut 120 Hz sur `B.vocals` + creux −4,0 dB @ 2 100 Hz
+      // (Q 1,3) armé sur `A.other` à 0 dB — l'automate ne l'enfonce que pendant les couplets.
+      this.getPlayer('B')?.setStemBandFilter('vocals', 'highpass', AMBIENT_DROP_RULE.vocalHighpassHz);
+      this.getPlayer('A')?.setStemMidNotch('other', AMBIENT_DROP_RULE.duckFreqHz, 0, AMBIENT_DROP_RULE.duckQ);
+    }
+    if (vocalCameo) {
+      // ALC-393 Vocal Pocket : passe-haut 115 Hz sur `B.vocals` + creux −3,5 dB @ 1 850 Hz (Q 1,2)
+      // armé sur `A.other` à 0 dB — l'automate du lancement ne l'enfonce que pendant les refrains.
+      this.getPlayer('B')?.setStemBandFilter('vocals', 'highpass', VOCAL_CAMEO_RULE.vocalHighpassHz);
+      this.getPlayer('A')?.setStemMidNotch('other', VOCAL_CAMEO_RULE.duckFreqHz, 0, VOCAL_CAMEO_RULE.duckQ);
+    }
     if (genreFlip || specialty.specialty === 'funk80s-electro-house') {
       const gId =
         specialty.specialty === 'funk80s-electro-house'
@@ -3443,6 +4546,126 @@ firstDownbeatSeconds: null, // ALC-253-1
     if (mode === 'crossover') {
       // Crossover OST × OST : aucune voix à caler — les deux platines sont déjà synchronisées (étapes 1→3).
       this.autoMashupPipelineState = { ...this.autoMashupPipelineState, running: false };
+    } else if (funkpopHiphop) {
+      // ALC-404 Appel-réponse : hook A/B, couplets rap isolés, dance break percussif, climax 24 mes.
+      try {
+        await this.startFunkpopHiphopMashup();
+      } catch (err) {
+        launchError = err;
+        console.error('[AutoMashup][Funk-Pop × Rap] échec du lancement (étape 4/5)', err);
+      } finally {
+        this.autoMashupPipelineState = { ...this.autoMashupPipelineState, running: false };
+      }
+    } else if (softrockHandover) {
+      // ALC-403 Wall-of-sound : hook-first sur le refrain de B, sas instrumental, passation à A.vocals.
+      try {
+        await this.startSoftrockHandoverMashup();
+      } catch (err) {
+        launchError = err;
+        console.error('[AutoMashup][Wall-of-Sound Handover] échec du lancement (étape 4/5)', err);
+      } finally {
+        this.autoMashupPipelineState = { ...this.autoMashupPipelineState, running: false };
+      }
+    } else if (breakbeatFunk) {
+      // ALC-402 Breakbeat funk : micro-breaks percussifs, pont aéré, refrain final scat.
+      try {
+        await this.startBreakbeatFunkMashup();
+      } catch (err) {
+        launchError = err;
+        console.error('[AutoMashup][Breakbeat Funk] échec du lancement (étape 4/5)', err);
+      } finally {
+        this.autoMashupPipelineState = { ...this.autoMashupPipelineState, running: false };
+      }
+    } else if (sophistipopRadio) {
+      // ALC-401 Radio pop-dance : intro courte, groove continu, break unique M49–M56, finale en fondu.
+      try {
+        await this.startSophistipopRadioMashup();
+      } catch (err) {
+        launchError = err;
+        console.error('[AutoMashup][Sophisti-Pop Radio] échec du lancement (étape 4/5)', err);
+      } finally {
+        this.autoMashupPipelineState = { ...this.autoMashupPipelineState, running: false };
+      }
+    } else if (deepLayering) {
+      // ALC-400 Slow-burn : intro filtrée, groove sans voix, climax éthéré, descente, outro nue.
+      try {
+        await this.startDeepLayeringMashup();
+      } catch (err) {
+        launchError = err;
+        console.error('[AutoMashup][Deep Layering] échec du lancement (étape 4/5)', err);
+      } finally {
+        this.autoMashupPipelineState = { ...this.autoMashupPipelineState, running: false };
+      }
+    } else if (duetAlternating) {
+      // ALC-399 Duo alterné : intro nu, huit prises de parole alternées, épilogue nu sans batterie.
+      try {
+        await this.startDuetAlternatingMashup();
+      } catch (err) {
+        launchError = err;
+        console.error('[AutoMashup][Duo Alterné] échec du lancement (étape 4/5)', err);
+      } finally {
+        this.autoMashupPipelineState = { ...this.autoMashupPipelineState, running: false };
+      }
+    } else if (bigroomTrance) {
+      // ALC-398 Breakdown theme-swap : intro club, breakdowns avec thème B, drops à pleine puissance.
+      try {
+        await this.startBigroomTranceMashup();
+      } catch (err) {
+        launchError = err;
+        console.error('[AutoMashup][Big Room × Trance] échec du lancement (étape 4/5)', err);
+      } finally {
+        this.autoMashupPipelineState = { ...this.autoMashupPipelineState, running: false };
+      }
+    } else if (cinematicBallad) {
+      // ALC-397 Ballade cinématique : prologue nu, couplet 1 sans batterie, drop anthem au refrain 1.
+      try {
+        await this.startCinematicBalladMashup();
+      } catch (err) {
+        launchError = err;
+        console.error('[AutoMashup][Ballade Cinématique] échec du lancement (étape 4/5)', err);
+      } finally {
+        this.autoMashupPipelineState = { ...this.autoMashupPipelineState, running: false };
+      }
+    } else if (postpunkMotorik) {
+      // ALC-396 Post-Punk motorik : prologue filtré, ostinato ininterrompu, outro par soustraction.
+      try {
+        await this.startPostpunkMotorikMashup();
+      } catch (err) {
+        launchError = err;
+        console.error('[AutoMashup][Post-Punk Motorik] échec du lancement (étape 4/5)', err);
+      } finally {
+        this.autoMashupPipelineState = { ...this.autoMashupPipelineState, running: false };
+      }
+    } else if (jazzfunkBrass) {
+      // ALC-395 Jazz-Funk cuivré : intro de groove progressif M1–M8, cycles chantés, breaks cuivres.
+      try {
+        await this.startJazzfunkBrassMashup();
+      } catch (err) {
+        launchError = err;
+        console.error('[AutoMashup][Jazz-Funk Cuivré] échec du lancement (étape 4/5)', err);
+      } finally {
+        this.autoMashupPipelineState = { ...this.autoMashupPipelineState, running: false };
+      }
+    } else if (ambientDrop) {
+      // ALC-394 Ambient-to-Drop : prologue filtré M1–M8, drop simultané M9, breaks instrumentaux.
+      try {
+        await this.startAmbientDropMashup();
+      } catch (err) {
+        launchError = err;
+        console.error('[AutoMashup][Ambient-Drop] échec du lancement (étape 4/5)', err);
+      } finally {
+        this.autoMashupPipelineState = { ...this.autoMashupPipelineState, running: false };
+      }
+    } else if (vocalCameo) {
+      // ALC-393 Pont caméo : B.vocals pré-cuée à M9, pont à M65 par A.vocals, climax à M81.
+      try {
+        await this.startVocalCameoMashup();
+      } catch (err) {
+        launchError = err;
+        console.error('[AutoMashup][Pont-Caméo] échec du lancement (étape 4/5)', err);
+      } finally {
+        this.autoMashupPipelineState = { ...this.autoMashupPipelineState, running: false };
+      }
     } else if (genreFlip) {
       // ALC-282 Genre-Flip : lancement dédié — vocal pré-cué au temps 1 de M9 + automate dramaturgique.
       try {
@@ -3484,6 +4707,1177 @@ firstDownbeatSeconds: null, // ALC-253-1
       totalSteps: 5,
       readyToSaveDuo: true,
     };
+  }
+
+  /**
+   * ALC-404 — FUNK-POP 80s × HIP-HOP / RAP 90s (APPEL-RÉPONSE & DANCE BREAK, 112–120 BPM).
+   *  - Platine A = socle Funk-Pop 80s binaire, `A.vocals` ouverte **uniquement** sur les blocs
+   *    d'appel-réponse (hooks, refrains, climax, outro) — archétype `call-response` ;
+   *    Platine B = flow rap + refrains chantés (`vocals` seul), pré-cuée au **temps 1 de M9** ;
+   *  - automate 60 fps sur `A.elapsedSeconds` :
+   *     · M1–M8 intro groove ; M9–M24 hook appel-réponse & refrain 1 (deux voix) ;
+   *     · M25–M40 & M49–M64 couplets rap isolés : `A.vocals` coupée, creux actif (flow) ;
+   *     · M65–M72 **dance break percussif allégé** : batterie + basse, `other` retiré, HPF 200 Hz ;
+   *     · M73–M96 climax (filtre à plat) ; M97–M104 outro appel-réponse LPF 1 500 Hz.
+   */
+  private async startFunkpopHiphopMashup(): Promise<void> {
+    const g = this.deckA;
+    const v = this.deckB;
+    const bpmMaster = this.effectiveBpmA || g.baseBpm || 115.5;
+    const plan: FunkpopHiphopPlan = computeFunkpopHiphopPlan({
+      bpmMaster,
+      bpmVocal: v.baseBpm || bpmMaster,
+      bedFirstDownbeatSeconds: g.firstDownbeatSeconds ?? undefined,
+      bedDurationSeconds: g.durationSeconds || 0,
+    });
+    this.setDeckPitch('A', 0);
+    this.setDeckPitch('B', Number(((plan.vocalPlaybackRate - 1) * 100).toFixed(2)));
+    const [pa, pb] = await Promise.all([this.prepareDeckPlayback('A'), this.prepareDeckPlayback('B')]);
+    const aAlreadyPlaying = g.transport === 'playing';
+    if (!aAlreadyPlaying) {
+      pa.seek(0);
+      this.setTransport('A', 'playing');
+      await pa.play();
+    }
+    // Entrée du flow rap au temps 1 de M9 (fin de l'intro groove).
+    v.elapsedSeconds = plan.hookSeconds;
+    pb.seek(plan.hookSeconds);
+    this.setTransport('B', 'playing');
+    await pb.play();
+    this.mashupLaunchState = {
+      mode: 'playing',
+      instDeck: 'A',
+      vocalDeck: 'B',
+      targetEntrySeconds: plan.hookSeconds,
+      vocalStartSeconds: plan.hookSeconds,
+    };
+    if (this._mashupRaf) cancelAnimationFrame(this._mashupRaf);
+    let current = -1;
+    let ducked = false;
+    const setDuck = (on: boolean) => {
+      if (on === ducked) return;
+      ducked = on;
+      this.getPlayer('A')?.setStemMidNotch(
+        'other',
+        plan.duckFreqHz,
+        on ? plan.duckGainDb : 0,
+        plan.duckQ
+      );
+    };
+    const applySection = (i: number) => {
+      if (i === current) return;
+      current = i;
+      const section = plan.sections[i];
+      if (!section) return;
+      // ALC-505 : la section ne rouvre JAMAIS un registre coupé à la main (loi pure).
+      g.stemMutes = appliquerBedSection(g.stemMutes, section.bed, this._mutesManuels['A']);
+      for (const stem of ['drums', 'bass', 'other', 'vocals'] as const) {
+        if (!g.stemMutes[stem]) g.stemGains[stem] = 1;
+      }
+      this.applyStemMutes('A');
+      v.stemMutes.drums = true;
+      v.stemMutes.bass = true;
+      v.stemMutes.other = true;
+      v.stemMutes.vocals = section.voice !== 'B' && section.voice !== 'both';
+      if (!v.stemMutes.vocals) v.stemGains.vocals = 1;
+      this.applyStemMutes('B');
+      this.applyDeckArrangementFilter('A', section.filterA);
+      setDuck(section.duckOther);
+    };
+    const tick = () => {
+      const now = this.deckA.elapsedSeconds ?? 0;
+      if (g.transport !== 'playing' || v.transport !== 'playing') {
+        this._mashupRaf = 0;
+        return; // stop propre (pause/stop utilisateur)
+      }
+      let idx = 0;
+      for (let i = 0; i < plan.sections.length; i++) {
+        if (now >= plan.sections[i].startSeconds) idx = i;
+      }
+      applySection(idx);
+      if (now < plan.endSeconds) {
+        this._mashupRaf = requestAnimationFrame(tick);
+      } else {
+        this._mashupRaf = 0;
+      }
+    };
+    applySection(0); // intro groove, voix en attente
+    this._mashupRaf = requestAnimationFrame(tick);
+  }
+
+  /**
+   * ALC-403 — SOFT-ROCK / POP 80s WALL-OF-SOUND × PASSATION FINALE (102–112 BPM, majeur).
+   *  - Platine A = socle Soft-Rock / Pop-Rock 80s complet, `vocals` **réservée au grand final** ;
+   *    Platine B = voix principale seule sur les deux premiers tiers ;
+   *  - automate 60 fps sur `A.elapsedSeconds` :
+   *     · M1–M8 **hook-first** : la voix B chante au premier temps (le socle tourne déjà) ;
+   *     · M9–M40 & M41–M64 : cycles voix B, Vocal Pocket Wall-of-Sound actif ;
+   *     · M65–M72 **sas pivot** : socle complet, aucune voix (solo instrumental pur) ;
+   *     · M73–M96 **passation finale** : `B.vocals` coupée définitivement, `A.vocals` seule ;
+   *     · M97–M104 : outro hymne A, LPF 1 500 Hz (fondu doux).
+   *  - **Zéro chevauchement** : l'automate n'ouvre jamais `A.vocals` et `B.vocals` ensemble.
+   */
+  private async startSoftrockHandoverMashup(): Promise<void> {
+    const g = this.deckA;
+    const v = this.deckB;
+    const bpmMaster = this.effectiveBpmA || g.baseBpm || 107;
+    const plan: SoftrockHandoverPlan = computeSoftrockHandoverPlan({
+      bpmMaster,
+      bpmVocal: v.baseBpm || bpmMaster,
+      bedFirstDownbeatSeconds: g.firstDownbeatSeconds ?? undefined,
+      bedDurationSeconds: g.durationSeconds || 0,
+    });
+    this.setDeckPitch('A', 0);
+    this.setDeckPitch('B', Number(((plan.vocalPlaybackRate - 1) * 100).toFixed(2)));
+    const [pa, pb] = await Promise.all([this.prepareDeckPlayback('A'), this.prepareDeckPlayback('B')]);
+    const aAlreadyPlaying = g.transport === 'playing';
+    if (!aAlreadyPlaying) {
+      pa.seek(0);
+      this.setTransport('A', 'playing');
+      await pa.play();
+    }
+    // Hook-first : la voix B attaque au premier temps (entryBar = 1), aucune intro instrumentale.
+    v.elapsedSeconds = plan.hookSeconds;
+    pb.seek(plan.hookSeconds);
+    this.setTransport('B', 'playing');
+    await pb.play();
+    this.mashupLaunchState = {
+      mode: 'playing',
+      instDeck: 'A',
+      vocalDeck: 'B',
+      targetEntrySeconds: plan.hookSeconds,
+      vocalStartSeconds: plan.hookSeconds,
+    };
+    if (this._mashupRaf) cancelAnimationFrame(this._mashupRaf);
+    let current = -1;
+    let ducked = false;
+    const setDuck = (on: boolean) => {
+      if (on === ducked) return;
+      ducked = on;
+      this.getPlayer('A')?.setStemMidNotch(
+        'other',
+        plan.duckFreqHz,
+        on ? plan.duckGainDb : 0,
+        plan.duckQ
+      );
+    };
+    const applySection = (i: number) => {
+      if (i === current) return;
+      current = i;
+      const section = plan.sections[i];
+      if (!section) return;
+      // Socle A : stems de base + `vocals` UNIQUEMENT quand la section est chantée par A.
+      // ALC-505 : la section ne rouvre JAMAIS un registre coupé à la main (loi pure).
+      g.stemMutes = appliquerBedSection(g.stemMutes, section.bed, this._mutesManuels['A']);
+      for (const stem of ['drums', 'bass', 'other', 'vocals'] as const) {
+        if (!g.stemMutes[stem]) g.stemGains[stem] = 1;
+      }
+      this.applyStemMutes('A');
+      // Voix B : seule voix des deux premiers tiers, coupée définitivement à la passation.
+      v.stemMutes.drums = true;
+      v.stemMutes.bass = true;
+      v.stemMutes.other = true;
+      v.stemMutes.vocals = section.voice !== 'B';
+      if (!v.stemMutes.vocals) v.stemGains.vocals = 1;
+      this.applyStemMutes('B');
+      this.applyDeckArrangementFilter('A', section.filterA);
+      setDuck(section.duckOther);
+    };
+    const tick = () => {
+      const now = this.deckA.elapsedSeconds ?? 0;
+      if (g.transport !== 'playing' || v.transport !== 'playing') {
+        this._mashupRaf = 0;
+        return; // stop propre (pause/stop utilisateur)
+      }
+      let idx = 0;
+      for (let i = 0; i < plan.sections.length; i++) {
+        if (now >= plan.sections[i].startSeconds) idx = i;
+      }
+      applySection(idx);
+      if (now < plan.endSeconds) {
+        this._mashupRaf = requestAnimationFrame(tick);
+      } else {
+        this._mashupRaf = 0;
+      }
+    };
+    applySection(0); // hook-first : voix B dès M1
+    this._mashupRaf = requestAnimationFrame(tick);
+  }
+
+  /**
+   * ALC-402 — BREAKBEAT / TRIP-HOP × VOIX FUNK-SOUL RYTHMIQUE (92–102 BPM, mineur).
+   *  - Platine A = socle Breakbeat / Hip-Hop organique (vocals JAMAIS ouverte) ; Platine B = voix
+   *    Funk-Soul seule, pré-cuée au **temps 1 de M9** ;
+   *  - automate 60 fps sur `A.elapsedSeconds` : chaque section impose ses stems de socle, son filtre,
+   *    la voix et le creux —
+   *     · M1–M8 intro breakbeat ; M9–M32 cycle 1 chanté (Vocal Pocket Funk actif) ;
+   *     · M33–M36 & M57–M60 **micro-breaks percussifs** : batterie + basse seules, sans voix ;
+   *     · M37–M56 cycle 2, M61–M72 cycle 3 ; M73–M80 **pont aéré** (batterie + `other` filtré
+   *       HPF 220 Hz, sans basse ni voix) ; M81–M88 refrain final climax ; M89–M96 outro LPF 1 400 Hz.
+   */
+  private async startBreakbeatFunkMashup(): Promise<void> {
+    const g = this.deckA;
+    const v = this.deckB;
+    const bpmMaster = this.effectiveBpmA || g.baseBpm || 97;
+    const plan: BreakbeatFunkPlan = computeBreakbeatFunkPlan({
+      bpmMaster,
+      bpmVocal: v.baseBpm || bpmMaster,
+      bedFirstDownbeatSeconds: g.firstDownbeatSeconds ?? undefined,
+      bedDurationSeconds: g.durationSeconds || 0,
+    });
+    this.setDeckPitch('A', 0);
+    this.setDeckPitch('B', Number(((plan.vocalPlaybackRate - 1) * 100).toFixed(2)));
+    const [pa, pb] = await Promise.all([this.prepareDeckPlayback('A'), this.prepareDeckPlayback('B')]);
+    const aAlreadyPlaying = g.transport === 'playing';
+    if (!aAlreadyPlaying) {
+      pa.seek(0);
+      this.setTransport('A', 'playing');
+      await pa.play();
+    }
+    // Pré-cue de la voix Funk-Soul à la fin de l'intro breakbeat (temps 1 de M9).
+    v.elapsedSeconds = plan.vocalEntrySeconds;
+    pb.seek(plan.vocalEntrySeconds);
+    this.setTransport('B', 'playing');
+    await pb.play();
+    this.mashupLaunchState = {
+      mode: 'playing',
+      instDeck: 'A',
+      vocalDeck: 'B',
+      targetEntrySeconds: plan.vocalEntrySeconds,
+      vocalStartSeconds: plan.vocalEntrySeconds,
+    };
+    if (this._mashupRaf) cancelAnimationFrame(this._mashupRaf);
+    let current = -1;
+    let ducked = false;
+    const setDuck = (on: boolean) => {
+      if (on === ducked) return;
+      ducked = on;
+      this.getPlayer('A')?.setStemMidNotch(
+        'other',
+        plan.duckFreqHz,
+        on ? plan.duckGainDb : 0,
+        plan.duckQ
+      );
+    };
+    const applySection = (i: number) => {
+      if (i === current) return;
+      current = i;
+      const section = plan.sections[i];
+      if (!section) return;
+      // ALC-505 : la section ne rouvre JAMAIS un registre coupé à la main (loi pure).
+      g.stemMutes = appliquerBedSection(g.stemMutes, section.bed, this._mutesManuels['A']);
+      for (const stem of ['drums', 'bass', 'other'] as const) {
+        if (!g.stemMutes[stem]) g.stemGains[stem] = 1;
+      }
+      g.stemMutes.vocals = true; // ALC-402 : le socle de A ne chante jamais
+      this.applyStemMutes('A');
+      v.stemMutes.drums = true;
+      v.stemMutes.bass = true;
+      v.stemMutes.other = true;
+      v.stemMutes.vocals = !section.vocals;
+      if (!v.stemMutes.vocals) v.stemGains.vocals = 1;
+      this.applyStemMutes('B');
+      this.applyDeckArrangementFilter('A', section.filterA);
+      setDuck(section.duckOther);
+    };
+    const tick = () => {
+      const now = this.deckA.elapsedSeconds ?? 0;
+      if (g.transport !== 'playing' || v.transport !== 'playing') {
+        this._mashupRaf = 0;
+        return; // stop propre (pause/stop utilisateur)
+      }
+      let idx = 0;
+      for (let i = 0; i < plan.sections.length; i++) {
+        if (now >= plan.sections[i].startSeconds) idx = i;
+      }
+      applySection(idx);
+      if (now < plan.outroEndSeconds) {
+        this._mashupRaf = requestAnimationFrame(tick);
+      } else {
+        this._mashupRaf = 0;
+      }
+    };
+    applySection(0); // état de départ : intro breakbeat, voix en attente
+    this._mashupRaf = requestAnimationFrame(tick);
+  }
+
+  /**
+   * ALC-401 — SOPHISTI-POP / SOUL 80s × SYNTH-POP DANCE RADIO GROOVE (114–120 BPM).
+   *  - Platine A = socle Synth-Pop / Dance-Pop 80s **continu** (drums + bass + other, `vocals`
+   *    jamais ouverte) ; Platine B = voix seule, pré-cuée au **temps 1 de M9** ;
+   *  - automate 60 fps sur `A.elapsedSeconds` : le socle ne perd JAMAIS un stem (le groove radio ne
+   *    s'interrompt pas, le break n'est qu'un retrait de voix) —
+   *     · M1–M8 intro courte sans voix ; M9–M48 débit chanté continu ;
+   *     · M49–M56 break hook synthé sans voix ; M57–M88 couplet 2 / refrain 2 / pont chantés ;
+   *     · M89–M104 double refrain final + fondu doux (LPF 1 600 Hz / 16 temps sur le socle).
+   */
+  private async startSophistipopRadioMashup(): Promise<void> {
+    const g = this.deckA;
+    const v = this.deckB;
+    const bpmMaster = this.effectiveBpmA || g.baseBpm || 116;
+    const plan: SophistipopRadioPlan = computeSophistipopRadioPlan({
+      bpmMaster,
+      bpmVocal: v.baseBpm || bpmMaster,
+      bedFirstDownbeatSeconds: g.firstDownbeatSeconds ?? undefined,
+      bedDurationSeconds: g.durationSeconds || 0,
+    });
+    this.setDeckPitch('A', 0);
+    this.setDeckPitch('B', Number(((plan.vocalPlaybackRate - 1) * 100).toFixed(2)));
+    const [pa, pb] = await Promise.all([this.prepareDeckPlayback('A'), this.prepareDeckPlayback('B')]);
+    const aAlreadyPlaying = g.transport === 'playing';
+    if (!aAlreadyPlaying) {
+      pa.seek(0);
+      this.setTransport('A', 'playing');
+      await pa.play();
+    }
+    // Pré-cue de la voix B à la fin de l'intro courte (temps 1 de M9).
+    v.elapsedSeconds = plan.vocalEntrySeconds;
+    pb.seek(plan.vocalEntrySeconds);
+    this.setTransport('B', 'playing');
+    await pb.play();
+    this.mashupLaunchState = {
+      mode: 'playing',
+      instDeck: 'A',
+      vocalDeck: 'B',
+      targetEntrySeconds: plan.vocalEntrySeconds,
+      vocalStartSeconds: plan.vocalEntrySeconds,
+    };
+    if (this._mashupRaf) cancelAnimationFrame(this._mashupRaf);
+    let current = -1;
+    let ducked = false;
+    const setDuck = (on: boolean) => {
+      if (on === ducked) return;
+      ducked = on;
+      this.getPlayer('A')?.setStemMidNotch(
+        'other',
+        plan.duckFreqHz,
+        on ? plan.duckGainDb : 0,
+        plan.duckQ
+      );
+    };
+    const applySection = (i: number) => {
+      if (i === current) return;
+      current = i;
+      const section = plan.sections[i];
+      if (!section) return;
+      // Socle CONTINU : les stems de la section (toujours les trois) sont ouverts, `vocals` jamais.
+      // ALC-505 : la section ne rouvre JAMAIS un registre coupé à la main (loi pure).
+      g.stemMutes = appliquerBedSection(g.stemMutes, section.bed, this._mutesManuels['A']);
+      for (const stem of ['drums', 'bass', 'other'] as const) {
+        if (!g.stemMutes[stem]) g.stemGains[stem] = 1;
+      }
+      g.stemMutes.vocals = true;
+      this.applyStemMutes('A');
+      v.stemMutes.drums = true;
+      v.stemMutes.bass = true;
+      v.stemMutes.other = true;
+      v.stemMutes.vocals = !section.vocals;
+      if (!v.stemMutes.vocals) v.stemGains.vocals = 1;
+      this.applyStemMutes('B');
+      this.applyDeckArrangementFilter('A', section.filterA);
+      setDuck(section.duckOther);
+    };
+    const tick = () => {
+      const now = this.deckA.elapsedSeconds ?? 0;
+      if (g.transport !== 'playing' || v.transport !== 'playing') {
+        this._mashupRaf = 0;
+        return; // stop propre (pause/stop utilisateur)
+      }
+      let idx = 0;
+      for (let i = 0; i < plan.sections.length; i++) {
+        if (now >= plan.sections[i].startSeconds) idx = i;
+      }
+      applySection(idx);
+      if (now < plan.finaleEndSeconds) {
+        this._mashupRaf = requestAnimationFrame(tick);
+      } else {
+        this._mashupRaf = 0;
+      }
+    };
+    applySection(0); // état de départ : intro courte, socle complet, voix en attente
+    this._mashupRaf = requestAnimationFrame(tick);
+  }
+
+  /**
+   * ALC-400 — DEEP / PROGRESSIVE HOUSE HYPNOTIQUE × VOCALISES ÉTHÉRÉES (116–124 BPM, mineur).
+   *  - Platine A = socle Deep / Melodic Progressive House (drums + bass + other, `vocals` JAMAIS
+   *    ouverte) ; Platine B = couche vocale éthérée (`vocals` seul), pré-cuée au **temps 1 de M41** ;
+   *  - automate 60 fps sur `A.elapsedSeconds` : la batterie du socle ne s'arrête jamais entre M9 et
+   *    M88 (slow-burn) —
+   *     · M1–M8 intro nappes/orgue filtrés sans batterie (LPF 1 200 Hz / 16 temps) ;
+   *     · M9–M40 groove Deep House complet sans voix (entrée M9, développement M25) ;
+   *     · M41–M72 climax éthéré : couche vocale B + creux « Fusion Soyeuse » sur `A.other` ;
+   *     · M73–M88 descente instrumentale sans voix ; M89–M96 outro filtrée nue (LPF 900 Hz).
+   */
+  private async startDeepLayeringMashup(): Promise<void> {
+    const g = this.deckA;
+    const v = this.deckB;
+    const bpmMaster = this.effectiveBpmA || g.baseBpm || 120;
+    const plan: DeepLayeringPlan = computeDeepLayeringPlan({
+      bpmMaster,
+      bpmVocal: v.baseBpm || bpmMaster,
+      bedFirstDownbeatSeconds: g.firstDownbeatSeconds ?? undefined,
+      bedDurationSeconds: g.durationSeconds || 0,
+    });
+    this.setDeckPitch('A', 0);
+    this.setDeckPitch('B', Number(((plan.vocalPlaybackRate - 1) * 100).toFixed(2)));
+    const [pa, pb] = await Promise.all([this.prepareDeckPlayback('A'), this.prepareDeckPlayback('B')]);
+    const aAlreadyPlaying = g.transport === 'playing';
+    if (!aAlreadyPlaying) {
+      pa.seek(0);
+      this.setTransport('A', 'playing');
+      await pa.play();
+    }
+    // Les vocalises entrent tardivement, au cœur du morceau (temps 1 de M41).
+    v.elapsedSeconds = plan.vocalLayerSeconds;
+    pb.seek(plan.vocalLayerSeconds);
+    this.setTransport('B', 'playing');
+    await pb.play();
+    this.mashupLaunchState = {
+      mode: 'playing',
+      instDeck: 'A',
+      vocalDeck: 'B',
+      targetEntrySeconds: plan.vocalLayerSeconds,
+      vocalStartSeconds: plan.vocalLayerSeconds,
+    };
+    if (this._mashupRaf) cancelAnimationFrame(this._mashupRaf);
+    let current = -1;
+    let ducked = false;
+    const setDuck = (on: boolean) => {
+      if (on === ducked) return;
+      ducked = on;
+      this.getPlayer('A')?.setStemMidNotch(
+        'other',
+        plan.duckFreqHz,
+        on ? plan.duckGainDb : 0,
+        plan.duckQ
+      );
+    };
+    const applySection = (i: number) => {
+      if (i === current) return;
+      current = i;
+      const section = plan.sections[i];
+      if (!section) return;
+      // ALC-505 : la section ne rouvre JAMAIS un registre coupé à la main (loi pure).
+      g.stemMutes = appliquerBedSection(g.stemMutes, section.bed, this._mutesManuels['A']);
+      for (const stem of ['drums', 'bass', 'other'] as const) {
+        if (!g.stemMutes[stem]) g.stemGains[stem] = 1;
+      }
+      g.stemMutes.vocals = true; // ALC-400 : le socle de A ne chante jamais
+      this.applyStemMutes('A');
+      // Platine B = couche vocale seule, ouverte pendant le seul climax éthéré.
+      v.stemMutes.drums = true;
+      v.stemMutes.bass = true;
+      v.stemMutes.other = true;
+      v.stemMutes.vocals = !section.vocalLayer;
+      if (!v.stemMutes.vocals) v.stemGains.vocals = 1;
+      this.applyStemMutes('B');
+      this.applyDeckArrangementFilter('A', section.filterA);
+      setDuck(section.duckOther);
+    };
+    const tick = () => {
+      const now = this.deckA.elapsedSeconds ?? 0;
+      if (g.transport !== 'playing' || v.transport !== 'playing') {
+        this._mashupRaf = 0;
+        return; // stop propre (pause/stop utilisateur)
+      }
+      let idx = 0;
+      for (let i = 0; i < plan.sections.length; i++) {
+        if (now >= plan.sections[i].startSeconds) idx = i;
+      }
+      applySection(idx);
+      if (now < plan.outroEndSeconds) {
+        this._mashupRaf = requestAnimationFrame(tick);
+      } else {
+        this._mashupRaf = 0;
+      }
+    };
+    applySection(0); // état de départ : intro filtrée sans batterie, vocalises en attente
+    this._mashupRaf = requestAnimationFrame(tick);
+  }
+
+  /**
+   * ALC-399 — DUO VOCAL ALTERNÉ SYNTH-POP CINÉMATIQUE (100–110 BPM, mineur).
+   *  - Platine A = socle complet (drums + bass + other) **+ Voix 1** (`A.vocals`) ; Platine B = Voix 2
+   *    (`B.vocals` seul) ;
+   *  - **une seule voix à la fois** : à chaque changement de chanteur, l'ancienne voix est FERMÉE
+   *    avant que la nouvelle ne s'ouvre (aucune trame ne peut superposer `A.vocals` et `B.vocals`) ;
+   *  - automate 60 fps sur `A.elapsedSeconds` : chaque section impose ses stems de socle, son filtre,
+   *    son chanteur et le creux — intro nue (M1–M8), huit prises alternées (M9→M64), épilogue nu
+   *    `A.other` + `A.vocals` batterie coupée (M65–M72).
+   */
+  private async startDuetAlternatingMashup(): Promise<void> {
+    const g = this.deckA;
+    const v = this.deckB;
+    const bpmMaster = this.effectiveBpmA || g.baseBpm || 104;
+    const plan: DuetAlternatingPlan = computeDuetAlternatingPlan({
+      bpmMaster,
+      bpmVocal: v.baseBpm || bpmMaster,
+      bedFirstDownbeatSeconds: g.firstDownbeatSeconds ?? undefined,
+      bedDurationSeconds: g.durationSeconds || 0,
+    });
+    this.setDeckPitch('A', 0);
+    this.setDeckPitch('B', Number(((plan.vocalPlaybackRate - 1) * 100).toFixed(2)));
+    const [pa, pb] = await Promise.all([this.prepareDeckPlayback('A'), this.prepareDeckPlayback('B')]);
+    const aAlreadyPlaying = g.transport === 'playing';
+    if (!aAlreadyPlaying) {
+      pa.seek(0);
+      this.setTransport('A', 'playing');
+      await pa.play();
+    }
+    // Les deux platines tournent dès M1 : seule l'ouverture des voix est pilotée par l'alternance.
+    v.elapsedSeconds = plan.firstVoiceSeconds;
+    pb.seek(plan.firstVoiceSeconds);
+    this.setTransport('B', 'playing');
+    await pb.play();
+    this.mashupLaunchState = {
+      mode: 'playing',
+      instDeck: 'A',
+      vocalDeck: 'B',
+      targetEntrySeconds: plan.firstVoiceSeconds,
+      vocalStartSeconds: plan.firstVoiceSeconds,
+    };
+    if (this._mashupRaf) cancelAnimationFrame(this._mashupRaf);
+    let current = -1;
+    let ducked = false;
+    const setDuck = (on: boolean) => {
+      if (on === ducked) return;
+      ducked = on;
+      this.getPlayer('A')?.setStemMidNotch(
+        'other',
+        plan.duckFreqHz,
+        on ? plan.duckGainDb : 0,
+        plan.duckQ
+      );
+    };
+    const applySection = (i: number) => {
+      if (i === current) return;
+      current = i;
+      const section = plan.sections[i];
+      if (!section) return;
+      // ALC-505 : la section ne rouvre JAMAIS un registre coupé à la main (loi pure).
+      g.stemMutes = appliquerBedSection(g.stemMutes, section.bed, this._mutesManuels['A']);
+      for (const stem of ['drums', 'bass', 'other'] as const) {
+        if (!g.stemMutes[stem]) g.stemGains[stem] = 1;
+      }
+      // ALTERNANCE STRICTE (ALC-399) : les DEUX voix sont refermées d'abord, puis une seule s'ouvre —
+      // aucune trame ne peut faire chanter `A.vocals` et `B.vocals` ensemble.
+      const aSings = section.singer === 'A';
+      const bSings = section.singer === 'B';
+      g.stemMutes.vocals = true;
+      v.stemMutes.vocals = true;
+      v.stemMutes.drums = true; // la Platine B ne porte jamais que sa voix
+      v.stemMutes.bass = true;
+      v.stemMutes.other = true;
+      this.applyStemMutes('B');
+      this.applyStemMutes('A');
+      if (aSings) {
+        g.stemMutes.vocals = false;
+        g.stemGains.vocals = 1;
+        this.applyStemMutes('A');
+      }
+      if (bSings) {
+        v.stemMutes.vocals = false;
+        v.stemGains.vocals = 1;
+        this.applyStemMutes('B');
+      }
+      this.applyDeckArrangementFilter('A', section.filterA);
+      setDuck(section.duckOther);
+    };
+    const tick = () => {
+      const now = this.deckA.elapsedSeconds ?? 0;
+      if (g.transport !== 'playing' || v.transport !== 'playing') {
+        this._mashupRaf = 0;
+        return; // stop propre (pause/stop utilisateur)
+      }
+      let idx = 0;
+      for (let i = 0; i < plan.sections.length; i++) {
+        if (now >= plan.sections[i].startSeconds) idx = i;
+      }
+      applySection(idx);
+      if (now < plan.epilogueEndSeconds) {
+        this._mashupRaf = requestAnimationFrame(tick);
+      } else {
+        this._mashupRaf = 0;
+      }
+    };
+    applySection(0); // état de départ : intro nue, aucune voix
+    this._mashupRaf = requestAnimationFrame(tick);
+  }
+
+  /**
+   * ALC-398 — BIG ROOM / ELECTRO × TRANCE BREAKDOWN THEME-SWAP (124–132 BPM, instrumental).
+   *  - Platine A = socle Club / Big Room (drums + bass + other) ; Platine B = **thème mélodique**
+   *    (`other` seul — `drums`, `bass` et `vocals` de B restent fermés en permanence) ;
+   *  - automate 60 fps sur `A.elapsedSeconds` : chaque section impose ses stems de socle, son filtre
+   *    (`filterA`), l'ouverture du thème et le creux —
+   *     · M1–M16 intro club (socle complet, sans thème) ;
+   *     · M17–M32 / M49–M64 breakdowns : `drums` + `bass` coupés, `A.other` filtré LPF 1 200 Hz
+   *       (rampe 16 temps), thème `B.other` ouvert, creux actif ;
+   *     · M33–M48 / M65–M80 drops : thème coupé net, filtre rendu à plat, socle complet ;
+   *     · M81–M96 outro club.
+   */
+  private async startBigroomTranceMashup(): Promise<void> {
+    const g = this.deckA;
+    const t = this.deckB;
+    const bpmMaster = this.effectiveBpmA || g.baseBpm || 128;
+    const plan: BigroomTrancePlan = computeBigroomTrancePlan({
+      bpmMaster,
+      bpmTheme: t.baseBpm || bpmMaster,
+      bedFirstDownbeatSeconds: g.firstDownbeatSeconds ?? undefined,
+      bedDurationSeconds: g.durationSeconds || 0,
+    });
+    this.setDeckPitch('A', 0);
+    this.setDeckPitch('B', Number(((plan.themePlaybackRate - 1) * 100).toFixed(2)));
+    const [pa, pb] = await Promise.all([this.prepareDeckPlayback('A'), this.prepareDeckPlayback('B')]);
+    const aAlreadyPlaying = g.transport === 'playing';
+    if (!aAlreadyPlaying) {
+      pa.seek(0);
+      this.setTransport('A', 'playing');
+      await pa.play();
+    }
+    // Le thème B démarre sur le premier breakdown (temps 1 de M17).
+    t.elapsedSeconds = plan.themeEntrySeconds;
+    pb.seek(plan.themeEntrySeconds);
+    this.setTransport('B', 'playing');
+    await pb.play();
+    this.mashupLaunchState = {
+      mode: 'playing',
+      instDeck: 'A',
+      vocalDeck: 'B',
+      targetEntrySeconds: plan.themeEntrySeconds,
+      vocalStartSeconds: plan.themeEntrySeconds,
+    };
+    if (this._mashupRaf) cancelAnimationFrame(this._mashupRaf);
+    let current = -1;
+    let ducked = false;
+    const setDuck = (on: boolean) => {
+      if (on === ducked) return;
+      ducked = on;
+      this.getPlayer('A')?.setStemMidNotch(
+        'other',
+        plan.duckFreqHz,
+        on ? plan.duckGainDb : 0,
+        plan.duckQ
+      );
+    };
+    const applySection = (i: number) => {
+      if (i === current) return;
+      current = i;
+      const section = plan.sections[i];
+      if (!section) return;
+      // ALC-505 : la section ne rouvre JAMAIS un registre coupé à la main (loi pure).
+      g.stemMutes = appliquerBedSection(g.stemMutes, section.bed, this._mutesManuels['A']);
+      for (const stem of ['drums', 'bass', 'other'] as const) {
+        if (!g.stemMutes[stem]) g.stemGains[stem] = 1;
+      }
+      this.applyStemMutes('A');
+      // Platine B = thème seul : jamais de batterie, de basse ni de voix côté B (ALC-398).
+      t.stemMutes.drums = true;
+      t.stemMutes.bass = true;
+      t.stemMutes.vocals = true;
+      t.stemMutes.other = !section.theme;
+      if (!t.stemMutes.other) t.stemGains.other = 1;
+      this.applyStemMutes('B');
+      this.applyDeckArrangementFilter('A', section.filterA);
+      setDuck(section.duckOther);
+    };
+    const tick = () => {
+      const now = this.deckA.elapsedSeconds ?? 0;
+      if (g.transport !== 'playing' || t.transport !== 'playing') {
+        this._mashupRaf = 0;
+        return; // stop propre (pause/stop utilisateur)
+      }
+      let idx = 0;
+      for (let i = 0; i < plan.sections.length; i++) {
+        if (now >= plan.sections[i].startSeconds) idx = i;
+      }
+      applySection(idx);
+      if (now < plan.outroEndSeconds) {
+        this._mashupRaf = requestAnimationFrame(tick);
+      } else {
+        this._mashupRaf = 0;
+      }
+    };
+    applySection(0); // état de départ : intro club, thème fermé et en attente
+    this._mashupRaf = requestAnimationFrame(tick);
+  }
+
+  /**
+   * ALC-397 — BALLADE CINÉMATIQUE × HYMNE ELECTRO-ROCK (102–114 BPM, mineur).
+   *  - Platine A = socle Cinématique / Electro-Rock dramatique (drums + bass + other, `vocals`
+   *    JAMAIS ouverte) ; Platine B = voix, pré-cuée au **temps 1 de M9** (couplet 1 en apesanteur) ;
+   *  - automate 60 fps sur `A.elapsedSeconds` : chaque section impose ses stems de socle, son filtre
+   *    (`filterA`) et sa voix —
+   *     · M1–M8 prologue nu (`other` seul, LPF 1 500 Hz / 16 temps) ;
+   *     · M9–M20 couplet 1 chanté **sans batterie ni basse** ; M21–M32 drop anthem complet ;
+   *     · M33–M40 respiration instrumentale sans voix ;
+   *     · M41–M64 couplet 2 + refrain 2, M65–M88 pont climax / refrain final ;
+   *     · M89–M96 épilogue nu (`other` filtré LPF 950 Hz), batterie coupée net.
+   */
+  private async startCinematicBalladMashup(): Promise<void> {
+    const g = this.deckA;
+    const v = this.deckB;
+    const bpmMaster = this.effectiveBpmA || g.baseBpm || 108;
+    const plan: CinematicBalladPlan = computeCinematicBalladPlan({
+      bpmMaster,
+      bpmVocal: v.baseBpm || bpmMaster,
+      bedFirstDownbeatSeconds: g.firstDownbeatSeconds ?? undefined,
+      bedDurationSeconds: g.durationSeconds || 0,
+    });
+    this.setDeckPitch('A', 0);
+    this.setDeckPitch('B', Number(((plan.vocalPlaybackRate - 1) * 100).toFixed(2)));
+    const [pa, pb] = await Promise.all([this.prepareDeckPlayback('A'), this.prepareDeckPlayback('B')]);
+    const aAlreadyPlaying = g.transport === 'playing';
+    if (!aAlreadyPlaying) {
+      pa.seek(0);
+      this.setTransport('A', 'playing');
+      await pa.play();
+    }
+    // Pré-cue de la voix B au couplet 1 en apesanteur (temps 1 de M9).
+    v.elapsedSeconds = plan.vocalEntrySeconds;
+    pb.seek(plan.vocalEntrySeconds);
+    this.setTransport('B', 'playing');
+    await pb.play();
+    this.mashupLaunchState = {
+      mode: 'playing',
+      instDeck: 'A',
+      vocalDeck: 'B',
+      targetEntrySeconds: plan.vocalEntrySeconds,
+      vocalStartSeconds: plan.vocalEntrySeconds,
+    };
+    if (this._mashupRaf) cancelAnimationFrame(this._mashupRaf);
+    let current = -1;
+    let ducked = false;
+    const setDuck = (on: boolean) => {
+      if (on === ducked) return;
+      ducked = on;
+      this.getPlayer('A')?.setStemMidNotch(
+        'other',
+        plan.duckFreqHz,
+        on ? plan.duckGainDb : 0,
+        plan.duckQ
+      );
+    };
+    const applySection = (i: number) => {
+      if (i === current) return;
+      current = i;
+      const section = plan.sections[i];
+      if (!section) return;
+      // ALC-505 : la section ne rouvre JAMAIS un registre coupé à la main (loi pure).
+      g.stemMutes = appliquerBedSection(g.stemMutes, section.bed, this._mutesManuels['A']);
+      for (const stem of ['drums', 'bass', 'other'] as const) {
+        if (!g.stemMutes[stem]) g.stemGains[stem] = 1;
+      }
+      g.stemMutes.vocals = true; // ALC-397 : le socle de A ne chante jamais
+      this.applyStemMutes('A');
+      v.stemMutes.vocals = section.vocals !== 'B';
+      if (!v.stemMutes.vocals) v.stemGains.vocals = 1;
+      this.applyStemMutes('B');
+      this.applyDeckArrangementFilter('A', section.filterA);
+      setDuck(section.duckOther);
+    };
+    const tick = () => {
+      const t = this.deckA.elapsedSeconds ?? 0;
+      if (g.transport !== 'playing' || v.transport !== 'playing') {
+        this._mashupRaf = 0;
+        return; // stop propre (pause/stop utilisateur)
+      }
+      let idx = 0;
+      for (let i = 0; i < plan.sections.length; i++) {
+        if (t >= plan.sections[i].startSeconds) idx = i;
+      }
+      applySection(idx);
+      if (t < plan.outroEndSeconds) {
+        this._mashupRaf = requestAnimationFrame(tick);
+      } else {
+        this._mashupRaf = 0;
+      }
+    };
+    applySection(0); // état de départ : prologue nu filtré, batterie et basse muettes, voix en attente
+    this._mashupRaf = requestAnimationFrame(tick);
+  }
+
+  /**
+   * ALC-396 — POST-PUNK MOTORIK × VOIX HOUSE / POP MÉLANCOLIQUE (126–134 BPM, mineur).
+   *  - Platine A = socle Post-Punk / Coldwave hypnotique (drums + bass + other, `vocals` JAMAIS
+   *    ouverte) ; Platine B = voix continue, pré-cuée au **temps 1 de M17** ;
+   *  - automate 60 fps sur `A.elapsedSeconds` : la batterie n'est jamais coupée entre M17 et M96 ;
+   *     · M1–M8 prologue nappe/guitare filtrée (`other` seul, LPF 1 400 Hz / 16 temps) ;
+   *     · M9–M16 mise en place rythmique (filtre rendu à plat, batterie + basse + `other`) ;
+   *     · M17–M96 couplets/refrains continus chantés (Vocal Pocket engagé sur tout le chant) ;
+   *     · M97–M104 outro 1 riff plein sans voix, M105–M112 outro 2 **basse seule**.
+   */
+  private async startPostpunkMotorikMashup(): Promise<void> {
+    const g = this.deckA;
+    const v = this.deckB;
+    const bpmMaster = this.effectiveBpmA || g.baseBpm || 130;
+    const plan: PostpunkMotorikPlan = computePostpunkMotorikPlan({
+      bpmMaster,
+      bpmVocal: v.baseBpm || bpmMaster,
+      bedFirstDownbeatSeconds: g.firstDownbeatSeconds ?? undefined,
+      bedDurationSeconds: g.durationSeconds || 0,
+    });
+    this.setDeckPitch('A', 0);
+    this.setDeckPitch('B', Number(((plan.vocalPlaybackRate - 1) * 100).toFixed(2)));
+    const [pa, pb] = await Promise.all([this.prepareDeckPlayback('A'), this.prepareDeckPlayback('B')]);
+    const aAlreadyPlaying = g.transport === 'playing';
+    if (!aAlreadyPlaying) {
+      pa.seek(0);
+      this.setTransport('A', 'playing');
+      await pa.play();
+    }
+    // Pré-cue de la voix B à la fin de la mise en place rythmique (temps 1 de M17).
+    v.elapsedSeconds = plan.vocalEntrySeconds;
+    pb.seek(plan.vocalEntrySeconds);
+    this.setTransport('B', 'playing');
+    await pb.play();
+    this.mashupLaunchState = {
+      mode: 'playing',
+      instDeck: 'A',
+      vocalDeck: 'B',
+      targetEntrySeconds: plan.vocalEntrySeconds,
+      vocalStartSeconds: plan.vocalEntrySeconds,
+    };
+    if (this._mashupRaf) cancelAnimationFrame(this._mashupRaf);
+    let current = -1;
+    let ducked = false;
+    const setDuck = (on: boolean) => {
+      if (on === ducked) return;
+      ducked = on;
+      this.getPlayer('A')?.setStemMidNotch(
+        'other',
+        plan.duckFreqHz,
+        on ? plan.duckGainDb : 0,
+        plan.duckQ
+      );
+    };
+    const applySection = (i: number) => {
+      if (i === current) return;
+      current = i;
+      const section = plan.sections[i];
+      if (!section) return;
+      // ALC-505 : la section ne rouvre JAMAIS un registre coupé à la main (loi pure).
+      g.stemMutes = appliquerBedSection(g.stemMutes, section.bed, this._mutesManuels['A']);
+      for (const stem of ['drums', 'bass', 'other'] as const) {
+        if (!g.stemMutes[stem]) g.stemGains[stem] = 1;
+      }
+      g.stemMutes.vocals = true; // ALC-396 : le socle de A ne chante jamais
+      this.applyStemMutes('A');
+      v.stemMutes.vocals = section.vocals !== 'B';
+      if (!v.stemMutes.vocals) v.stemGains.vocals = 1;
+      this.applyStemMutes('B');
+      this.applyDeckArrangementFilter('A', section.filterA);
+      setDuck(section.duckOther);
+    };
+    const tick = () => {
+      const t = this.deckA.elapsedSeconds ?? 0;
+      if (g.transport !== 'playing' || v.transport !== 'playing') {
+        this._mashupRaf = 0;
+        return; // stop propre (pause/stop utilisateur)
+      }
+      let idx = 0;
+      for (let i = 0; i < plan.sections.length; i++) {
+        if (t >= plan.sections[i].startSeconds) idx = i;
+      }
+      applySection(idx);
+      if (t < plan.outroEndSeconds) {
+        this._mashupRaf = requestAnimationFrame(tick);
+      } else {
+        this._mashupRaf = 0;
+      }
+    };
+    applySection(0); // état de départ : prologue filtré, batterie muette, voix en attente
+    this._mashupRaf = requestAnimationFrame(tick);
+  }
+
+  /**
+   * ALC-395 — JAZZ-FUNK CUIVRÉ × POP-ROCK 80s (100–108 BPM, mode majeur).
+   *  - Platine A = socle Jazz-Funk / Acid-Jazz organique (drums + bass + other, `vocals` JAMAIS
+   *    ouverte) ; Platine B = voix Pop-Rock seule, pré-cuée au **temps 1 de M9** ;
+   *  - automate 60 fps sur `A.elapsedSeconds` : chaque section impose ses stems de socle, son filtre
+   *    (`filterA`) et sa voix —
+   *     · M1–M4 intro percussive (batterie + basse), M5–M8 entrée Rhodes & cuivres (`other`) ;
+   *     · M9/M33 cycles couplet/refrain chantés (Vocal Pocket Cuivres actif) ;
+   *     · M25–M32 et M49–M56 interludes cuivres/flûte purs **sans voix** ;
+   *     · M57–M80 Couplet 3 + double refrain climax ; M81–M96 outro jam LPF 1 400 Hz / 16 temps.
+   */
+  private async startJazzfunkBrassMashup(): Promise<void> {
+    const g = this.deckA;
+    const v = this.deckB;
+    const bpmMaster = this.effectiveBpmA || g.baseBpm || 104;
+    const plan: JazzfunkBrassPlan = computeJazzfunkBrassPlan({
+      bpmMaster,
+      bpmVocal: v.baseBpm || bpmMaster,
+      bedFirstDownbeatSeconds: g.firstDownbeatSeconds ?? undefined,
+      bedDurationSeconds: g.durationSeconds || 0,
+    });
+    this.setDeckPitch('A', 0);
+    this.setDeckPitch('B', Number(((plan.vocalPlaybackRate - 1) * 100).toFixed(2)));
+    const [pa, pb] = await Promise.all([this.prepareDeckPlayback('A'), this.prepareDeckPlayback('B')]);
+    const aAlreadyPlaying = g.transport === 'playing';
+    if (!aAlreadyPlaying) {
+      pa.seek(0);
+      this.setTransport('A', 'playing');
+      await pa.play();
+    }
+    // Pré-cue de la voix B à la fin de l'intro de groove progressif (temps 1 de M9).
+    v.elapsedSeconds = plan.vocalEntrySeconds;
+    pb.seek(plan.vocalEntrySeconds);
+    this.setTransport('B', 'playing');
+    await pb.play();
+    this.mashupLaunchState = {
+      mode: 'playing',
+      instDeck: 'A',
+      vocalDeck: 'B',
+      targetEntrySeconds: plan.vocalEntrySeconds,
+      vocalStartSeconds: plan.vocalEntrySeconds,
+    };
+    if (this._mashupRaf) cancelAnimationFrame(this._mashupRaf);
+    let current = -1;
+    let ducked = false;
+    const setDuck = (on: boolean) => {
+      if (on === ducked) return;
+      ducked = on;
+      this.getPlayer('A')?.setStemMidNotch(
+        'other',
+        plan.duckFreqHz,
+        on ? plan.duckGainDb : 0,
+        plan.duckQ
+      );
+    };
+    const applySection = (i: number) => {
+      if (i === current) return;
+      current = i;
+      const section = plan.sections[i];
+      if (!section) return;
+      // ALC-505 : la section ne rouvre JAMAIS un registre coupé à la main (loi pure).
+      g.stemMutes = appliquerBedSection(g.stemMutes, section.bed, this._mutesManuels['A']);
+      for (const stem of ['drums', 'bass', 'other'] as const) {
+        if (!g.stemMutes[stem]) g.stemGains[stem] = 1;
+      }
+      g.stemMutes.vocals = true; // ALC-395 : le socle de A ne chante jamais
+      this.applyStemMutes('A');
+      v.stemMutes.vocals = section.vocals !== 'B';
+      if (!v.stemMutes.vocals) v.stemGains.vocals = 1;
+      this.applyStemMutes('B');
+      this.applyDeckArrangementFilter('A', section.filterA);
+      setDuck(section.duckOther);
+    };
+    const tick = () => {
+      const t = this.deckA.elapsedSeconds ?? 0;
+      if (g.transport !== 'playing' || v.transport !== 'playing') {
+        this._mashupRaf = 0;
+        return; // stop propre (pause/stop utilisateur)
+      }
+      let idx = 0;
+      for (let i = 0; i < plan.sections.length; i++) {
+        if (t >= plan.sections[i].startSeconds) idx = i;
+      }
+      applySection(idx);
+      if (t < plan.outroEndSeconds) {
+        this._mashupRaf = requestAnimationFrame(tick);
+      } else {
+        this._mashupRaf = 0;
+      }
+    };
+    applySection(0); // état de départ : intro percussive (batterie + basse), voix en attente
+    this._mashupRaf = requestAnimationFrame(tick);
+  }
+
+  /**
+   * ALC-394 — AMBIENT-TO-DROP & BREAKS INSTRUMENTAUX SOMBRES (98–108 BPM).
+   *  - Platine A = socle Electro-Rock / Synthwave (drums + bass + other, `vocals` JAMAIS ouverte) ;
+   *  - Platine B = voix seule, pré-cuée au **temps 1 de M9** (drop simultané beat + voix) ;
+   *  - automate 60 fps sur `A.elapsedSeconds` : chaque section du plan impose ses stems de socle,
+   *    son filtre (`filterA`) et sa voix —
+   *     · M1–M8 prologue : `other` seul avec LPF 1 200 Hz (rampe 16 temps), batterie muette ;
+   *     · M9 drop : batterie + basse réouvertes, filtre à plat, `B.vocals` ouverte ;
+   *     · interludes 8 mes : basse + batterie, aucune voix ; grand break M41–M56 sans texte ;
+   *     · M89 outro : LPF 900 Hz (rampe 32 temps), voix coupée, arrêt propre à la fin de l'outro.
+   */
+  private async startAmbientDropMashup(): Promise<void> {
+    const g = this.deckA;
+    const v = this.deckB;
+    const bpmMaster = this.effectiveBpmA || g.baseBpm || 104;
+    const plan: AmbientDropPlan = computeAmbientDropPlan({
+      bpmMaster,
+      bpmVocal: v.baseBpm || bpmMaster,
+      bedFirstDownbeatSeconds: g.firstDownbeatSeconds ?? undefined,
+      bedDurationSeconds: g.durationSeconds || 0,
+    });
+    this.setDeckPitch('A', 0);
+    this.setDeckPitch('B', Number(((plan.vocalPlaybackRate - 1) * 100).toFixed(2)));
+    const [pa, pb] = await Promise.all([this.prepareDeckPlayback('A'), this.prepareDeckPlayback('B')]);
+    const aAlreadyPlaying = g.transport === 'playing';
+    if (!aAlreadyPlaying) {
+      pa.seek(0);
+      this.setTransport('A', 'playing');
+      await pa.play();
+    }
+    // Pré-cue de la voix B sur le drop (temps 1 de M9).
+    v.elapsedSeconds = plan.dropSeconds;
+    pb.seek(plan.dropSeconds);
+    this.setTransport('B', 'playing');
+    await pb.play();
+    this.mashupLaunchState = {
+      mode: 'playing',
+      instDeck: 'A',
+      vocalDeck: 'B',
+      targetEntrySeconds: plan.dropSeconds,
+      vocalStartSeconds: plan.dropSeconds,
+    };
+    if (this._mashupRaf) cancelAnimationFrame(this._mashupRaf);
+    let current = -1;
+    let ducked = false;
+    const setDuck = (on: boolean) => {
+      if (on === ducked) return;
+      ducked = on;
+      this.getPlayer('A')?.setStemMidNotch(
+        'other',
+        plan.duckFreqHz,
+        on ? plan.duckGainDb : 0,
+        plan.duckQ
+      );
+    };
+    const applySection = (i: number) => {
+      if (i === current) return;
+      current = i;
+      const section = plan.sections[i];
+      if (!section) return;
+      // ALC-505 : la section ne rouvre JAMAIS un registre coupé à la main (loi pure).
+      g.stemMutes = appliquerBedSection(g.stemMutes, section.bed, this._mutesManuels['A']);
+      for (const stem of ['drums', 'bass', 'other'] as const) {
+        if (!g.stemMutes[stem]) g.stemGains[stem] = 1;
+      }
+      g.stemMutes.vocals = true; // ALC-394 : le socle de A ne chante jamais
+      this.applyStemMutes('A');
+      v.stemMutes.vocals = section.vocals !== 'B';
+      if (!v.stemMutes.vocals) v.stemGains.vocals = 1;
+      this.applyStemMutes('B');
+      this.applyDeckArrangementFilter('A', section.filterA);
+      setDuck(section.duckOther);
+    };
+    const tick = () => {
+      const t = this.deckA.elapsedSeconds ?? 0;
+      if (g.transport !== 'playing' || v.transport !== 'playing') {
+        this._mashupRaf = 0;
+        return; // stop propre (pause/stop utilisateur)
+      }
+      let idx = 0;
+      for (let i = 0; i < plan.sections.length; i++) {
+        if (t >= plan.sections[i].startSeconds) idx = i;
+      }
+      applySection(idx);
+      if (t < plan.outroEndSeconds) {
+        this._mashupRaf = requestAnimationFrame(tick);
+      } else {
+        this._mashupRaf = 0;
+      }
+    };
+    applySection(0); // état de départ : prologue filtré, batterie muette, voix en attente
+    this._mashupRaf = requestAnimationFrame(tick);
+  }
+
+  /**
+   * ALC-393 — GENRE-FLIP MID-TEMPO × PONT CAMÉO VOCAL (100–115 BPM).
+   *  - Platine A = socle rythmique et harmonique complet (drums + bass + other) ;
+   *  - Platine B = voix principale (vocals seul), pré-cuée au **temps 1 de M9** (8 mesures d'intro) ;
+   *  - automate 60 fps sur `A.elapsedSeconds` (arrêt propre si un transport s'arrête) :
+   *     · refrains denses (`duckWindows`) → ducking −3,5 dB @ 1 850 Hz (Q 1,2) sur `A.other`,
+   *       relâché à la sortie du refrain ;
+   *     · M65 → `B.vocals` coupée PUIS `A.vocals` ouverte (pont caméo, zéro chevauchement) avec
+   *       passe-haut 260 Hz / rampe 2 temps sur le socle A ;
+   *     · M81 → filtre du socle rendu à plat, `A.vocals` refermée, `B.vocals` rouverte (climax) ;
+   *     · M97 → `B.vocals` coupée et Vocal Pocket relâché (outro instrumentale bornée).
+   */
+  private async startVocalCameoMashup(): Promise<void> {
+    const g = this.deckA;
+    const v = this.deckB;
+    const bpmMaster = this.effectiveBpmA || g.baseBpm || 112;
+    const plan: VocalCameoPlan = computeVocalCameoPlan({
+      bpmMaster,
+      bpmVocal: v.baseBpm || bpmMaster,
+      bedFirstDownbeatSeconds: g.firstDownbeatSeconds ?? undefined,
+      bedDurationSeconds: g.durationSeconds || 0,
+    });
+    this.setDeckPitch('A', 0);
+    this.setDeckPitch('B', Number(((plan.vocalPlaybackRate - 1) * 100).toFixed(2)));
+    const [pa, pb] = await Promise.all([this.prepareDeckPlayback('A'), this.prepareDeckPlayback('B')]);
+    const aAlreadyPlaying = g.transport === 'playing';
+    if (!aAlreadyPlaying) {
+      pa.seek(0);
+      this.setTransport('A', 'playing');
+      await pa.play();
+    }
+    // Pré-cue de la voix B au temps 1 de M9 (après 8 mesures d'intro instrumentale).
+    v.elapsedSeconds = plan.vocalEntrySeconds;
+    pb.seek(plan.vocalEntrySeconds);
+    this.setTransport('B', 'playing');
+    await pb.play();
+    this.mashupLaunchState = {
+      mode: 'playing',
+      instDeck: 'A',
+      vocalDeck: 'B',
+      targetEntrySeconds: plan.vocalEntrySeconds,
+      vocalStartSeconds: plan.vocalEntrySeconds,
+    };
+    if (this._mashupRaf) cancelAnimationFrame(this._mashupRaf);
+    let bridgeDone = false;
+    let climaxDone = false;
+    let outroDone = false;
+    let ducked = false;
+    const setDuck = (on: boolean) => {
+      if (on === ducked) return;
+      ducked = on;
+      this.getPlayer('A')?.setStemMidNotch(
+        'other',
+        plan.duckFreqHz,
+        on ? plan.duckGainDb : 0,
+        plan.duckQ
+      );
+    };
+    const tick = () => {
+      const t = this.deckA.elapsedSeconds ?? 0;
+      if (g.transport !== 'playing' || v.transport !== 'playing') {
+        this._mashupRaf = 0;
+        return; // stop propre (pause/stop utilisateur)
+      }
+      setDuck(plan.duckWindows.some((w) => t >= w.startSeconds && t < w.endSeconds));
+      if (!bridgeDone && t >= plan.bridgeSeconds) {
+        bridgeDone = true;
+        // Pont caméo : B se tait D'ABORD, A chante ENSUITE — zéro chevauchement de voix.
+        v.stemMutes.vocals = true;
+        this.applyStemMutes('B');
+        g.stemMutes.vocals = false;
+        g.stemGains.vocals = 1;
+        this.applyStemMutes('A');
+        // ALC-393 : le socle s'éclaircit sous la voix caméo (passe-haut 260 Hz, rampe 2 temps).
+        this.applyDeckArrangementFilter('A', plan.bridgeBedFilter);
+      }
+      if (!climaxDone && t >= plan.climaxResumeSeconds) {
+        climaxDone = true;
+        this.applyDeckArrangementFilter('A', plan.climaxBedFilter);
+        g.stemMutes.vocals = true;
+        this.applyStemMutes('A');
+        v.stemMutes.vocals = false;
+        v.stemGains.vocals = 1;
+        this.applyStemMutes('B');
+      }
+      if (!outroDone && t >= plan.outroStartSeconds) {
+        outroDone = true;
+        v.stemMutes.vocals = true; // outro instrumentale
+        this.applyStemMutes('B');
+        this.applyDeckArrangementFilter('A'); // socle rendu à plat
+        setDuck(false);
+      }
+      if (t < plan.outroEndSeconds) {
+        this._mashupRaf = requestAnimationFrame(tick);
+      } else {
+        this._mashupRaf = 0;
+      }
+    };
+    this._mashupRaf = requestAnimationFrame(tick);
   }
 
   /** ALC-282 : désigne la platine SOCLE RYTHMIQUE d'un Genre-Flip (Hip-Hop/Boom-Bap). */
@@ -3656,9 +6050,36 @@ firstDownbeatSeconds: null, // ALC-253-1
     this._vocalSoloPrior = null;
   }
 
+  /**
+   * ALC-475 — CORRIGER LE TEMPO D'UNE PARTITION QUI CONTREDIT LA MESURE.
+   *
+   * Une partition peut porter un tempo qui n'est pas celui du fichier qu'elle fait jouer : c'est l'état
+   * relevé le 22 déc. 11h23, où `masterBpm` valait 82 (le tempo de la platine B) pendant que la platine A
+   * joue 122,4 BPM. La grille, les durées de clip, les repères et la tête de lecture en découlaient tous
+   * — d'où un décalage qui grandit à chaque mesure.
+   *
+   * Les MESURES de la partition ne changent pas (une mesure reste une mesure) : seul le tempo change, et
+   * les secondes sont recalculées par les consommateurs à partir de lui. Aucune autre écriture ici.
+   */
+  corrigerTempoPartition(bpm: number): void {
+    const s = this.activeArrangementScore;
+    if (!s || !(bpm > 0) || Math.round(s.masterBpm ?? 0) === Math.round(bpm)) return;
+    this.activeArrangementScore = { ...s, masterBpm: Math.round(bpm) };
+  }
+
   toggleStemMute(id: DeckId, stem: StemName) {
     if (this.arrangementScorePlaying) this.stopArrangementScore(); // ALC-269 : le DJ reprend la main
+    // ALC-505 : ce clic est un VETO manuel — les automates de sections ne le rouvriront plus.
+    this.noterMuteManuel(id, stem, !(id === 'A' ? this.deckA : this.deckB).stemMutes[stem]);
     if (stem === 'vocals') this.releaseManualVocalLock(); // ALC-338 : geste manuel explicite sur la voix
+    /**
+     * ALC-473 : LE DERNIER GESTE GAGNE. Deux couches pouvaient rouvrir un registre que l'utilisateur
+     * venait de couper — le verrou vocal (traité juste au-dessus) et l'override DJ posé par une
+     * alternance/un relais. Un clic sur M est une décision explicite : elle les lève tous les deux.
+     */
+    if (this._djStemOverride[id]?.[stem]) {
+      this._djStemOverride[id] = { ...this._djStemOverride[id], [stem]: false };
+    }
     const d = this.getDeck(id);
     d.stemMutes[stem] = !d.stemMutes[stem];
     // ALC-322 : le geste du DJ PRIME sur l'orchestration — un stem qu'il vient de couper n'est jamais
@@ -3819,10 +6240,45 @@ firstDownbeatSeconds: null, // ALC-253-1
     return { ok: true, error: null };
   }
 
+  /**
+   * ALC-414 — GARDE-FOU DE DERNIER RECOURS du verrou « zéro chevauchement vocal » : si un repère
+   * demande `vocals` sur les DEUX platines (partition ancienne, partition éditée à la main, JSON
+   * forgé), la voix est retirée de la platine qui ne chantait pas au repère précédent — elle reste sur
+   * la platine qui tenait déjà la parole, à défaut sur la platine vocale historique (B). Le veto est
+   * écrit dans `_arrangementMutes` (l'autorité du repère) pour que le ruban et le moteur lisent la
+   * même vérité. Rend `true` quand une voix a été retirée.
+   */
+  private enforceSingleVocalDeck(
+    state: ArrangementResolvedState,
+    voiceDeckBefore: DeckId | null,
+    rampMs = 0
+  ): boolean {
+    if (!state.stemsA.includes('vocals') || !state.stemsB.includes('vocals')) return false;
+    const keep: DeckId = voiceDeckBefore === 'A' ? 'A' : 'B';
+    const drop: DeckId = keep === 'A' ? 'B' : 'A';
+    this._arrangementMutes[drop] = { ...(this._arrangementMutes[drop] ?? {}), vocals: true };
+    this.getDeck(drop).stemMutes.vocals = true;
+    this.applyStemMutes(drop, rampMs > 0 ? rampMs : 15);
+    this.traceArrangement(
+      'chevauchement vocal',
+      `repère demandant les deux voix — voix retirée de ${drop}, tenue par ${keep}`
+    );
+    return true;
+  }
+
   /** Applique les stems (mutes) d'un état résolu aux deux platines + filtres du repère. */
   private applyArrangementStems(state: ArrangementResolvedState, rampMs = 0) {
+    // ALC-414 : platine qui chantait au repère PRÉCÉDENT — sert de continuité si un repère demande
+    // les deux voix (partition ancienne ou éditée à la main). Lus AVANT l'écriture des repères.
+    const voiceDeckBefore: DeckId | null =
+      this._arrangementMutes.A?.vocals === false
+        ? 'A'
+        : this._arrangementMutes.B?.vocals === false
+          ? 'B'
+          : null;
     this.applyDeckArrangementMutes('A', state.stemsA, rampMs);
     this.applyDeckArrangementMutes('B', state.stemsB, rampMs);
+    this.enforceSingleVocalDeck(state, voiceDeckBefore, rampMs);
     const c = state.cue;
     if (c) {
       // ALC-294 : filtres du repère — source canonique = parseur `stemMix` (none/hpf/lpf + rampBeats).
@@ -3872,6 +6328,59 @@ firstDownbeatSeconds: null, // ALC-253-1
     for (const id of ['A', 'B'] as DeckId[]) this.getPlayer(id)?.setVocalPocket(vocalsActive, depth);
   }
 
+  /** ALC-408 : profil *Auto-Match Vocal* appliqué (télémétrie / tests) — `null` hors mashup. */
+  vocalMatchProfile = $state<VocalMatchProfile | null>(null);
+  /** ALC-408 : clé `inst>voc` du dernier profil calculé — les enveloppes d'une piste ne changent pas. */
+  private _vocalMatchKey: string | null = null;
+
+  /**
+   * ALC-408 — *Auto-Match Vocal* (inspiré de Matchering / UVR6) : cale la voix secondaire sur
+   * l'équilibre RÉEL du lit instrumental porteur (`drums + bass + other`) — trim de niveau borné,
+   * brillance 3,2 kHz et chaleur 250 Hz, calculés par la loi pure `computeVocalMatchProfile`.
+   *
+   * Actif uniquement pendant l'exécution d'une partition ou d'un Auto-Mashup (jamais sur la simple
+   * lecture d'une piste) ; la platine porteuse reste au neutre strict. Le profil ne touche NI au mute
+   * NI au fader du DJ (nœuds dédiés du `Player`) et n'est recalculé que si la PAIRE change.
+   */
+  private refreshVocalMatch() {
+    const inMashup = this.arrangementScorePlaying || this.mashupLaunchState.mode === 'playing';
+    const bedStems: StemName[] = ['drums', 'bass', 'other'];
+    const vocalDecks = (['A', 'B'] as DeckId[]).filter((id) => !this.getDeck(id).stemMutes.vocals);
+    const instDecks = (['A', 'B'] as DeckId[]).filter((id) =>
+      bedStems.some((s) => !this.getDeck(id).stemMutes[s])
+    );
+    if (!inMashup || vocalDecks.length !== 1 || instDecks.length !== 1 || vocalDecks[0] === instDecks[0]) {
+      this.resetVocalMatch();
+      return;
+    }
+    const voc = vocalDecks[0];
+    const inst = instDecks[0];
+    const pv = this.getPlayer(voc);
+    const pi = this.getPlayer(inst);
+    if (!pv || !pi) {
+      this.resetVocalMatch();
+      return;
+    }
+    pi.resetVocalMatch(); // la platine porteuse ne reçoit jamais le profil
+    const key = `${inst}>${voc}`;
+    if (this._vocalMatchKey === key) return; // paire inchangée → profil déjà posé
+    const profile = computeVocalMatchProfile(
+      bedStems.map((s) => pi.stemEnvelope(s)),
+      pv.stemEnvelope('vocals')
+    );
+    pv.setVocalMatch(profile);
+    this._vocalMatchKey = key;
+    this.vocalMatchProfile = { ...profile };
+  }
+
+  /** ALC-408 : retrait du profil *Auto-Match Vocal* sur les DEUX platines (retour au neutre exact). */
+  resetVocalMatch() {
+    if (this._vocalMatchKey === null && this.vocalMatchProfile === null) return;
+    for (const id of ['A', 'B'] as DeckId[]) this.getPlayer(id)?.resetVocalMatch();
+    this._vocalMatchKey = null;
+    this.vocalMatchProfile = null;
+  }
+
   /**
    * ALC-321 : applique (ou relâche) le ducking contextuel du stem `other` d'une platine.
    * Adoucissement doux `rampMs` (120 ms par défaut) — `gain` est borné à [0,01 ; 1] et n'est JAMAIS 0.
@@ -3915,6 +6424,12 @@ firstDownbeatSeconds: null, // ALC-253-1
     highPassHz: number | null = null,
     allowZero = false
   ) {
+    // ALC-414 — VERROU DUR « ZÉRO CHEVAUCHEMENT VOCAL » : sur une partition, la VOIX d'une platine que
+    // le repère courant montre coupée n'est JAMAIS rouverte par un automate — ni l'écho vocal, ni
+    // l'alternance, ni un complément de respiration. C'était la porte par laquelle deux voix se
+    // superposaient malgré `_arrangementMutes`. Le veto ne fait que couper : une ouverture refusée
+    // laisse l'état du repère intact (aucune écriture, aucun retour d'état).
+    if (gain != null && stem === 'vocals' && this.arrangementCut(id, 'vocals')) return false;
     const cur = this._stemModifiers[id]?.[stem];
     const want =
       gain == null
@@ -4019,6 +6534,7 @@ firstDownbeatSeconds: null, // ALC-253-1
       this.getPlayer(id)?.setGlueReverbWet(reset.reverbWet);
       this.getPlayer(id)?.setVocalPocket(false);
       this.getPlayer(id)?.clearVocalEchoProfile();
+      this.getPlayer(id)?.resetVocalMatch(); // ALC-408 : le profil Auto-Match ne survit pas à la séquence
     }
     // ALC-328 : le lissage vocal est relâché (retour au nominal strict) et le mode de repli remis à
     // `aligned` — aucune modulation de séquence ne survit à la fin de lecture.
@@ -4055,6 +6571,8 @@ firstDownbeatSeconds: null, // ALC-253-1
       ? projectCueStemsForVocalOnly(stems)
       : stems;
     const want = arrangementStemMutes(effectiveStems);
+    // ALC-414 : l'entrée vocale est l'instant où le calage compte — mémorisé AVANT l'écriture.
+    const vocalWasMuted = this._arrangementMutes[id]?.vocals !== false;
     for (const s of STEM_NAMES) d.stemMutes[s] = want[s];
     // ALC-368 : le repère devient l'AUTORITÉ des gains — mémorisé ici et appliqué EN DERNIER dans
     // `applyStemMutes`, pour qu'aucun automate (alternance, relais vocal, preset, override DJ) ne
@@ -4066,6 +6584,14 @@ firstDownbeatSeconds: null, // ALC-253-1
     // être sèche (`effectiveStemRampMs`) — c'était la porte par laquelle une rampe 0 arrivait en plein
     // morceau (fin de partition, reprise après auto-stop) et s'entendait comme une micro-coupure.
     this.applyStemMutes(id, effectiveStemRampMs(rampMs, d.transport === 'playing')); // + refreshVocalPocket (voix active → pocket 2 kHz)
+    // ALC-414 : sur une entrée vocale (muette → active) en pleine lecture, la tête de lecture est
+    // recalée sur un vrai début de phrase si elle tombait dans un silence ou au milieu d'une strophe.
+    if (want.vocals === false && vocalWasMuted) {
+      // ALC-421 : le diagnostic et la réparation encadrent le recalage — un bloc vocal annoncé par le
+      // rouleau doit être AUDIBLE après l'entrée (mode stems, `el.muted`, gain, porte de platine).
+      this.traceVocalRoute(id, 'entree-bloc-vocal');
+      if (!this.realignVocalEntryOnPhrase(id)) this.repairVocalRoute(id, 'entree-bloc-vocal');
+    }
   }
 
   /**
@@ -4073,10 +6599,37 @@ firstDownbeatSeconds: null, // ALC-253-1
    * ALC-342 : `rewind = true` enchaîne sur la remise à zéro (`rewindArrangementToStart`) — c'est la
    * seule porte, donc aucun appelant existant (gestes DJ, crossfader, fin de morceau) n'est modifié.
    */
+  /**
+   * ALC-428 — Clôture d'une partition : fondu de sortie sur les DEUX platines, fin d'enregistrement
+   * APRÈS le fondu (jamais l'écran d'arrêt capturé), puis arrêt propre et état « terminée ». Idempotent :
+   * un double appel (fin de portée + transport déjà arrêté) ne déclenche qu'une seule clôture.
+   */
+  private beginArrangementEnding() {
+    if (this.arrangementEnding || !this.arrangementScorePlaying) return;
+    this.arrangementEnding = true;
+    for (const id of ['A', 'B'] as DeckId[]) this.getPlayer(id)?.fadeOutOutput(ARRANGEMENT_FADE_OUT_SEC);
+    const ms = Math.round(ARRANGEMENT_FADE_OUT_SEC * 1000) + 80;
+    if (this._arrEndTimer !== undefined) window.clearTimeout(this._arrEndTimer);
+    this._arrEndTimer = window.setTimeout(() => {
+      this._arrEndTimer = undefined;
+      // 1) l'enregistrement s'arrête en dernier son audible, pas sur la coupure qui suit ;
+      if (this.isRecordingMashup) void this.stopAndSaveMashupRecording();
+      // 2) puis la partition se range (bypass neutre, veto relâché, EQ restauré).
+      this.stopArrangementScore();
+      this.arrangementEnding = false;
+      this.partitionEnded = true;
+    }, ms);
+  }
+
   stopArrangementScore(rewind = false) {
     // ALC-315 : toute annulation invalide un lancement en vol (jeton) et relâche l'état transitoire —
     //    le clic d'annulation pendant « Démarrage… » est donc immédiat, jamais ignoré.
     this._arrLaunchGen++;
+    if (this._arrEndTimer !== undefined) {
+      window.clearTimeout(this._arrEndTimer);
+      this._arrEndTimer = undefined;
+    }
+    this.arrangementEnding = false;
     this._pausedScore = null;
     if (this.startingArrangement) taskProgressStore.endTask('executer-partition');
     this.startingArrangement = false;
@@ -4091,6 +6644,8 @@ firstDownbeatSeconds: null, // ALC-253-1
     }
     // ALC-312 : fin de partition → le *Vocal Pocket* relâche (retour à 0 dB à 2 kHz).
     for (const id of ['A', 'B'] as DeckId[]) this.getPlayer(id)?.setVocalPocket(false);
+    // ALC-408 : et le profil *Auto-Match Vocal* est retiré (neutre strict sur les deux platines).
+    this.resetVocalMatch();
     this.arrangementScorePlaying = false;
     this._arrAppliedKey = '';
     // ALC-368 : fin de partition → le veto du repère est LÂCHÉ (le DJ retrouve ses quatre stems).
@@ -4172,6 +6727,80 @@ firstDownbeatSeconds: null, // ALC-253-1
   }
 
   /**
+   * ALC-435 : ÉTAT du transport Mashup — une seule autorité pour la barre de transport de la vue
+   * Beatgrid / Mashup, donc une seule couleur d'état possible (charte Venezia 1889) :
+   * `playing` (LED verte #3fb58a) dès qu'une platine joue, `paused` (LED ambre #c9a24a) si une platine
+   * est en pause ou si une partition attend sa reprise, `stopped` (LED grise #6b6152) sinon.
+   */
+  mashupTransportState = $derived<'playing' | 'paused' | 'stopped'>(
+    this.deckA.transport === 'playing' || this.deckB.transport === 'playing'
+      ? 'playing'
+      : this.deckA.transport === 'paused' || this.deckB.transport === 'paused' || this._pausedScore !== null
+        ? 'paused'
+        : 'stopped'
+  );
+
+  /**
+   * ALC-435 : ▶ LECTURE / ❚❚ PAUSE — la touche UNIQUE de transport du mashup (vue Beatgrid / Mashup).
+   *
+   * - Partition chargée : le chemin unique de la partition (`toggleArrangementPlayback`) est emprunté
+   *   tel quel — la reprise repart du repère mémorisé (`_pausedScore`), jamais de M1.
+   * - Platines libres : au moins une platine joue → `pauseMashupLaunch()` coupe les deux flux et pose
+   *   les transports à `'paused'` **sans toucher aux positions** (aucun `$effect` ne relance : rien
+   *   n'est remis à zéro, la tête de lecture reste où le son s'est arrêté) ; sinon `launchSimultaneous()`
+   *   pré-charge les stems des deux platines puis repart de `deck.elapsedSeconds` — donc de la position
+   *   mise en pause, ou de M1 après un arrêt.
+   *
+   * Renvoie l'état atteint : `'playing'` ou `'paused'`.
+   */
+  async toggleMashupPlayPause(): Promise<'playing' | 'paused'> {
+    if (
+      this.activeArrangementScore &&
+      (this.arrangementScorePlaying || this.startingArrangement || this._pausedScore !== null)
+    ) {
+      this.toggleArrangementPlayback();
+      return this.arrangementScorePlaying ? 'playing' : 'paused';
+    }
+    if (this.mashupTransportState === 'playing') {
+      this.pauseMashupLaunch();
+      return 'paused';
+    }
+    await this.launchSimultaneous();
+    return 'playing';
+  }
+
+  /**
+   * ALC-435 : ■ ARRÊT — coupe TOUT le son et ramène le mashup sur M1 / 00:00.
+   *
+   * Partition chargée : `stopAndRewindToM1()` (chemin unique ALC-342) — la partition RESTE chargée,
+   * les stems sélectionnés et les mutes du DJ sont conservés, seuls le veto du repère et les filtres
+   * d'arrangement sont levés ; le prochain LECTURE réapplique l'état de la 1re section.
+   * Platines libres : `stopDeck()` sur A et B (arrêt MATÉRIEL : sources WebAudio coupées, `_playGen`
+   * incrémenté, stems déconnectés) puis têtes de lecture sur `0` — aucune partition, aucun stem et
+   * aucun réglage n'est effacé.
+   * Dans les deux cas le chrono global du mix repart de `0`.
+   */
+  stopMashupToZero() {
+    if (this.activeArrangementScore) {
+      this.stopAndRewindToM1();
+      this.resetGlobalMixClock();
+      return;
+    }
+    for (const id of ['A', 'B'] as DeckId[]) {
+      this.stopDeck(id);
+      this.getPlayer(id)?.seek(0);
+    }
+    this.resetGlobalMixClock();
+    this.mashupLaunchState = {
+      mode: 'idle',
+      instDeck: 'A',
+      vocalDeck: 'B',
+      targetEntrySeconds: null,
+      vocalStartSeconds: null,
+    };
+  }
+
+  /**
    * ALC-317 : trace visible du chemin de lancement — pousse une ligne dans l'anneau réactif ET la
    * journalise (`[ARR-LAUNCH]` / `[ARR-LAUNCH-ERR]`). Un clic sur ▶ Écouter la partition produit donc
    * TOUJOURS au moins une ligne observable, même si le chemin s'arrête tout de suite.
@@ -4223,6 +6852,7 @@ firstDownbeatSeconds: null, // ALC-253-1
     this.arrangementArchetype = null;
     this.arrangementCreativeConcept = null;
     this.arrangementCurrentCueLabel = null;
+    this._arrangementDeckEmpty = { A: false, B: false };
     this.arrangementError = null;
     this.arrangementWarning = null; // ALC-313 : l'avertissement de tempo appartient à l'exécution courante
     this.arrangementBarNow = null; // ALC-343 : plus de partition → l'affichage retombe sur l'axe platine
@@ -4232,6 +6862,25 @@ firstDownbeatSeconds: null, // ALC-253-1
   }
 
   /** Crossfader piloté par le DJ — toute intervention manuelle arrête l'orchestration. */
+  /** ALC-452 : l'échantillon décodé d'un registre, pour le rendu hors-ligne. `null` = non décodé. */
+  deckStemBuffer(deck: DeckId, stem: StemName): AudioBuffer | null {
+    return this.getPlayer(deck)?.stemBuffer(stem) ?? null;
+  }
+
+  /**
+   * ALC-451 : le RMS MESURÉ d'un stem, sur une fenêtre de la SOURCE — c'est la mesure du moteur (crête
+   * réelle), pas une estimation. Rend `null` quand la platine n'est pas préparée : l'appelant doit alors
+   * le DIRE, jamais combler le vide par un zéro.
+   */
+  stemRmsForEdit(deck: DeckId, stem: StemName, t0 = 0, t1 = 0): number | null {
+    // La durée de référence est celle de la PLATINE (l'état du store), pas du lecteur : c'est la même
+    // source que celle dont l'éditeur dispose, et elle ne dépend pas de l'existence d'un Player.
+    const duree = (deck === 'A' ? this.deckA : this.deckB).durationSeconds || 0;
+    const fin = t1 > t0 ? t1 : duree;
+    if (!(fin > t0)) return null;
+    return this.getPlayer(deck)?.stemRms(stem, t0, fin) ?? null;
+  }
+
   setCrossfader(value: number) {
     if (this.arrangementScorePlaying) this.stopArrangementScore();
     this.crossfader = Math.max(0, Math.min(100, Number.isFinite(value) ? value : 50));
@@ -4361,12 +7010,28 @@ firstDownbeatSeconds: null, // ALC-253-1
       // ALC-373 : ratio de lecture RÉEL de la platine maître (pitch compris) — il entre dans l'axe.
       // ALC-373 : ratio RÉELLEMENT appliqué au média (`Player.setPlaybackRate` reçoit ce même pitch) —
       // `effectiveBpm` porte d'autres notions (analyse, grille) et ne doit pas entrer dans ce calcul.
+      // ALC-428 : une nouvelle partition n'est plus « terminée » — l'état de fin appartient au passé.
+      this.partitionEnded = false;
+      // ALC-426 : les valeurs AFFICHÉES se figent sur ce qui va sonner (tempo maître et facteur d'octave
+      // de chaque platine) — l'analyseur peut encore bouger, l'afficheur ne saute plus.
+      this._arrLockedBpmA = this.effectiveBpmA || target;
+      this._arrLockedBpmB = this.effectiveBpmB || target;
+      this._arrLockedOctaveB = this.bpmOctaveB?.octaveFactor ?? 1;
       this._arrRateA = normalizePlaybackRate(1 + (Number.isFinite(dA.pitchPercent) ? dA.pitchPercent : 0) / 100);
+      // ALC-425 : même loi pour B — sans elle, la courbe, la couche « Phrase & Souffle » et le compteur
+      // de B avançaient au rythme du fichier de la platine A.
+      this._arrRateB = normalizePlaybackRate(1 + (Number.isFinite(dB.pitchPercent) ? dB.pitchPercent : 0) / 100);
       // Référence du bar 1 de la timeline pour la boucle de suivi (inchangée : bar 1 = origine du score).
       this._arrDownbeatA = posA - (startA - 1) * this._arrAxisBarSec;
       // ALC-372 : même référence pour B — c'est elle que lit la courbe du rouleau.
       // Même loi d'axe que `arrangementBarNow`, pour que la courbe et la grille coïncident.
-      this._arrDownbeatB = posB - (startA - 1) * this._arrAxisBarSec;
+      // ALC-425 : l'ancre de B se normalise avec les secondes par mesure de la PLATINE B — mêmes unités
+      // que la conversion inverse (`deckScoreBarAtSourceSeconds`), donc un aller-retour exact.
+      this._arrDownbeatB = deckSourceAnchorForBar(
+        posB,
+        startA,
+        deckFileBarSeconds(this._arrMasterBpm, this._arrRateB)
+      );
       // ALC-342 : ancres de retour « ARRÊT M1 » — les positions de départ réelles de CETTE partition.
       this.arrangementStartPosA = posA;
       this.arrangementStartPosB = posB;
@@ -4473,6 +7138,7 @@ firstDownbeatSeconds: null, // ALC-253-1
             ? Math.round(score.crossfader * 100)
             : 50;
       this.arrangementCurrentCueLabel = initState.cue?.label ?? null;
+      this._arrangementDeckEmpty = { A: initState.stemsA.length === 0, B: initState.stemsB.length === 0 };
 
       this.setTransport('A', 'playing');
       this.traceArrangement('launch:lecture', 'transports A/B posés — appel de play() sur les deux platines');
@@ -4575,6 +7241,21 @@ firstDownbeatSeconds: null, // ALC-253-1
     const cue = this.arrangementCurrentCue;
     const v = id === 'A' ? (cue?.gainA ?? score.gainA) : (cue?.gainB ?? score.gainB);
     return typeof v === 'number' && Number.isFinite(v) ? v : 0;
+  }
+
+  /**
+   * ALC-367-10 : LA PARTITION LAISSE-T-ELLE PASSER CETTE PLATINE, à l'instant ? C'est la MÊME vérité que
+   * les puces « PARTITION : … » (repère courant → `deckA`/`deckB` vides = platine coupée) et que le tick
+   * qui pose les gains de stems. Sans partition en lecture, la platine joue librement (true).
+   * Sert au galvanomètre : une platine coupée doit retomber au repos, pas afficher son RMS.
+   */
+  arrangementDeckIsAudible(id: DeckId): boolean {
+    if (this.arrangementScorePlaying !== true) return true;
+    // ALC-367-10 : en partition, une platine que le repère VIDE ne produit aucun son — la mesure du
+    // galvanomètre porte, elle, le RMS de la SOURCE et resterait haute quand le bloc est muet. On lit
+    // donc l'état publié par la trame (`_arrangementDeckEmpty`, écrit en même temps que le libellé de la
+    // puce de rôle) : l'aiguille ne peut plus contredire ce que la puce annonce.
+    return !this._arrangementDeckEmpty[id];
   }
 
   /**
@@ -4730,6 +7411,25 @@ firstDownbeatSeconds: null, // ALC-253-1
     return this.arrangementScorePlaying === true && this._arrangementMutes[deck]?.[stem] === true;
   }
 
+  /**
+   * ALC-489 : republie l'état du montage à la position courante.
+   *
+   * Appelé par l'atelier de Wave Studio sur APPLIQUER : le retour vers la vue de lecture ne doit pas
+   * laisser un montage AFFICHÉ mais non APPLIQUÉ (c'est ce qui produisait `clipWindows.actives: 0`
+   * après un aller-retour). Même chemin que le tick d'arrangement — donc aucune divergence possible.
+   * Idempotent : un tick suivant recalcule exactement le même état.
+   */
+  republierMontage(): boolean {
+    const score = this.activeArrangementScore;
+    if (!score) return false;
+    const barDur = this._arrAxisBarSec;
+    const posA = this.syncArrangementClock();
+    const state = this.applyArrangementStateAtPosition(score, posA, barDur);
+    this._arrangementDeckEmpty = { A: state.stemsA.length === 0, B: state.stemsB.length === 0 };
+    this._applyArrangementDuck();
+    return true;
+  }
+
   private arrangementTick() {
     if (!this.arrangementScorePlaying || !this.activeArrangementScore) {
       this.stopArrangementScore();
@@ -4751,11 +7451,17 @@ firstDownbeatSeconds: null, // ALC-253-1
     // des vocals sur les occurrences répétées (A puis B) ; la rampe garantit un fondu croisé.
     this.tickSequenceVocalDouble(bar);
     this.arrangementCurrentCueLabel = state.cue?.label ?? null;
+    this._arrangementDeckEmpty = { A: state.stemsA.length === 0, B: state.stemsB.length === 0 };
     this._applyArrangementDuck();
 
-    // Auto-stop quand plus rien ne joue (fin de morceau / intervention transport).
-    if (this.deckA.transport !== 'playing' && this.deckB.transport !== 'playing') {
-      this.stopArrangementScore();
+    // ALC-428 : la fin ne coupe plus le son — elle OUVRE LA CLÔTURE (fondu puis arrêt rangé). La loi
+    // pure décide du terme (portée dépassée ou plus aucune platine en lecture) ; la clôture est
+    // idempotente, donc un tick suivant ne la redéclenche pas.
+    const playingDecks = (this.deckA.transport === 'playing' ? 1 : 0) + (this.deckB.transport === 'playing' ? 1 : 0);
+    const cues = score.timeline;
+    const lastCueBar = cues.length ? Math.round(cues[cues.length - 1]!.bar) : 1;
+    if (arrangementHasReachedEnd({ bar, axisBars: lastCueBar, playingDecks, graceBars: ARRANGEMENT_END_GRACE_BARS })) {
+      this.beginArrangementEnding();
       return;
     }
     this._arrangementRaf = requestAnimationFrame(() => this.arrangementTick());
@@ -4909,6 +7615,9 @@ firstDownbeatSeconds: null, // ALC-253-1
     const p = this.getPlayer(id);
     p?.stop(); // coupe stems + mono, invalide toute lecture en vol (génération + verrou).
     p?.disposeStems(); // libère GainNode / EQ / buffers stems.
+    // ALC-433 : plus d'enveloppe → plus de phrase. La détection republie une liste VIDE (aucun
+    // segment périmé ne peut rester affiché, ni veto une voix sur une piste éjectée).
+    this.deriveVocalSegments(id);
     p?.setStemMode(false); // retour propre au mono pur (unmute + reconnexion srcNode).
     p?.clearSource(); // révoque l'URL blob + vide src mono.
     deck.transport = 'stopped';

@@ -1,10 +1,11 @@
 {
   "name": "alchemix-ii",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "type": "module",
   "description": "Console de mixage harmonique DJ propulsée par Tauri 2, Rust ONNX et Svelte 5.",
   "scripts": {
+    "predev": "node scripts/free-dev-port.mjs",
     "dev": "vite dev --port 1420 --strictPort",
     "build": "vite build",
     "preview": "vite preview",

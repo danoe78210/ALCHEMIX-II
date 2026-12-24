@@ -1,0 +1,83 @@
+{
+  "version": "1.0",
+  "title": "Jazz-Funk Brass-Showcase × Pop-Rock 80s (Walk Like an Egyptian — 1B)",
+  "archetype": "jazzfunk-brass-pop-groove",
+  "creativeConcept": "Poser un groove jazz-funk organique (A) en 8 mesures, dérouler les couplets pop-rock (B) sur un espace médium dégagé, ponctuer chaque cycle par des breaks cuivres/flûte de 8 mesures sans voix, puis conclure par un double refrain climax et une outro jam resserrée à 16 mesures.",
+  "masterBpm": 103.5,
+  "crossfader": 0.5,
+  "deckA": {
+    "role": "rhythmic-bed",
+    "startBar": 1
+  },
+  "deckB": {
+    "role": "vocal-lead",
+    "entryBar": 9,
+    "sourceStartBar": 1
+  },
+  "eq": {
+    "duckTarget": "A.other",
+    "duckFreqHz": 2200,
+    "duckGainDb": -3.5,
+    "duckQ": 1.3,
+    "hpfHz": 120
+  },
+  "timeline": [
+    {
+      "bar": 1,
+      "action": "STEMS",
+      "deckA": ["drums", "bass"],
+      "deckB": [],
+      "label": "Intro Percussive & Basse Funk 1B (4 mes)"
+    },
+    {
+      "bar": 5,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": [],
+      "label": "Entrée Rhodes & Cuivres (4 mes)"
+    },
+    {
+      "bar": 9,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "label": "Couplet 1 & Refrain 1 — Voix B sur Groove Épuré (16 mes)"
+    },
+    {
+      "bar": 25,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": [],
+      "label": "Interlude Flûte & Cuivres sans Voix (8 mes)"
+    },
+    {
+      "bar": 33,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "label": "Couplet 2 & Refrain 2 — Voix B & Chœurs (16 mes)"
+    },
+    {
+      "bar": 49,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": [],
+      "label": "Break Saxophone & Fanfare Cuivres (8 mes)"
+    },
+    {
+      "bar": 57,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "label": "Couplet 3 & Double Refrain Climax Cuivré (24 mes)"
+    },
+    {
+      "bar": 81,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": [],
+      "filterA": { "type": "lpf", "freqHz": 1400, "rampBeats": 16 },
+      "label": "Outro Jam Cuivres Resserrée (16 mes)"
+    }
+  ]
+}

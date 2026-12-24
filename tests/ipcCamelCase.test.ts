@@ -14,6 +14,7 @@ import {
   generateChefArrangementScore,
   suggestCreativeMashups,
   libraryIpc,
+  type VocalSpan,
 } from '$lib/ipc/client';
 // ALC-294 : parseur canonique des partitions d'arrangement (types + champs enrichis optionnels).
 import { parseAndValidateArrangementScore } from '$lib/audio/stemMix';
@@ -191,6 +192,55 @@ test('generateChefArrangementScore → barEnergyMap optionnel ABSENT (rétrocomp
   assert.equal('barEnergyMap' in (args.deckBMeta as object), false);
 });
 
+// ── ALC-412 : vocalSpans (plages chantées réelles) + title / artist — champs optionnels camelCase ──
+
+test('generateChefArrangementScore → vocalSpans + title / artist PRÉSENTS (transmis tels quels, camelCase, entiers)', async () => {
+  const vocalSpans = [
+    { startBar: 1, endBar: 8 },
+    { startBar: 17, endBar: 24 },
+  ];
+  const deckA = {
+    bpm: 89.6,
+    camelotKey: '8A',
+    genre: 'new wave',
+    title: 'Never Let Me Down Again',
+    artist: 'Depeche Mode',
+    vocalSpans,
+  };
+  const deckB = { bpm: 91.6, camelotKey: '11B', genre: 'punk', vocalSpans: [{ startBar: 9, endBar: 16 }] };
+  __setInvoke(async () => '{}');
+  await generateChefArrangementScore(deckA, deckB);
+
+  const { command, args } = lastCall();
+  assert.equal(command, 'generate_chef_arrangement_score');
+  assertNoSnakeKeys(args);
+  assert.strictEqual((args.deckAMeta as { vocalSpans: unknown }).vocalSpans, vocalSpans);
+  assert.equal((args.deckAMeta as { title: string }).title, 'Never Let Me Down Again');
+  assert.equal((args.deckAMeta as { artist: string }).artist, 'Depeche Mode');
+  // Mesures ENTIÈRES >= 1 : le contrat Rust (`u32`) refuse un flottant ou une mesure 0.
+  for (const deck of [args.deckAMeta, args.deckBMeta] as { vocalSpans: VocalSpan[] }[]) {
+    for (const s of deck.vocalSpans) {
+      assert.ok(Number.isInteger(s.startBar) && s.startBar >= 1, `startBar: ${s.startBar}`);
+      assert.ok(Number.isInteger(s.endBar) && s.endBar >= s.startBar, `endBar: ${s.endBar}`);
+    }
+  }
+});
+
+test('generateChefArrangementScore → vocalSpans / title / artist ABSENTS (rétrocompatibilité totale)', async () => {
+  const deckA = { bpm: 128, camelotKey: '8A', genre: 'house' };
+  const deckB = { bpm: 120, camelotKey: '7A', genre: 'disco' };
+  __setInvoke(async () => '{}');
+  await generateChefArrangementScore(deckA, deckB);
+
+  const { args } = lastCall();
+  assertNoSnakeKeys(args);
+  for (const deck of [args.deckAMeta, args.deckBMeta] as object[]) {
+    assert.equal('vocalSpans' in deck, false, 'vocalSpans optionnel');
+    assert.equal('title' in deck, false, 'title optionnel');
+    assert.equal('artist' in deck, false, 'artist optionnel');
+  }
+});
+
 test('partition → archetype / creativeConcept / filterA / filterB PRÉSENTS (none/hpf/lpf + rampBeats conservés)', () => {
   const json = JSON.stringify({
     version: '1.0',
@@ -239,4 +289,52 @@ test('partition → filtre lpf/hpf SANS rampBeats inchangé (rétrocompatibilit�
   if (!r.ok) return;
   assert.deepEqual(r.score.timeline[0].filterA, { type: 'lpf', freqHz: 900 });
   assert.equal('rampBeats' in (r.score.timeline[0].filterA as object), false);
+});
+
+// ── ALC-415 : Mode STUDIO — commandes du modèle vocal MDX-Net + caches Studio (camelCase strict) ──
+
+test('ALC-415 : audioIpc Mode STUDIO — statut, téléchargement, désinstallation et cache studio', async () => {
+  const { audioIpc } = await import('$lib/ipc/client');
+  __setInvoke(async (cmd: string) => {
+    if (cmd === 'get_mdx_vocal_status' || cmd === 'download_mdx_vocal_model' || cmd === 'uninstall_mdx_vocal_model') {
+      return { installed: true, modelPath: 'C:\models\mdx_vocal.onnx', modelSizeBytes: 66_800_000 };
+    }
+    return null;
+  });
+
+  const status = await audioIpc.getMdxVocalStatus();
+  let call = lastCall();
+  assert.equal(call.command, 'get_mdx_vocal_status');
+  assert.equal(status.installed, true);
+  assert.equal(status.modelSizeBytes, 66_800_000);
+  assert.equal('model_path' in (status as object), false, 'le statut est rendu en camelCase');
+
+  // ALC-415 : le client ne fait que TRANSMETTRE le canal — un objet `onmessage` suffit ici (aucun
+  // WebView dans les tests `node --test`).
+  type ProgressChannel = Parameters<typeof audioIpc.downloadMdxVocalModel>[0];
+  const ch = { onmessage: () => {} } as unknown as ProgressChannel;
+  const dl = await audioIpc.downloadMdxVocalModel(ch);
+  call = lastCall();
+  assert.equal(call.command, 'download_mdx_vocal_model');
+  assert.equal(call.args.onProgress, ch, 'le canal de progression est transmis tel quel');
+  assertNoSnakeKeys(call.args);
+  assert.equal(dl.installed, true);
+
+  await audioIpc.uninstallMdxVocalModel();
+  call = lastCall();
+  assert.equal(call.command, 'uninstall_mdx_vocal_model');
+  assert.equal(call.args, undefined, 'aucun argument attendu');
+
+  await audioIpc.checkCachedStemsStudio('C:\musique\titre.flac');
+  call = lastCall();
+  assert.equal(call.command, 'check_cached_stems_studio');
+  assert.deepEqual(call.args, { path: 'C:\musique\titre.flac' });
+
+  const ch2 = { onmessage: () => {} } as unknown as Parameters<typeof audioIpc.separateStemsStudio>[1];
+  await audioIpc.separateStemsStudio('C:\musique\titre.flac', ch2);
+  call = lastCall();
+  assert.equal(call.command, 'separate_stems_studio');
+  assert.equal(call.args.path, 'C:\musique\titre.flac');
+  assert.equal(call.args.onProgress, ch2);
+  assertNoSnakeKeys(call.args);
 });

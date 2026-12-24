@@ -60,7 +60,7 @@
 
   // ALC-206-1 / ALC-351 : raccourcis F1..F7 (ignorés en saisie texte — Librairie).
   const MODULE_BY_KEY: Record<string, CenterModuleId> = {
-    F1: 'camelot', F2: 'library', F3: 'organ', F4: 'beatgrid', F5: 'stems', F6: 'fx_rack', F7: 'live_mix',
+    F1: 'camelot', F2: 'library', F3: 'organ', F4: 'wave_studio', F5: 'stems', F6: 'fx_rack', F7: 'live_mix',
   };
   $effect(() => {
     const onKey = (e: KeyboardEvent) => {

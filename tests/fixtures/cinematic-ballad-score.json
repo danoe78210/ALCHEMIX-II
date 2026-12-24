@@ -1,0 +1,78 @@
+{
+  "version": "1.0",
+  "title": "Cinematic Ballad-to-Anthem Drop (Running Up That Hill — 5A)",
+  "archetype": "cinematic-ballad-anthem-drop",
+  "creativeConcept": "Ouvrir sur un thème piano/nappe nu (A.other), porter tout le premier couplet vocal (B) en apesanteur sans batterie, puis déclencher l'explosion rythmique au premier refrain, alterner respirations lyriques et montée climax avant une coupure nette sur une outro cinématique nue.",
+  "masterBpm": 108.0,
+  "crossfader": 0.5,
+  "deckA": {
+    "role": "rhythmic-bed",
+    "startBar": 1
+  },
+  "deckB": {
+    "role": "vocal-lead",
+    "entryBar": 9,
+    "sourceStartBar": 1
+  },
+  "eq": {
+    "duckTarget": "A.other",
+    "duckFreqHz": 1950,
+    "duckGainDb": -3.5,
+    "duckQ": 1.2,
+    "hpfHz": 115
+  },
+  "timeline": [
+    {
+      "bar": 1,
+      "action": "STEMS",
+      "deckA": ["other"],
+      "deckB": [],
+      "filterA": { "type": "lpf", "freqHz": 1500, "rampBeats": 16 },
+      "label": "Prologue Cinéma & Thème Piano 5A (8 mes)"
+    },
+    {
+      "bar": 9,
+      "action": "STEMS",
+      "deckA": ["other"],
+      "deckB": ["vocals"],
+      "filterA": { "type": "none", "freqHz": 16000, "rampBeats": 4 },
+      "label": "Couplet 1 en Apesanteur sans Batterie (12 mes)"
+    },
+    {
+      "bar": 21,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "label": "Drop Refrain 1 — Explosion Anthem (12 mes)"
+    },
+    {
+      "bar": 33,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": [],
+      "label": "Post-Refrain Lyrique / Instrumental (8 mes)"
+    },
+    {
+      "bar": 41,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "label": "Couplet 2 Pulsé & Refrain 2 (24 mes)"
+    },
+    {
+      "bar": 65,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "label": "Pont Climax & Refrain Final Apothéose (24 mes)"
+    },
+    {
+      "bar": 89,
+      "action": "STEMS",
+      "deckA": ["other"],
+      "deckB": [],
+      "filterA": { "type": "lpf", "freqHz": 950, "rampBeats": 16 },
+      "label": "Épilogue Cinéma Nu & Extinction (8 mes)"
+    }
+  ]
+}

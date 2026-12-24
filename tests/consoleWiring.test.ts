@@ -31,7 +31,7 @@ test('ALC-354 — exigence 1 : un seul texte par zone, en français', () => {
   assert.ok(TELEMETRY.includes('camelotLabelFromKey'), 'libellé de clé français fourni par harmony.ts');
   assert.ok(TELEMETRY.includes('UI_LABELS.telemetryCellBpm') && TELEMETRY.includes('UI_LABELS.telemetryCellCamelot') && TELEMETRY.includes('UI_LABELS.telemetryCellKey'), 'intitulés de cellule centralisés');
   // Le dictionnaire est FRANÇAIS et porte les libellés mesurés.
-  assert.equal(UI_LABELS.headerSync, 'SYNC CLOCK MAÎTRE');
+  assert.equal(UI_LABELS.headerSync, 'HORLOGE MAÎTRE'); // ALC-434-5 : plus un mot d'anglais dans l'en-tête
   // ALC-368 : vocabulaire unifié — un seul mot pour quitter, plus d'« EXTINCTION » ni de « POWER OFF ».
   assert.equal(UI_LABELS.headerPower, 'QUITTER');
   assert.equal(UI_LABELS.rollRegister, 'REGISTRES');
@@ -144,7 +144,8 @@ test('ALC-354 — exigence 4 : bandeau inférieur en blocs distincts et libellé
   // ALC-375 : le VOLUME d'une platine s'affiche en dB par la loi partagée — le nom n'est plus
   // répété (l'en-tête du bloc le porte) et le « % » a disparu de cette ligne. La BALANCE reste en %.
   assert.ok(CROSSFADER.includes('{volDbA}') && CROSSFADER.includes('{volDbB}'), 'volume en dB, sans répétition du nom');
-  assert.ok(CROSSFADER.includes("import { deckVolumeDbText } from '$lib/utils/consoleDisplay'"), 'loi partagée importée, jamais recomposée');
+  // ALC-516 : l'import porte aussi la loi « hors lecture » (écart muet quand rien ne joue).
+  assert.ok(CROSSFADER.includes("import { deckVolumeDbText, ecartHorsLecture, ECART_HORS_LECTURE_LABEL } from '$lib/utils/consoleDisplay'"), 'loi partagée importée, jamais recomposée');
   assert.ok(!CROSSFADER.includes('{UI_LABELS.mixDeckA} · {pctA} %'), 'plus de volume en % dans le bandeau');
   // ALC-364 : la seule valeur vivante dit l'ORDRE (A … / B …) — plus d'ambiguïté sur ce que le nombre décrit.
   assert.ok(CROSSFADER.includes('{UI_LABELS.mixBalance} · A {100 - value} / B {value}'), 'balance étiquetée, ordre A/B explicite');
@@ -196,7 +197,9 @@ test('ALC-355 — le bandeau corrigé est RÉELLEMENT rendu, et le tempo affich�
 // l'écran ET vert en test. Les composants listés ci-dessous sont des reliquats assumés (jamais
 // importés) ; tout NOUVEAU composant orphelin fait échouer ce test.
 test('ALC-355 — aucun composant orphelin hors reliquats listés', () => {
-  const LEGACY = new Set(['BrassKnob.svelte', 'BridgeSuggester.svelte', 'Deck.svelte', 'HarmonyHeatmap.svelte']);
+  // ALC-434-7 : `Deck.svelte` (jamais importé, surface 100 % anglaise) a été SUPPRIMÉ plutôt que
+  // conservé en reliquat — un fichier mort ne doit pas rester indéfiniment dans la liste.
+  const LEGACY = new Set(['BrassKnob.svelte', 'BridgeSuggester.svelte', 'HarmonyHeatmap.svelte']);
   const dir = fileURLToPath(new URL('../src/lib/components', import.meta.url));
   const src = fileURLToPath(new URL('../src', import.meta.url));
   const files: string[] = [];

@@ -4,14 +4,16 @@
   // Le Rouleau garde toute la hauteur restante ; plus de bandeau d'étapes ni de seconde rangée.
   // Aucune logique audio ni store n'est modifiée : on consomme les mêmes actions du store.
   import { mixerStore, type DeckId } from '$lib/stores/mixer.svelte';
+  // ALC-426 : score de risque musical (trois indicateurs bornés) — loi pure, testée hors DOM.
+  import { musicalRiskScore, riskValueLabel, vocalSpansFromTimeline } from '$lib/utils/musicalRisk';
   import ArrangementEditorModal from './ArrangementEditorModal.svelte';
   import ArrangementRoll from './ArrangementRoll.svelte';
   import VzKey from './VzKey.svelte';
   import { generateChefArrangementScore, libraryIpc, type ArrangementScore } from '$lib/ipc/client';
   import { chefAiState, loadChefAiConfig, openChefAiModal } from '$lib/stores/chefAi.svelte';
-  import { computeBarEnergyMap } from '$lib/utils/barEnergyMap';
+  import { computeBarEnergyMap, computeVocalSpans } from '$lib/utils/barEnergyMap';
   import { UI_LABELS } from '$lib/utils/uiLabels';
-  import { axisBarsForScore, beatSecOf, deckBarsOf, scoreExtentBars } from '$lib/utils/rollDisplay';
+  import { axisBarsForScore, beatSecOf, deckBarsOf, scoreExtentBars, scoreExtentBarsWithTail } from '$lib/utils/rollDisplay';
   import { measureIndexForTime } from '$lib/utils/beatgrid';
   import { formatElapsed } from '$lib/utils/taskProgress';
   import { taskProgressStore } from '$lib/stores/taskProgress.svelte';
@@ -188,6 +190,19 @@
         stemEnvelopes: mixerStore.getPlayer('B')?.getStemEnvelopes() ?? undefined,
         fallbackEnvelope: b.waveformPeaks,
       });
+      // ALC-412 : plages chantées RÉELLES (résolution d'une mesure) — c'est ce qui permet au Chef
+      // d'Orchestre de placer ses relais ENTRE deux phrases au lieu de trancher en pleine voix
+      // (« effet guillotine ») et de faire entrer B sur une plage chantée plutôt que sur un trou.
+      const vocalSpansA = computeVocalSpans({
+        bpm: mixerStore.effectiveBpmA || 120,
+        durationSec: a.durationSeconds,
+        stemEnvelopes: mixerStore.getPlayer('A')?.getStemEnvelopes() ?? undefined,
+      });
+      const vocalSpansB = computeVocalSpans({
+        bpm: mixerStore.effectiveBpmB || 120,
+        durationSec: b.durationSeconds,
+        stemEnvelopes: mixerStore.getPlayer('B')?.getStemEnvelopes() ?? undefined,
+      });
       const json = await generateChefArrangementScore(
         {
           bpm: mixerStore.effectiveBpmA || 120,
@@ -195,6 +210,9 @@
           genre: a.genre,
           vocalActivityRatio: a.stemsMeta?.vocalActivityRatio ?? null,
           barEnergyMap: barEnergyMapA,
+          title: a.trackTitle || null,
+          artist: a.artist || null,
+          vocalSpans: vocalSpansA,
         },
         {
           bpm: mixerStore.effectiveBpmB || 120,
@@ -202,6 +220,9 @@
           genre: b.genre,
           vocalActivityRatio: b.stemsMeta?.vocalActivityRatio ?? null,
           barEnergyMap: barEnergyMapB,
+          title: b.trackTitle || null,
+          artist: b.artist || null,
+          vocalSpans: vocalSpansB,
         }
       );
       const lecture = lireSourcePartition(json);
@@ -267,9 +288,41 @@
   const needAB = $derived(!bothLoaded);
 
   const rollBarsA = $derived(deckBarsOf(mixerStore.deckA.durationSeconds || 0, beatSecOf(mixerStore.effectiveBpmA, mixerStore.deckA.gridOctave || 1)));
+  /**
+   * ALC-426 — Score de risque musical : la loi pure lit la télémétrie DÉJÀ disponible (clés Camelot des
+   * deux platines, BPM affichés — donc verrouillés pendant la lecture — et plages chantées de la
+   * partition courante, déduites de sa timeline). Aucun appel réseau, aucun calcul dans le template.
+   */
+  const riskScore = $derived.by(() =>
+    musicalRiskScore(
+      {
+        camelotA: mixerStore.deckA.camelotKey || null,
+        camelotB: mixerStore.deckB.camelotKey || null,
+        bpmA: mixerStore.bpmDisplayFor('A'),
+        bpmB: mixerStore.bpmDisplayFor('B'),
+        spansA: vocalSpansFromTimeline(
+          (mixerStore.activeArrangementScore?.timeline ?? []) as { bar: number; deckA?: string[]; deckB?: string[] }[],
+          'A',
+          rollAxis
+        ),
+        spansB: vocalSpansFromTimeline(
+          (mixerStore.activeArrangementScore?.timeline ?? []) as { bar: number; deckA?: string[]; deckB?: string[] }[],
+          'B',
+          rollAxis
+        ),
+      },
+      rollAxis
+    )
+  );
+
   const rollBarsB = $derived(deckBarsOf(mixerStore.deckB.durationSeconds || 0, beatSecOf(mixerStore.effectiveBpmB, mixerStore.deckB.gridOctave || 1)));
   const rollTotalBars = $derived(Math.max(1, rollBarsA, rollBarsB));
-  const rollLastChapterEnd = $derived(arrScore ? scoreExtentBars(arrScore.timeline, rollTotalBars) : 1);
+  /**
+   * ALC-430 (lot 2) : l'axe du Rouleau va jusqu'à la FIN RÉELLE de la partition — le dernier repère tient
+   * la queue qu'il peut réellement jouer (bornée par la durée effective des platines), au lieu de la
+   * nominale d'un chapitre qui coupait la mesure à M58 alors que l'audio continuait.
+   */
+  const rollLastChapterEnd = $derived(arrScore ? scoreExtentBarsWithTail(arrScore.timeline, rollTotalBars) : 1);
   const rollAxis = $derived(
     axisBarsForScore({
       lastChapterEnd: rollLastChapterEnd,
@@ -352,10 +405,12 @@
         starting: mixerStore.startingArrangement,
         playing: arrRunning,
         hasScore: true,
+        ended: mixerStore.partitionEnded,
       })}</span><span class="vz-organ-compact">{arrangementPlaybackLabelCompact({
         starting: mixerStore.startingArrangement,
         playing: arrRunning,
         hasScore: true,
+        ended: mixerStore.partitionEnded,
       })}</span></VzKey>
       <!-- ALC-350 : STOP M1 — arrêt net et retour au point d'origine (M1 / 00:00). -->
       <span class="vz-organ-fix">
@@ -394,9 +449,9 @@
       <span class="vz-organ-keys" data-testid="organ-shortcuts" title={UI_LABELS.shortcutsHintTitle}
         ><span class="material-symbols-outlined" aria-hidden="true">keyboard</span>{UI_LABELS.shortcutsHint}</span>
 
-    </div>
-
-    <div class="vz-organ-line vz-organ-line-2" role="group" aria-label="Partition, cylindre et fichiers">
+    <!-- ALC-389 : UNE SEULE RANGÉE — le cylindre, le transport et la génération vivaient sur deux
+         lignes qui se disputaient la même largeur, avec un compteur M<n>/M<total> au milieu. Ils
+         forment désormais une seule barre : charger ‖ jouer ‖ éditer. -->
     <div class="vz-organ-block" role="group" aria-label="Cylindre et chargement d’une partition">
       <select
         class="vz-organ-select"
@@ -440,20 +495,44 @@
 
     <span class="vz-organ-sep" aria-hidden="true"></span>
 
-    <!-- ALC-369 : ÉDITER / ZOOM — bouton bien visible à droite du bloc cylindre (bordure or vénitien,
-         infobulle dédiée). La rangée 1 garde le pilotage live, libérée de ce poids. -->
+    <!-- ALC-389 : ÉDITER — action SECONDAIRE (ivoire). Elle ne dispute plus le laiton à GÉNÉRER
+         PARTITION : une seule action principale par barre. Le zoom, lui, vit dans la règle du rouleau
+         (`VUE 16 · 8 · 4 · TOUT`), plus ici. -->
     <span class="vz-organ-editor"><VzKey
       tier="secondary"
-      cap="brass"
-      icon="zoom_in"
-      ariaLabel="Ouvrir l'éditeur précis de partition"
-      title="Ouvrir l'éditeur précis de partition"
+      cap="ivory"
+      icon="edit_note"
+      ariaLabel="Ouvrir l’éditeur précis de partition"
+      title="ÉDITER — ouvrir l’éditeur précis de partition (une ligne par bloc)"
       onclick={() => (arrEditorOpen = true)}
-    >ÉDITER / ZOOM</VzKey></span>
+    >ÉDITER</VzKey></span>
 
     <span class="vz-organ-sep" aria-hidden="true"></span>
 
     <div class="vz-organ-block-end vz-organ-end" role="group" aria-label="Partition — génération et édition">
+      <!-- ALC-426 — SCORE DE RISQUE MUSICAL : trois indicateurs mesurés AVANT de générer (écart Camelot,
+           écart de tempo normalisé, recouvrement des plages chantées de la partition courante). Aucun
+           chiffre inventé : une source manquante s'écrit `—`. -->
+      <span class="vz-risk" role="group" aria-label="Score de risque musical" data-testid="risk-score">
+        <span
+          class="vz-risk-chip"
+          data-level={riskScore.collision.level}
+          data-testid="risk-collision"
+          title={`Collision fréquentielle — ${riskScore.collision.detail}`}
+        ><span class="vz-risk-cap">COL.</span><span class="vz-risk-val">{riskValueLabel(riskScore.collision)}</span></span>
+        <span
+          class="vz-risk-chip"
+          data-level={riskScore.phraseDrift.level}
+          data-testid="risk-drift"
+          title={`Dérive de phrasé — ${riskScore.phraseDrift.detail}`}
+        ><span class="vz-risk-cap">PHR.</span><span class="vz-risk-val">{riskValueLabel(riskScore.phraseDrift)}</span></span>
+        <span
+          class="vz-risk-chip"
+          data-level={riskScore.density.level}
+          data-testid="risk-density"
+          title={`Densité vocale — ${riskScore.density.detail}`}
+        ><span class="vz-risk-cap">DEN.</span><span class="vz-risk-val">{riskValueLabel(riskScore.density)}</span></span>
+      </span>
       <VzKey
         tier={arrScore ? 'secondary' : 'hero'}
         cap="brass"
@@ -483,11 +562,11 @@
           rows="2"
           aria-label="JSON de partition à coller"
           placeholder="Collez ici le JSON de la partition (objet avec « version » et « timeline »)…"
-          class="vz-organ-paste-input min-w-0 flex-1 rounded border border-[#edbf7a]/40 bg-[#120d0a] px-2 py-1 font-mono text-[10px] text-[#d6c8b8]"
+          class="vz-organ-paste-input min-w-0 flex-1 rounded border border-[#edbf7a]/40 bg-[#120d0a] px-2 py-1 font-mono text-[11px] text-[#d6c8b8]"
         ></textarea>
         <div class="flex flex-col gap-1 shrink-0">
-          <button type="button" class="venezia-key h-8 px-2 text-[10px] font-bold uppercase tracking-wider text-[#e0a860] whitespace-nowrap" onclick={submitPartition}><span class="material-symbols-outlined text-[12px]" aria-hidden="true">check</span>Importer</button>
-          <label class="venezia-key h-8 px-2 text-[10px] font-bold uppercase tracking-wider text-[#cdbfa6] cursor-pointer whitespace-nowrap" title="Charger un fichier .json depuis le disque">
+          <button type="button" class="venezia-key h-8 px-2 text-[11px] font-bold uppercase tracking-wider text-[#e0a860] whitespace-nowrap" onclick={submitPartition}><span class="material-symbols-outlined text-[12px]" aria-hidden="true">check</span>Importer</button>
+          <label class="venezia-key h-8 px-2 text-[11px] font-bold uppercase tracking-wider text-[#cdbfa6] cursor-pointer whitespace-nowrap" title="Charger un fichier .json depuis le disque">
             <span class="material-symbols-outlined text-[12px]" aria-hidden="true">upload_file</span>Fichier
             <input type="file" accept=".json,application/json" class="sr-only" aria-label="Charger un fichier JSON de partition" onchange={onPartitionFile} />
           </label>
@@ -495,7 +574,7 @@
         <button type="button" class="venezia-key h-8 w-8 text-[11px] text-outline shrink-0" aria-label="Annuler le collage" onclick={closePasteZone}>✕</button>
       </div>
       {#if arrPasteError}
-        <span class="font-mono text-[10px] font-bold uppercase tracking-widest text-[#ffb4ab] whitespace-nowrap truncate" role="alert" aria-live="assertive" data-testid="partition-paste-error">⚠ {arrPasteError}</span>
+        <span class="font-mono text-[11px] font-bold uppercase tracking-widest text-[#ffb4ab] whitespace-nowrap truncate" role="alert" aria-live="assertive" data-testid="partition-paste-error">⚠ {arrPasteError}</span>
       {/if}
     </div>
   {/if}
@@ -503,16 +582,16 @@
   {#if mixerStore.arrangementError}
     <div class="flex items-center justify-between gap-2 mx-2 px-2 py-1 rounded border border-red-500/50 bg-red-500/15" role="alert" aria-live="assertive">
       <span class="material-symbols-outlined text-[13px] text-[#ffb4ab] shrink-0" aria-hidden="true">error</span>
-      <span class="font-mono text-[10px] font-bold uppercase tracking-widest text-[#ffb4ab] whitespace-nowrap truncate flex-1" title={mixerStore.arrangementError} data-testid="organ-arrangement-error">⚠ {mixerStore.arrangementError}</span>
-      <button type="button" class="px-1 text-[10px] text-[#ffb4ab]" aria-label="Fermer l'erreur" onclick={() => { mixerStore.arrangementError = null; }}>✕</button>
+      <span class="font-mono text-[11px] font-bold uppercase tracking-widest text-[#ffb4ab] whitespace-nowrap truncate flex-1" title={mixerStore.arrangementError} data-testid="organ-arrangement-error">⚠ {mixerStore.arrangementError}</span>
+      <button type="button" class="px-1 text-[11px] text-[#ffb4ab]" aria-label="Fermer l'erreur" onclick={() => { mixerStore.arrangementError = null; }}>✕</button>
     </div>
   {/if}
 
   {#if mixerStore.arrangementWarning}
     <div class="flex items-center justify-between gap-2 mx-2 px-2 py-0.5 rounded border border-[#e0a860]/50 bg-[#e0a860]/10">
       <span class="material-symbols-outlined text-[13px] text-[#e0a860] shrink-0" aria-hidden="true">info</span>
-      <span class="font-mono text-[10px] font-bold uppercase tracking-widest text-[#e0a860] whitespace-nowrap truncate flex-1" data-testid="arrangement-warning" title={mixerStore.arrangementWarning}>{mixerStore.arrangementWarning}</span>
-      <button type="button" class="px-1 text-[10px] text-[#e0a860]" aria-label="Masquer l'avertissement" onclick={() => { mixerStore.arrangementWarning = null; }}>✕</button>
+      <span class="font-mono text-[11px] font-bold uppercase tracking-widest text-[#e0a860] whitespace-nowrap truncate flex-1" data-testid="arrangement-warning" title={mixerStore.arrangementWarning}>{mixerStore.arrangementWarning}</span>
+      <button type="button" class="px-1 text-[11px] text-[#e0a860]" aria-label="Masquer l'avertissement" onclick={() => { mixerStore.arrangementWarning = null; }}>✕</button>
     </div>
   {/if}
 
@@ -569,6 +648,37 @@
   [data-testid='barrel-organ-view'] { container-type: inline-size; }
 
   /* ── La barre unique : trois blocs, gouttières chiffrées, aucun chevauchement ─────────────── */
+  /* ALC-426 — Score de risque : trois pastilles discrètes, chiffres tabulaires, 11 px minimum. */
+  .vz-risk {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+  }
+  .vz-risk-chip {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 3px;
+    padding: 1px 5px;
+    border: 1px solid var(--vz-line, #3b3125);
+    border-radius: 4px;
+    background: rgba(18, 13, 10, 0.85);
+    font-family: var(--font-label-sm, ui-monospace, monospace);
+    font-size: 11px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .vz-risk-cap { color: #8b7860; letter-spacing: 0.06em; }
+  .vz-risk-val { color: #e5d5b5; font-weight: 700; }
+  .vz-risk-chip[data-level='faible'] .vz-risk-val { color: #a7f3d0; }
+  .vz-risk-chip[data-level='moyen'] .vz-risk-val { color: #ffd79a; }
+  .vz-risk-chip[data-level='eleve'] .vz-risk-val { color: #ffb4ab; }
+  .vz-risk-chip[data-level='inconnu'] .vz-risk-val { color: #6b5c49; }
+  @media (max-width: 1180px) {
+    /* Écran étroit : les pastilles se replient en rangée dédiée, jamais tronquées. */
+    .vz-risk { order: -1; width: 100%; justify-content: flex-end; }
+  }
+
   .vz-organ-rail {
     display: flex;
     flex-direction: column;
@@ -589,14 +699,13 @@
   /* ALC-368 : DEUX RAILS PROPRES — le Pilotage live (34 px) au-dessus, la Partition/Fichiers
      (30 px, préparation) en dessous. Chaque rangée pousse son bloc de droite à l'extrémité
      (`margin-left:auto`) et réserve à ÉCOUTER une largeur mini qui interdit toute troncature. */
-  .vz-organ-line { display: flex; align-items: center; gap: 0.375rem; min-width: 0; }
-  .vz-organ-keys {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.25rem;
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
+  /* ALC-389 : la rangée unique peut se REPLIER au lieu d'être rognée. `overflow: hidden` sur le rail
+     coupait la fin de la ligne (cylindre, importer, coller, éditer, générer) sans le dire. */
+  .vz-organ-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; row-gap: 0.25rem; min-width: 0; }
+  /* ALC-389 : le rappel clavier est le SEUL élément qui cède — il était `flex: 0 1 auto` et poussait
+     cylindre / importer / coller / éditer / générer hors du cadre à 1366 px. Sa liste reste offerte par
+     le « ? » du rouleau. */
+  .vz-organ-keys { display: inline-flex; align-items: center; gap: 0.25rem; flex: 0 1 auto; max-width: 18rem; min-width: 0; overflow: hidden;
     font-family: ui-monospace, monospace;
     font-size: 12px;
     color: #c9b79a;
@@ -605,22 +714,25 @@
   }
   .vz-organ-keys .material-symbols-outlined { font-size: 13px; color: #c9a24a; }
   .vz-organ-line-1 { min-height: 34px; }
-  .vz-organ-line-2 { min-height: 30px; }
+  /* ALC-389 : plus de seconde rangée — les touches de la barre unique prennent la hauteur de la
+     première (30 px), et non plus 26 px. */
   /* `:global()` : les touches vivent dans VzKey.svelte — une classe d'enfant n'est pas visible ici. */
   .vz-organ-line-1 :global(.vz-key) { height: 30px; }
-  .vz-organ-line-2 :global(.vz-key) { height: 26px; }
+  .vz-organ-line :global(.vz-key) { height: 30px; }
   .vz-organ-main :global(.vz-key) { min-width: 126px; }
   .vz-organ-end { margin-left: auto; }
   /* ALC-368 : le sélecteur CYLINDRE et l'IMPORTEUR reçoivent le relief d'une touche Venezia 1889 —
      plus aucune commande plate dans la vue Orgue. */
-  .vz-organ-select,
-  .vz-organ-mini {
-    border: 1px solid #665643;
-    border-radius: 4px;
+  /* ALC-389 : le sélecteur CYLINDRE reste un puits sombre (c'est un menu), mais il prend la HAUTEUR
+     des touches (30 px) ; l'IMPORTEUR, qui est une ACTION, reçoit la matière ivoire — il était un
+     label discret que personne ne reconnaissait comme un bouton. */
+  .vz-organ-select {
+    border: 1px solid var(--vz-cap-brass-wall, #6b5222);
+    border-radius: 6px;
     background: linear-gradient(180deg, #2b231d 0%, #17120e 100%);
-    box-shadow: inset 0 1px 0 rgba(255, 221, 176, 0.12);
+    box-shadow: inset 0 1px 0 rgba(255, 221, 176, 0.12), inset 0 -1px 0 rgba(233, 200, 119, 0.1);
     color: #f3dfbd;
-    height: 26px;
+    height: 30px;
   }
   .vz-organ-select:active,
   .vz-organ-mini:active { transform: translateY(1px); }
@@ -642,14 +754,15 @@
     align-items: center;
     gap: 0.3rem;
     min-width: 0;
-    flex: 0 1 auto;
+    /* ALC-389 : un bloc d'actions ne cède plus sa largeur — la rangée se replie au lieu de rogner. */
+    flex: 0 0 auto;
   }
   .vz-organ-block-end { display: flex; align-items: center; gap: 0.3rem; flex: 0 0 auto; }
   .vz-organ-sep { flex: 0 0 auto; width: 1px; height: 1.375rem; background: #3a3027; }
   /* Enveloppe NON compressible d'une commande critique (le libellé ne se rogne jamais). */
   .vz-organ-fix { display: flex; flex: 0 0 auto; }
-  /* ALC-369 : ÉDITER / ZOOM — le filet or vénitien le distingue des touches secondaires du rail. */
-  .vz-organ-editor :global(.vz-key) { border-color: var(--vz-gold, #c9a24a); color: var(--vz-ivory, #eadbb8); }
+  /* ALC-369/389 : ÉDITER est une touche SECONDAIRE — le laiton est réservé à GÉNÉRER PARTITION. */
+  /* ALC-389 : plus de filet or forcé — la matière du capot (ivoire) porte elle-même la hiérarchie. */
   .vz-organ-main {
     display: flex;
     align-items: center;
@@ -666,37 +779,41 @@
     flex: 0 0 auto;
   }
   .vz-organ-select {
-    height: 1.5rem;
+    /* ALC-389 : 30 px, la hauteur des touches voisines — CYLINDRE détonnait à 24 px. */
+    height: 30px;
     max-width: 10rem;
     /* Plancher de largeur : le sélecteur ne peut plus être étranglé (« — CYL… »). */
     min-width: 5rem;
     flex: 0 1 auto;
-    background: #120d0a;
-    color: #d6c8b8;
-    border: 1px solid #665643;
-    border-radius: 3px;
+    background: linear-gradient(180deg, #2b231d 0%, #17120e 100%);
+    color: #f3dfbd;
+    border: 1px solid var(--vz-cap-brass-wall, #6b5222);
+    border-radius: 6px;
     font-family: 'JetBrains Mono', monospace;
-    font-size: 10px;
-    padding: 0 0.25rem;
+    font-size: 11px;
+    padding: 0 0.35rem;
     white-space: nowrap;
+    box-shadow: inset 0 1px 0 rgba(255, 221, 176, 0.12), inset 0 -1px 0 rgba(233, 200, 119, 0.1);
   }
   .vz-organ-select:focus-visible { outline: 2px solid #edbf7a; outline-offset: 1px; }
   /* IMPORTER JSON — même facture biseautée que les autres touches, jamais une icône orpheline. */
+  /* ALC-389 : IMPORTER est une ACTION — elle prend la matière ivoire d'une touche, à 30 px comme
+     ses voisines. Sous un fond sombre et à 28 px, elle se lisait comme une étiquette. */
   .vz-organ-mini {
     display: inline-flex;
     align-items: center;
     gap: 0.25rem;
-    height: 1.75rem;
-    padding: 0 0.45rem;
-    border-radius: 4px;
-    border: 1px solid #544738;
-    background: linear-gradient(180deg, #2b231d 0%, #1b1512 100%);
-    box-shadow: inset 0 1px 0 rgba(237, 191, 122, 0.12), 0 1px 2px rgba(0, 0, 0, 0.55);
+    height: 30px;
+    padding: 0 0.6rem;
+    border-radius: 6px;
+    border: 1px solid var(--vz-cap-ivory-wall, #a2874f);
+    background: linear-gradient(180deg, #f8eeda 0%, #e6d4ad 52%, #c9b184 100%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 2px 0 #a2874f, 0 3px 6px rgba(0, 0, 0, 0.5);
     font-family: 'JetBrains Mono', monospace;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
     letter-spacing: 0.08em;
-    color: #cdbfa6;
+    color: #2a1d10;
     white-space: nowrap;
     cursor: pointer;
     flex: 0 0 auto;
@@ -837,5 +954,11 @@
     .vz-organ-main { flex: 0 0 auto; }
     .vz-organ-sep { display: none; }
     .vz-organ-select { max-width: 7.5rem; min-width: 4.5rem; }
+  }
+  /* ALC-389 : sous 1600 px de fenêtre, le rappel clavier sort du flux — il occupait la moitié d'une
+     ligne et repoussait cylindre / importer / coller / éditer / générer à la ligne suivante, où elles
+     se lisaient comme des boutons perdus. La liste reste offerte par le « ? » du rouleau. */
+  @media (max-width: 1600px) {
+    .vz-organ-keys { display: none; }
   }
 </style>

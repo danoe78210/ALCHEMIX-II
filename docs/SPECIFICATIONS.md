@@ -1,14 +1,11 @@
 # AlcheMix II — Spécifications Vivantes
 
-> **Document vivant.** Cette spécification décrit **ce qui est réellement livré** dans le code,
-> consolidé à partir des tickets `project-tracker/tasks.json` (de **ALC-001** à **ALC-368**).
-> Elle n'est pas un journal des tickets : chaque fonctionnalité est décrite **une seule fois**,
-> dans sa section dédiée. Toute évolution future doit mettre à jour ce document **et** le Kanban.
+> **Document vivant.** Cette spécification décrit **ce qui est réellement livré** dans le code.
+> Elle n'est pas un journal : chaque fonctionnalité est décrite **une seule fois**, dans sa section
+> dédiée. Aucun identifiant de lot, aucun historique par ticket — l'état du travail se lit ici et
+> dans le code.
 
-- **Version courante** : **v0.7.1** (Release GitHub — voir `CHANGELOG.md`). Deux formats livrés :
-  exécutable autonome `AlcheMix-II-v0.7.1-windows-x64.exe` et installateur multilingue NSIS
-  `AlcheMix-II-v0.7.1-windows-x64-setup.exe` (logo officiel, habillage Venezia 1889 ; aucune IA embarquée —
-  l'IA Chef d'Orchestre passe par l'API OpenRouter, cf. §2.3).
+- **Version courante** : **v0.9.0** (voir `CHANGELOG.md`).
 - **Format** : Markdown, lisible par tout informaticien débutant.
 - **Licence du thème** : identité visuelle *Venezia 1889* (réservée au projet).
 - **Stack** : Svelte 5 (SvelteKit + Tailwind CSS) · Rust (Tauri 2) · WebAudio.
@@ -90,7 +87,7 @@ vis laiton). Les deux platines sont strictement identiques, hormis la couleur du
 | **Métadonnées & pochette** | Titre (fallback nom de fichier), artiste, album, genre, année, **BPM tagué** et **clé taguée** extraits des tags du fichier via **`lofty`** (ID3v2.3/v2.4, Vorbis, MP4, FLAC, WAV). Genre : index numériques ID3v1 convertis en libellé texte (17 ⇒ Rock, 18 ⇒ Techno…) ; clé taguée normalisée **Camelot 1A–12B**. **Aucune valeur de test** : si un tag est réellement absent, l'interface affiche un tiret discret « — ». Enrichissement complémentaire via **MusicBrainz** et **Cover Art Archive** (+ pochette extraite du fichier ou API musicale en fallback). |
 | **Télémétrie Rythme & Clé** | Bloc bas de platine : BPM effectif, clé Camelot + mode, clé standard — aux couleurs du canal. |
 
-#### Matériel Hi-Fi des platines — primitives d'habillage (ALC-296)
+#### Matériel Hi-Fi des platines — primitives d'habillage
 
 Les deux platines ne sont plus des surfaces plates : chaque commande est rendue comme une **pièce
 usinée** de la console Venezia 1889. Les primitives vivent toutes dans `src/app.css` (aucun token
@@ -151,6 +148,37 @@ usinée** de la console Venezia 1889. Les primitives vivent toutes dans `src/app
   (`animation: none; transform: none`) et les **rouleaux du compteur** (`.vz-roll-drum`, `.vz-roll-strip`,
   `[data-vz-roll]`) sont **figés** sans translation ; `MechanicalCounter` applique alors le transform
   d'un coup (préférence lue par `matchMedia` + écouteur `change`).
+
+#### Tiroir unique « STEMS IA • SÉPARATION & MIXAGE »
+
+La séparation des stems et le mixage des registres ne sont plus deux cartouches placés de part et
+d'autre de la colonne de commandes d'une platine : **une seule trappe horlogère** porte désormais les
+deux fenêtres, dans cet ordre et sans rien entre elles.
+
+- **Un seul conteneur, un seul chevron** : le tiroir est titré « STEMS IA • SÉPARATION & MIXAGE » et
+  un unique `bind:open={stemsDrawerOpen}` (le chevron de sa façade) ouvre ou referme l'ensemble — la
+  barre de stems permanente qui faisait doublon hors tiroir a disparu. Le tiroir est porté par le
+  châssis élastique de la platine (`.deck-faders.deck-stem-bank`, la baie Venezia 1889 d'ALC-430) qui
+  continue d'absorber la hauteur libre, et son volet se déploie **vers le haut** en superposition :
+  la barre de transport ne bouge jamais et `h-screen overflow-hidden` reste tenu. Bordure, halo et
+  LED prennent le canal de la platine (émeraude `#10b981` sur A, bleu électrique `#00A3FF` sur B).
+- **Sous-bloc « SÉPARATION »** — intitulé gravé à 11 px au filet laiton, comme les autres intitulés de
+  la charte : sélecteur de qualité `STD / STUDIO` (`StemQualitySwitch`, ALC-415), bouton d'extraction
+  et sa barre de progression (`Extraction …%`), préréglages `ACAPELLA` / `SANS VOIX`, et le repli
+  « (vocal only) » (ALC-332) qui n'affiche que **VOIX** et ne propose aucune extraction.
+- **Sous-bloc « STEMS EN COURS »** — capot au même filet : les quatre registres `VOIX` / `BATT` /
+  `BASSE` / `AUTRE` (`stemKeyRows()`) sertis dans le puits du châssis, leur état annoncé (`PRÊTS` /
+  `EN COURS` / `ÉCHEC` / `NON SÉPARÉ` — jamais une barre menteuse), le geste inchangé (clic = mute,
+  clic droit / Alt+Clic = solo) et sa légende « Clic = mute · Clic droit = solo ». **Une seule** rangée
+  de touches existe pour toute la platine : aucune ne subsiste hors du tiroir.
+- **État en miroir du store** : les deux fenêtres lisent `stemsStatus`, `stemsProgress`, `stemMutes`
+  et `stemGains` de `mixerStore` — aucune copie locale d'état — et toutes les actions
+  (`extractDeckStems`, `setStemPreset`, `hitStem`, `soloStem`) passent par le magasin : ce qui est
+  réglé dans le tiroir est exactement ce que reflète la colonne centrale STEMS IA.
+- **Symétrie A / B** : les deux platines portent le même tiroir, à l'accent près, et la hauteur du
+  panneau reste **verrouillée une seule fois** (`--vz-stems-panel-h: 246px`, `height` / `min-height` /
+  `max-height` + `box-sizing: border-box`) — le bas des deux platines reste aligné au pixel, y compris
+  quand l'une est en « (vocal only) ». Contrat : `tests/alc431.test.ts` (7 cas).
 
 ### 2.2 La Console Centrale — Roue de Camelot & Oracle Acoustique
 
@@ -343,8 +371,216 @@ Onglet central dédié à la synchronisation fine et au mashup de deux pistes.
   The Power of Love*, 120,0 BPM / clé `5A` — intro groove + hook shout M1, couplet 1 Pop-Rock isolé
   M9, break hooks vocaux A M25, refrains appel-réponse A+B M33, solo guitare croisé `B.other` M65,
   climax duel final M81, outro fondu M105, notché 1 900 Hz) — soit
-  **13 règles `mashup_rules` et 15 partitions d'amorçage** (`bootstrap_scores.json`) embarquées
+  **26 règles `mashup_rules` et 28 partitions d'amorçage** (`bootstrap_scores.json`) embarquées
   dans le cerveau de l'IA.
+- **Genre-Flip mid-tempo × Pont caméo vocal (ALC-393, 100–115 BPM)** : deux platines chantées dont les
+  tempos tiennent dans **100–115 BPM** avec un écart **≤ 4 %** et dont les clés Camelot sont
+  **identiques (0 pas)** ou **relatives (A ↔ B)** → spécialité **`vocal-cameo-midtempo`**
+  (`evaluateVocalCameoCompatibility`) : Platine A = socle rythmique et harmonique complet
+  (drums + bass + other), Platine B = voix principale exclusive (vocals seul). **Vocal Pocket** :
+  passe-haut **115 Hz** sur `vocals` + ducking **−3,5 dB @ 1 850 Hz (Q = 1,2)** sur `A.other`
+  pendant les refrains denses en cordes/cuivres. **Bridge Vocal Swap** (`computeVocalCameoPlan`) :
+  intro instrumentale M1–M8, deux cycles Couplet 16 / Refrain 8 avec `B.vocals` (M9–M56),
+  transition M57–M64, pont contrasté de 16 mesures par **`A.vocals` seule** (M65–M80, zéro
+  chevauchement), double refrain climax de 16 mesures avec `B.vocals` (M81–M96), outro instrumentale
+  de 8–10 mesures (M97–M106) ; automate `startVocalCameoMashup` (Key Lock `preservesPitch`).
+- **Ambient-to-Drop & breaks instrumentaux sombres (ALC-394, 98–108 BPM)** : une voix aérienne
+  (Dream-Pop / Indie, `vocals ≥ 0,25`) sur un socle Electro-Rock / Synthwave, **harmonie mineure
+  stricte** (même clé 0 pas ou relative `A ↔ B`, socle en mode mineur `*A`) et écart de tempo
+  **≤ 4 %** → spécialité **`ambient-downtempo-dub-breaks`** (`evaluateAmbientDropCompatibility`) :
+  Platine A = socle filtré (drums + bass + other, `vocals` jamais ouverte), Platine B = voix seule.
+  **Vocal Pocket & Espace** : passe-haut **120 Hz** sur `B.vocals` + creux **−4,0 dB @ 2 100 Hz
+  (Q = 1,3)** sur `A.other` pendant les couplets. **Dramaturgie** (`computeAmbientDropPlan`) :
+  prologue d'ambiance filtrée de 8 mesures sans batterie (`other` seul, LPF 1 200 Hz / 16 temps,
+  M1–M8), **drop simultané** beat + voix à **M9**, couplets de 12 mesures séparés d'interludes
+  instrumentaux de 8 mesures (basse + batterie), **grand break instrumental de 16 mesures**
+  (M41–M56) sans texte, outro filtrée de 16 mesures maximum (jamais > 24, LPF 900 Hz) ; automate
+  `startAmbientDropMashup` appliquant la partition section par section.
+- **Jazz-Funk cuivré × Pop-Rock 80s (ALC-395, 100–108 BPM, mode majeur)** : une voix Pop-Rock
+  chorale (`vocals ≥ 0,25`) sur un socle Jazz-Funk / Acid-Jazz organique, **harmonie MAJEURE
+  stricte** (même clé 0 pas ou relative `A ↔ B`, socle en mode majeur `*B`) et écart de tempo
+  **≤ 4 %** → spécialité **`jazzfunk-brass-pop-groove`** (`evaluateJazzfunkBrassCompatibility`) :
+  Platine A = socle (drums + bass + other, `vocals` jamais ouverte), Platine B = voix seule.
+  **Vocal Pocket Cuivres** : passe-haut **120 Hz** sur `B.vocals` + creux **−3,5 dB @ 2 200 Hz
+  (Q = 1,3)** sur `A.other` pendant les couplets. **Sparse Verse & Brass Breaks**
+  (`computeJazzfunkBrassPlan`) : intro de groove progressif 8 mesures (batterie + basse M1–M4, puis
+  `other` M5–M8), deux cycles Couplet/Refrain de 16 mesures (M9–M24, M33–M48) entrecoupés
+  d'interludes cuivres/flûte **sans voix** de 8 mesures (M25–M32, M49–M56), Couplet 3 + double
+  refrain climax de 24 mesures (M57–M80), outro jam cuivrée de 16 mesures (M81–M96, LPF 1 400 Hz /
+  rampe 16 temps) ; automate `startJazzfunkBrassMashup` section par section.
+- **Post-Punk motorik × voix House / Pop mélancolique (ALC-396, 126–134 BPM, mineur)** : une voix
+  continue (`vocals ≥ 0,25`) sur un socle Post-Punk / Coldwave hypnotique, **harmonie MINEURE
+  stricte** (même clé 0 pas ou relative `A ↔ B`, socle en mode mineur `*A`) et écart de tempo
+  **≤ 5 %** (tolérance élargie) → spécialité **`postpunk-motorik-house-vocal`**
+  (`evaluatePostpunkMotorikCompatibility`) : Platine A = socle (drums + bass + other, `vocals` jamais
+  ouverte), Platine B = voix seule. **Vocal Pocket** : passe-haut **120 Hz** sur `B.vocals` + creux
+  léger **−3,0 dB @ 2 000 Hz (Q = 1,2)** sur `A.other` **pendant tout le chant**. **Continuous
+  Motorik & Bass Strip-Down** (`computePostpunkMotorikPlan`) : prologue nappe/guitare filtrée de
+  8 mesures (`other` seul, LPF 1 400 Hz / 16 temps), mise en place rythmique 8 mesures (M9–M16),
+  couplets et refrains **en continu sans jamais couper la batterie** (M17–M96 : 24 + 24 + 32), outro
+  par soustraction de 16 mesures (riff plein M97–M104 puis **basse seule** M105–M112) ; automate
+  `startPostpunkMotorikMashup` section par section, voix pré-cuée à M17.
+- **Ballade cinématique × hymne Electro-Rock (ALC-397, 102–114 BPM, mineur)** : une voix intense
+  (`vocals ≥ 0,25`) sur un socle Cinématique / Electro-Rock dramatique, **harmonie MINEURE stricte**
+  (même clé 0 pas ou relative `A ↔ B`, socle mineur `*A`) et écart de tempo **≤ 4 %** → spécialité
+  **`cinematic-ballad-anthem-drop`** (`evaluateCinematicBalladCompatibility`) : Platine A = socle
+  (drums + bass + other, `vocals` jamais ouverte), Platine B = voix seule. **Vocal Pocket
+  Cinématique** : passe-haut **115 Hz** sur `B.vocals` + creux **−3,5 dB @ 1 950 Hz (Q = 1,2)** sur
+  `A.other` pendant les **refrains chargés**. **Ballad-to-Anthem Drop**
+  (`computeCinematicBalladPlan`) : prologue thème piano/nappe 8 mesures sans batterie (LPF 1 500 Hz /
+  16 temps), **couplet 1 vocal en apesanteur sans batterie ni basse** (M9–M20), **explosion anthem au
+  refrain 1** (M21–M32), respiration instrumentale sans voix (M33–M40), groove maintenu sur couplet 2
+  + refrain 2 (M41–M64) et pont climax / refrain final (M65–M88), puis **coupure nette de la
+  batterie** et épilogue nu de 8 mesures sur `other` filtré (M89–M96, LPF 950 Hz) ; automate
+  `startCinematicBalladMashup` section par section. Précédence documentée : dans le recouvrement
+  102–108 avec l'ambient-drop, c'est l'ambient-drop qui route (règle antérieure), le pont caméo
+  primant quand les deux platines chantent.
+- **Big Room × Trance breakdown theme-swap (ALC-398, 124–132 BPM, instrumental)** : duo **sans
+  voix** (`vocalActivityRatio < 0,12` des deux côtés), **harmonie mineure stricte** (socle `*A`, même
+  clé / relative ou **±1 quinte**) et écart de tempo **≤ 7 %** → spécialité
+  **`bigroom-trance-breakdown-theme-swap`** (`evaluateBigroomTranceCompatibility`) : Platine A =
+  socle Club / Big Room (drums + bass + other), Platine B = **thème mélodique** (`other` seul, preset
+  `theme`). **Égalisation** : passe-haut **140 Hz** sur `B.other` + creux **−3,0 dB @ 1 800 Hz
+  (Q = 1,2)** sur `A.other` tant que le thème est actif. **Breakdown Theme-Swap**
+  (`computeBigroomTrancePlan`) : intro club 16 mesures (M1–M16), **Breakdown 1** (M17–M32) batterie et
+  basse du socle coupées, thème B injecté en montée (LPF 1 200 Hz / 16 temps), **Drop 1** (M33–M48)
+  où A frappe seul, **Breakdown 2** (M49–M64), **Drop 2** (M65–M80), outro club 16 mesures (M81–M96) ;
+  automate `startBigroomTranceMashup` section par section.
+- **Duo vocal alterné synth-pop cinématique (ALC-399, 100–110 BPM, mineur, format compact 72 mes)** :
+  **deux platines à activité vocale forte** (`vocalActivityRatio ≥ 0,25` des deux côtés) — Platine A =
+  socle Synth-Pop / Dark-Pop complet **+ Voix 1** (`A.vocals`), Platine B = **Voix 2 exclusive** ;
+  **interdiction absolue** d'activer les deux voix simultanément. **Harmonie mineure stricte** (socle
+  `*A`, même clé ou relative `A ↔ B`), écart de tempo **≤ 4 %** → spécialité
+  **`bilingual-duet-alternating-synthpop`** (`evaluateDuetAlternatingCompatibility`), routée **avant
+  le pont caméo** (fenêtre plus étroite : 100–110 ⊂ 100–115). **Vocal Pocket** : passe-haut **120 Hz
+  sur les deux voix** + creux **−3,5 dB @ 2 000 Hz (Q = 1,2)** sur `A.other` pendant les refrains
+  denses. **Alternating Duet** (`computeDuetAlternatingPlan`) : intro nappe filtrée 8 mes sans
+  batterie (M1–M8), huit prises alternées Couplet 1A (A, 4) → 1B (B, 8) → Refrain 1 (A, 8) →
+  Couplet 2A (B, 8) → 2B (A, 4) → Refrain 2 (B, 8) → Refrain 3 (A, 8) → Pont climax (B, 8), puis
+  batterie coupée pour un épilogue nu de 8 mes (`A.other` + `A.vocals`, M65–M72) ; automate
+  `startDuetAlternatingMashup` fermant **les deux voix avant d'ouvrir la suivante** à chaque relais.
+- **Deep / Progressive House hypnotique × vocalises éthérées (ALC-400, 116–124 BPM, mineur)** : une
+  couche vocale sans paroles (`vocals ≥ 0,25`) sur un socle Deep / Melodic Progressive House,
+  **harmonie mineure stricte** (socle `*A`, même clé / relative ou **±1 quinte**) et écart de tempo
+  **≤ 4 %** → spécialité **`deep-progressive-hypnotic-layering`**
+  (`evaluateDeepLayeringCompatibility`) : Platine A = socle (drums + bass + other, `vocals` jamais
+  ouverte), Platine B = vocalises seules. **Fusion Soyeuse** : passe-haut **130 Hz** sur `B.vocals` +
+  creux **doux −2,5 dB @ 2 200 Hz (Q = 1,1)** sur `A.other` tant que les vocalises sont actives —
+  pente plus douce que les autres règles pour fondre les deux couches sans coupure. **Slow-Burn
+  Layering** (`computeDeepLayeringPlan`, 96 mesures) : intro nappes/orgue filtrés sans batterie 8 mes
+  (M1–M8), groove Deep House complet **sans voix** 32 mes (M9–M40), **climax éthéré** 32 mes
+  (M41–M72) sans jamais couper la batterie, descente instrumentale 16 mes (M73–M88), outro strip-down
+  8 mes sur `other` filtré (M89–M96) ; automate `startDeepLayeringMashup`. Fenêtre 116–124 BPM
+  **disjointe** de toutes les autres règles : aucune précédence modifiée.
+- **Sophisti-pop / Soul 80s × Synth-pop dance radio groove (ALC-401, 114–120 BPM)** : une voix Soul /
+  Sophisti-Pop veloutée (`vocals ≥ 0,25`) sur un socle Synth-Pop / Dance-Pop 80s **continu**,
+  harmonie **même clé (0 pas) ou contraste relatif majeur/mineur** (aucune exigence de mode sur le
+  socle) et écart de tempo **≤ 4 %** → spécialité **`sophistipop-synthpop80s-radio-groove`**
+  (`evaluateSophistipopRadioCompatibility`). **Vocal Pocket** : passe-haut **115 Hz** sur `B.vocals` +
+  creux modéré **−3,0 dB @ 2 050 Hz (Q = 1,2)** sur `A.other` pendant les sections chantées
+  (brillance des synthés préservée). **Radio Pop-Dance** (`computeSophistipopRadioPlan`, 104 mesures) :
+  intro courte 8 mes, Couplet 1 + pré-refrain + refrain 1 sur 40 mes, **unique break hook synthé de
+  8 mes sans voix** (M49–M56), Couplet 2 + refrain 2 (24 mes), pont & relance (8 mes), double refrain
+  final et sortie douce 16 mes (LPF 1 600 Hz) ; **aucun stem de socle n'est jamais retiré** (le groove
+  est ininterrompu) ; automate `startSophistipopRadioMashup`. Précédence : évaluée **après** le
+  deep-layering — sur socle mineur à 116–120 BPM, le deep garde la main ; le contraste relatif à socle
+  majeur (forme de la partition de référence) va à cette règle.
+- **Breakbeat / Trip-Hop × voix Funk-Soul rythmique (ALC-402, 92–102 BPM, mineur)** : une voix
+  Funk-Soul très rythmique (`vocals ≥ 0,25`) sur un socle Breakbeat / Hip-Hop organique, **harmonie
+  mineure stricte** (socle `*A`, même clé ou relative) et écart de tempo **≤ 4 %** → spécialité
+  **`breakbeat-french-funk-soul-groove`** (`evaluateBreakbeatFunkCompatibility`). **Vocal Pocket
+  Funk** : passe-haut **115 Hz** sur `B.vocals` + creux **−3,0 dB @ 1 900 Hz (Q = 1,2)** sur `A.other`
+  pendant les couplets et refrains (clarté du phrasé syncopé). **Micro-Breaks Percussifs & Pont
+  Aéré** (`computeBreakbeatFunkPlan`, 96 mesures) : intro breakbeat 8 mes, trois cycles chantés
+  24/20/12 mes, **deux micro-breaks percussifs secs de 4 mesures** (batterie + basse, sans voix),
+  **pont aéré** de 8 mesures (batterie + `other` filtré HPF 220 Hz, **sans basse**) au M73–M80,
+  refrain final climax et outro groove/piano LPF 1 400 Hz ; automate `startBreakbeatFunkMashup`.
+  Précédence : évaluée **avant** l'ambient-drop — dans le recouvrement 98–102 BPM, la règle breakbeat
+  prend la main, les deux règles gardant leur partition de référence (97 / 104,5 BPM).
+- **Soft-Rock / Pop 80s wall-of-sound × passation finale (ALC-403, 102–112 BPM, majeur)** : **deux**
+  titres porteurs d'un refrain chanté fort (`A.vocals` et `B.vocals` ≥ 0,25) sur un socle Soft-Rock /
+  Pop-Rock 80s complet, **harmonie majeure stricte** (socle `*B`, même clé ou relative) et écart de
+  tempo **≤ 4 %** → spécialité **`softrock80s-wallofsound-finale-handover`**
+  (`evaluateSoftrockHandoverCompatibility`). **Vocal Pocket Wall-of-Sound** : passe-haut **115 Hz sur
+  les deux voix** + creux **−3,0 dB @ 2 000 Hz (Q = 1,2)** sur `A.other` pendant les sections chantées,
+  **zéro chevauchement** entre `A.vocals` et `B.vocals`. **Hook-First & Finale Handover**
+  (`computeSoftrockHandoverPlan`, 104 mesures) : ouverture in medias res sur le refrain de B
+  (`entryBar = 1`), cycles voix B 32 + 24 mes, **sas instrumental pur** de 8 mes sans aucune voix
+  (M65–M72), **passation définitive** à `A.vocals` pour le grand final (M73–M96) et l'outro en fondu
+  (M97–M104, LPF 1 500 Hz) ; automate `startSoftrockHandoverMashup` ; archétype `finale-handover`.
+  Précédence : évaluée **avant** la paire de genres `pop-rock` et **avant** le duo/caméo — même doctrine
+  que le duo alterné (fenêtre 102–112 ⊂ 100–115 + contrainte de mode) ; le cas de référence du pont
+  caméo (104 BPM, socle majeur, deux voix fortes) bascule donc vers cette règle, l'arbitrage restant à
+  confirmer (voir `.clinerules/27-…`).
+- **Funk-Pop 80s × Hip-Hop / Rap 90s — appel-réponse & dance break (ALC-404, 112–120 BPM)** :
+  **deux platines chantées** (`A.vocals` en appel-réponse sur les hooks/refrains, `B.vocals` en flow
+  rap), **harmonie large** (même clé, quinte voisine ±1 pas, ou relative) et écart de tempo
+  **≤ 7 %** → spécialité **`funkpop80s-hiphop90s-hook-duet`** (`evaluateFunkpopHiphopCompatibility`).
+  **Garde de genre** : socle repéré Funk/80s côté A, flow Hip-Hop/Rap côté B — c'est elle qui évite que
+  la fenêtre large ne capte les paires du duo alterné, du caméo, de la ballade et du deep-layering.
+  **Vocal Pocket Rap/Funk** : passe-haut **115 Hz** sur `B.vocals` + creux **−3,5 dB @ 1 950 Hz
+  (Q = 1,2)** sur `A.other` **pendant les couplets rap** (intelligibilité du flow).
+  **Hook-Substitution & Dance Break** (`computeFunkpopHiphopPlan`, 104 mesures) : intro groove 8 mes,
+  hook appel-réponse & refrain 1 (16 mes, deux voix), couplets rap isolés sur groove sec avec
+  `A.vocals` coupée (2 × 16 mes), **dance break percussif allégé sans `A.other`** (8 mes, batterie +
+  basse + flow), climax 24 mes, outro appel-réponse en chute (LPF 1 500 Hz) ; automate
+  `startFunkpopHiphopMashup` ; **archétype `call-response`** (seule famille autorisant deux voix
+  simultanées). Évaluée **avant les heuristiques de genre** Pop × Rock / genre-flip / electro-house.
+- **Apprentissage contextuel du Chef d'Orchestre (ALC-405)** : le few-shot du message `user` est un
+  **hybride garanti** — les partitions utilisateur notées `rating >= 4` (via
+  `find_similar_arrangement_scores`) d'abord, complétées jusqu'à **2 exemples** depuis
+  `bootstrap_scores.json` (même `specialty`, puis même mode Camelot du socle, puis écart de BPM le plus
+  faible). Les **contre-exemples** (`rating <= 2` + `dj_note` non vide, colonne ajoutée de façon
+  idempotente à `arrangement_scores`) sont injectés sous `CONTRE-EXEMPLES À ÉVITER` via
+  `find_negative_arrangement_notes(specialty, limit)` (priorité à la même `specialty`, puis aux plus
+  récentes) ; une **directive secondaire** proche en tempo et en mode accompagne la directive
+  principale. Le `SYSTEM_PROMPT` reste **100 % statique** (aucune interpolation) pour préserver le
+  **Prompt Caching OpenRouter** : toute donnée variable vit dans le message `user`. La contrainte
+  `rampBeats ∈ 0.25..16` y est rappelée explicitement.
+- **Lecture audio des deux titres, fiche acoustique & lois physiques (ALC-406)** : le `SYSTEM_PROMPT`
+  (toujours **100 % statique**, prompt caching préservé) porte désormais **cinq règles de lecture
+  audio** (règles 11 à 15 du Grimoire) — compréhension du vrai style/tempo/mode des **deux** titres
+  sans inventer d'habillage « OST », calage de `entryBar`/`sourceStartBar` sur les vraies entrées
+  (`firstDrumBar`, `firstVocalBar`, `peakBar`) sans jamais trancher `vocals` au milieu d'un bloc
+  chanté, **protection harmonique Camelot** (−3,0 à −3,5 dB @ 1850–2100 Hz Q 1,2 sur écart 0/±1/relatif ;
+  **−4,5 dB + coupure totale de `A.other` sous les refrains `B.vocals`** sur +2 quintes ou `clash_risk`),
+  **lois physiques absolues** (zéro double basse, zéro collision vocale, zéro bloc redondant, `hpfHz`
+  115–130 Hz sur les voix) et dramaturgie de filtres (`rampBeats` 0.25..16, une vraie respiration,
+  conclusion par soustraction ou `lpf` progressif). Le message `user` reçoit une **fiche acoustique
+  structurée `pairSummary`** calculée côté Rust (`masterBpm`, `bpmDeltaPercent`, `camelotA`/`camelotB`,
+  `harmonicRelation` ∈ same | adjacent | relative | energy_boost_plus2 | clash_risk, `harmonicAlert`
+  ∈ compatible | `protect_chorus_other` | clash_risk, `targetMashupBars`, et par platine `artist`,
+  `title`, `genre`, `bpm`, `camelot`, `firstDrumBar`, `firstVocalBar`, `peakBar`, `vocalDensity` +
+  `barEnergyMap` complet, les repères étant **déduits automatiquement** de la carte). `DeckMeta`
+  gagne `title`/`artist` **optionnels** (`#[serde(default)]`, contrat IPC additif). Le routage ne
+  rabat plus par défaut sur `ost-vocal` un **duo chanté non-OST en mid-tempo lent** (85–97 BPM, cas
+  Depeche Mode 89,6 BPM `9B` × The Stranglers 91,6 BPM `11B`) : il part vers `pop-rock` (ou
+  `genre-flip-rock-hiphop` si une piste est hip-hop/rap). Enfin `enforce_physical_laws` **assainit**
+  toute partition (distante **ou** déterministe) : le grave est retiré de la platine secondaire quand
+  `bass` est actif des deux côtés (défaut **M25** du gabarit `ost-vocal`) et tout repère strictement
+  redondant (stems **et** crossfader **et** filtres — défaut **M49**) est écarté ; le gabarit
+  déterministe ne pose plus `bass` sur `deckB` à ses refrains, qui tissent `B.other` sous
+  `filterB hpf 280 Hz` (règle 9).
+- **Verrou harmonique strict, gabarit compact & diagnostic de repli (ALC-407)** : le test réel sur
+  *Depeche Mode (`8A`, 89,6 BPM) × The Stranglers (`11B`, 91,6 BPM)* — 3 pas sur la roue, donc
+  `clash_risk` — a montré que le repli laissait deux `other` superposés et un creux à −3,0 dB. Un
+  **`ScoreContext`** (spécialité, `harmonic_alert`, rôles A/B) accompagne désormais
+  `enforce_physical_laws`, appliqué à la sortie distante **comme** au repli : sous `clash_risk` ou
+  `protect_chorus_other`, **jamais deux `other` superposés** (`other` retiré de la platine vocale),
+  `other` **coupé sur la platine d'assise dès que la platine vocale chante** (sur `clash_risk`) ou sur
+  les **refrains / climax** (`crossfader >= 0.6` ou dernier tiers de l'arc) sur `protect_chorus_other`
+  — `drums` + `bass` seuls sous la voix —, et `eq.duckGainDb` ramené à **−4,5 dB au plus**.
+  `instrument_stem_guard` passe **avant** le verrou (sinon la réparation du thème ré-ajoutait ce que le
+  verrou venait de couper). Le repli déterministe adopte un **format compact 88–104 mesures**
+  (`DETERMINISTIC_MIN_BARS` / `DETERMINISTIC_MAX_BARS`), renseigne **toujours** `archetype` et
+  `creativeConcept` (le concept nomme le niveau harmonique) et un titre enrichi
+  « Mashup `<clé A>` × `<clé B>` — `<spécialité>` » ; l'arc tient une **seule respiration**, avec intro
+  filtrée `lpf` (8 temps), break `lpf` (4 temps) et outro `lpf` progressif (16 temps). Enfin le
+  diagnostic de repli devient explicite : une **rampe hors bornes est bornée dans 0.25..=16.0** (la
+  partition DeepSeek est conservée au lieu d'être jetée) et tout basculement porte un code stable —
+  `api_key_missing`, `timeout`, `http_error_<code>` (via `http_status_of`), `network_error`,
+  `empty_response: …`, `truncated_response`, `serde_parse_error: …`, `validation_error: …` —
+  journalisé par `eprintln!("[chef_llm] fallback: …")`.
 - **Mode Chef d'Orchestre — partitions d'arrangement JSON (ALC-269)** : dans le groupe `03 MASHUP 1‑CLIC`, le
   bouton compact **`content_paste` COLLER PARTITION** lit `navigator.clipboard.readText()` (ou un mini
   champ texte de repli si WebView2 refuse) et charge une **`MashupArrangementScore`** ; une cartouche
@@ -632,6 +868,410 @@ Onglet central dédié à la synchronisation fine et au mashup de deux pistes.
   `pause()` : une coupure reste une coupure. Le store propage la rampe (`applyStemMutes(id, rampMs)`,
   `applyDeckArrangementMutes`, `applyArrangementStems`) jusqu'à la boucle `arrangementTick` (90 ms),
   le lancement restant instantané.
+  **Étape 1 « Auto-Match Vocal » — profil d'égalisation et de mise à niveau RMS (ALC-408)** : inspiré de
+  la mise à niveau *Matchering* / *UVR6*, le fondu de la voix secondaire dans l'équilibre spectral du
+  lit instrumental porteur. La loi **pure** `computeVocalMatchProfile(instEnvelopes, vocalEnvelope,
+  targetRmsDb?)` (`src/lib/audio/stemMix.ts`) mesure le lit (`drums + bass + other`) par **sommation
+  des puissances** de ses enveloppes RMS et rend trois corrections **bornées** : `gainTrimDb`
+  ∈ **−4.5..+4.5** (niveau moyen de la voix calé sur le lit ou sur une cible explicite, jamais de
+  saturation), `presenceShelfDb` ∈ **−3.0..+3.5** (brillance **3 200 Hz** : un lit dense laisse peu de
+  place, un lit aéré en réclame) et `warmthDb` ∈ **−3.0..+2.0** (lowshelf **250 Hz** : une voix en
+  déficit paraîtrait maigre, une voix dominante empâterait le mix). Repli **NEUTRE** (`0 dB` partout)
+  dès qu'une enveloppe manque, est vide, non finie ou silencieuse (plancher **−60 dBFS**), avec
+  l'utilitaire `envelopeRmsDb`. Côté chaîne (`src/lib/audio/player.ts`), trois nœuds **dédiés** sont
+  insérés en sortie du stem `vocals` — lowshelf 250 Hz → peaking 3 200 Hz (Q 0.9) → trim de gain —
+  **neutres au repos** ; `setVocalMatch(profile)` les pose par `setTargetAtTime(…, 0.08)` (rampe
+  anti-clic) et `resetVocalMatch()` les ramène **exactement** à `0 dB` / ×1. Ces nœuds sont **distincts
+  de `stemGains.vocals`** : le mute et le fader du DJ ne sont jamais écrasés. Le pilotage vit dans le
+  store : `refreshVocalMatch()` (appelé par tout `applyStemMutes`, comme `refreshVocalPocket`) active
+  le profil **uniquement** pendant l'exécution d'une partition ou d'un Auto-Mashup, **et seulement**
+  quand une platine porte l'instrumental et l'autre la voix (sinon neutre strict) ; le profil n'est
+  recalculé que si la **paire** change (les enveloppes d'une piste sont fixes) et il est retiré sur les
+  deux chemins d'arrêt. Complément — jamais substitut — du *Vocal Pocket* et de la *Shared Glue
+  Reverb* : ici on agit sur le **niveau et le timbre de la voix**.
+  **Étape 2 « Mode Studio » — affinage vocal MDX-Net ONNX, 100 % Rust (ALC-409)** : la seconde recette
+  *UVR6*, portée dans `src-tauri/src/stems.rs` via la crate `ort` déjà présente (**zéro Python, zéro
+  binaire externe**). Un modèle vocal **optionnel** est attendu dans
+  `%LOCALAPPDATA%\AlcheMixII\models\mdx_vocal.onnx` (export ONNX MDX-Net standard, type
+  `UVR-MDX-NET-Voc_FT.onnx`), accompagné d'un sidecar facultatif `mdx_vocal.json`
+  (`n_fft`, `hop_length`, `dim_f`, `dim_t`, `compensate`) ; sans sidecar, les défauts standards
+  **6 144 / 1 024 / 3 072 / 256 / 1.035** s'appliquent, chaque valeur aberrante (nulle, négative,
+  `dim_f` au-delà de la borne de Nyquist, JSON illisible) étant écartée **une à une** plutôt que de
+  rendre la configuration inutilisable. Une **session ONNX dédiée et paresseuse**
+  (`static MDX_SESSION: OnceLock<Mutex<Option<Session>>>`) est séparée de la session HTDemucs — les
+  deux modèles cohabitent, le chargement du second n'invalide jamais le premier — avec **DirectML**
+  d'abord et **repli CPU** si l'enregistrement du fournisseur DirectX 12 échoue. Les briques
+  spectrales sont **pures** : `stft_to_mdx_tensor` (STFT stéréo Hann, `dim_f` bins conservés, tenseur
+  planar `[1, 4, dim_f, dim_t]` = `[L_re, L_im, R_re, R_im]`, trames manquantes zéro-paddées) et
+  `mdx_tensor_to_stereo` (iSTFT à **symétrie hermitienne** + *overlap-add* pondéré par la fenêtre et
+  normalisé par la somme des fenêtres au carré, puis `compensate`, troncature à la longueur exacte) ;
+  la normalisation s'appuie sur un **seuil relatif** (`1e-4 × max`) afin de **ne jamais amplifier** le
+  bruit numérique aux bords d'une fenêtre de Hann symétrique. `refine_vocals_mdx_onnx` inspecte
+  **dynamiquement** les dimensions d'entrée de la session (contrat `[1, 4, dim_f, dim_t]` vérifié),
+  découpe la piste en fenêtres de `dim_t` trames à **recouvrement 50 %** et rend la voix affinée à la
+  longueur exacte. Le **Mode Studio** (`separate_stems_studio`) écrit dans un cache **strictement
+  isolé** (`%LOCALAPPDATA%\AlcheMixII\stems-studio\<sha256>\`, version de modèle
+  `htdemucs-4s-onnx+mdx-vocal`) : le cache HTDemucs standard (`stems-v7`) n'est **jamais** écrasé ni
+  invalidé, ses `drums.wav` / `bass.wav` / `other.wav` sont réutilisés tels quels, et la progression
+  est répartie **0.0..0.6** (HTDemucs) / **0.6..1.0** (MDX-Net). Sans `mdx_vocal.onnx`, la voix du
+  cache standard est reprise **sans erreur bloquante**
+  (`eprintln!("[stems] mdx_vocal.onnx absent, repli HTDemucs standard")`). Commandes exposées :
+  `get_mdx_vocal_status` (`{ installed, modelPath, modelSizeBytes }`), `separate_stems_studio`,
+  `check_cached_stems_studio` — les signatures IPC existantes (`separate_stems`, `check_cached_stems`)
+  sont **inchangées**. Tests Rust (`tests_alc409_mdx`, sans aucun `.onnx` requis) : round-trip spectral
+  pur à longueur exacte et erreur intérieure négligeable, séparation stricte des deux caches pour un
+  même SHA-256, statut/config sûrs et repli propre quand le modèle est absent.
+  **Étape 3 « Ensembling spectral pondéré » — fusion magnitude/phase MDX-Net × HTDemucs (ALC-410)** :
+  troisième recette *UVR6*, toujours dans `src-tauri/src/stems.rs`. La voix du Mode Studio n'est plus la
+  sortie brute du seul réseau : les **deux** voix du même morceau (HTDemucs et MDX-Net) sont fondues
+  **dans le domaine spectral** par la loi pure
+  `ensemble_vocals_weighted(ht_l, ht_r, mdx_l, mdx_r, mdx_weight)` — STFT de Hann dédiée
+  (`n_fft = 2048`, `hop = 1024`, **50 %** de recouvrement), **magnitude interpolée**
+  `mag = w × mag_mdx + (1 − w) × mag_ht`, **phase du modèle dominant** (`mdx` si `w >= 0.5`, sinon
+  `ht`) — c'est cette phase cohérente qui évite le « flanger » d'un simple fondu temporel —, spectre
+  rendu **hermitien**, puis iSTFT + *overlap-add* normalisé par la somme des fenêtres au carré avec le
+  **même seuil relatif anti-amplification** (`1e-4 × max`) validé à l'étape précédente. Le poids vit
+  dans `MdxModelConfig.ensemble_mdx_weight` (**défaut 0.70** = 70 % MDX-Net + 30 % HTDemucs), se lit
+  dans `mdx_vocal.json` et reste **borné strictement dans 0.0..=1.0** ; `0.0` restitue HTDemucs **exact**
+  et `1.0` MDX-Net **exact** (aucune FFT dans ces deux cas), la longueur commune `min(HT, MDX)` est
+  respectée à l'échantillon près et la sortie est **finie et bornée −1.0..=1.0**. Dans
+  `separate_stems_studio`, l'ensembling s'applique **avant** l'écriture de `vocals.wav` (la voix
+  standard est relue depuis `stems-v7\<sha>\vocals.wav` et rééchantillonnée à 44,1 kHz) ; une voix
+  standard illisible conserve la sortie MDX-Net seule, et le repli HTDemucs standard quand le modèle
+  est absent reste intact. `STUDIO_MODEL_VERSION` devient
+  `htdemucs-4s-onnx+mdx-vocal+ensemble` — un cache Studio antérieur porte une **autre recette** et
+  n'est plus servi. Tests `tests_alc410_ensemble` (4 cas, aucun `.onnx` requis, fréquences choisies
+  **sur un bin** de la STFT d'ensembling pour une mesure DFT sans fuite) : poids dégénérés restituant
+  chaque modèle à l'échantillon près, atténuation de la fuite du seul HTDemucs mesurée à
+  **25,1 % conservés** (≈ −12 dB) à 8 010,4 Hz avec formant commun **préservé à 100,0 %** à 344,5 Hz,
+  longueur stéréo exacte et sortie finie/bornée jusque sur entrées NaN/±Inf, lecture et bornage du
+  poids dans le sidecar.
+  **Étape 4 « Pont externe facultatif » — délégation à `UVR_CLI.exe` (ALC-411)** : si l'utilisateur
+  possède **déjà** UVR6 sur son PC, la séparation vocale peut être confiée à ses modèles lourds
+  (BS-RoFormer / Mel-Band RoFormer) **sans rien embarquer** — aucun Python, aucun binaire livré, aucun
+  réseau : l'absence d'exécutable reste un état **normal**. La configuration vit dans
+  `%LOCALAPPDATA%\AlcheMixII\models\external_separator.json` (`ExternalSeparatorConfig` —
+  `cli_path`, `model_name`, `timeout_secs` **borné 30..=1800** avec **600** par défaut, `extra_args` ;
+  clés `snake_case` comme `camelCase`, nettoyage idempotent, fichier absent ou illisible → défauts
+  complets). L'exécutable est résolu par chemin explicite **s'il désigne un fichier réel**, sinon
+  automatiquement dans les emplacements usuels d'UVR6 (`Program Files`, `Program Files (x86)`,
+  `ProgramW6432`, `%LOCALAPPDATA%\Programs`, dossier des modèles, profil utilisateur) puis dans `PATH` ;
+  un **dossier** homonyme n'est jamais accepté. Le statut est exposé par
+  `get_external_separator_status()` (`available` / `cliPath` / `modelName`). L'exécution est **isolée et
+  sans shell** : `std::process::Command::new(&cli_path)` avec arguments **typés**
+  (`build_external_cli_args` : morceau, dossier de sortie isolé, `--output_format=WAV`,
+  `--wav_type=PCM_16`, `--single_stem=Vocals`, puis `--model_name=` et les `extra_args` tels quels),
+  dossier de travail `stems-external\<sha256>\uvr-run\` propre au morceau, sorties redirigées vers un
+  journal (aucun blocage de tube), attente bornée par `timeout_secs` avec `try_wait` puis `kill()`. Le
+  WAV vocal est repéré par une loi pure (`locate_external_vocal_wav` : `vocals.wav` prioritaire, puis
+  `*vocal*.wav` / `*(Vocals)*.wav` **insensible à la casse**, un niveau de sous-dossier exploré, dérivés
+  **non** vocaux `no_vocals` / `instrumental` / `karaoke` écartés) puis normalisé
+  (`normalize_external_vocal` : 44,1 kHz stéréo PCM 16, longueur **calée sur le morceau** — troncature
+  ou zéro-padding —, non finis neutralisés, bornage −1.0..=1.0). Le cache est un **troisième** dossier
+  (`stems-external\<sha256>\`, version `htdemucs-4s-onnx+uvr-external`) : `stems-v7` et `stems-studio`
+  ne sont **jamais** écrasés, le socle `drums`/`bass`/`other` vient du cache standard **partagé**
+  (`ensure_standard_cache`, désormais commun avec le Mode Studio). Commandes `separate_stems_external`
+  et `check_cached_stems_external`. Tout échec — exécutable absent, spawn impossible, code retour non
+  nul, délai dépassé, WAV vocal introuvable ou illisible — journalise
+  `eprintln!("[stems] external separator fallback: …")` et bascule **sans blocage** sur
+  `separate_stems_studio`, qui contient lui-même le repli HTDemucs standard. Tests `tests_alc411_external`
+  (3 cas, aucun `UVR_CLI.exe` requis, processus **jamais** lancé) : parsing et bornage du délai,
+  arguments typés et repérage du WAV vocal, isolation stricte des trois caches pour un même SHA-256 et
+  statut sûr quand aucun binaire n'est configuré.
+  **Phrasé vocal du Chef d'Orchestre — plages chantées réelles `vocalSpans` (ALC-412)** : la carte
+  d'énergie par blocs de 8 mesures ne dit pas **où** la voix s'arrête, d'où trois défauts de mix :
+  coupures vocales en milieu de phrase (« effet guillotine »), intros muettes de 10–15 s sur B et
+  transitions brutales entre univers `clash_risk` (`8A × 11B`). Côté frontend, la fonction **pure**
+  `computeVocalSpans(params)` (`src/lib/utils/barEnergyMap.ts`) mesure l'énergie du seul stem `vocals`
+  à la résolution d'**une mesure** (`barSec = (60/bpm) × 4`), la normalise 0..100 (pic vocal → 100,
+  entiers, jamais NaN), marque une mesure « chantée » à partir de **18/100**
+  (`VOCAL_ACTIVITY_THRESHOLD`), **referme les micro-respirations** d'une mesure ou moins
+  (`VOCAL_MICRO_BREATH_BARS`), regroupe les mesures contiguës en intervalles 1-indexés plafonnés à
+  **32 plages** (`MAX_VOCAL_SPANS`) et rend `[]` si l'enveloppe `vocals` est absente, vide, nulle ou
+  silencieuse (le repli `fallbackEnvelope` n'est **jamais** utilisé : il ne dit rien de la voix).
+  `VocalSpan { startBar, endBar }` et `vocalSpans?: VocalSpan[]` (+ `title?` / `artist?`) rejoignent
+  `DeckMetaInput` (`src/lib/ipc/client.ts`), et le site d'appel réel de `generateChefArrangementScore`
+  (`BarrelOrganView.svelte`, la vue Beatgrid/Orgue) les alimente pour A et B **au moment de la
+  génération** — sans la moindre modification visuelle. Côté Rust, `DeckMeta` gagne
+  `#[serde(default)] vocal_spans: Vec<VocalSpan>` (`camelCase`, `u32`) ; `normalized_vocal_spans`
+  écarte une mesure 0, remonte un `endBar` incohérent, trie, **fusionne les plages contiguës** et
+  plafonne à 32 ; `deck_summary` **expose `vocalSpans`** et déduit `firstVocalBar` des spans
+  (`firstVocalBarSource` ∈ `vocalSpans` | `barEnergyMap`, la carte restant le repli). Le
+  `SYSTEM_PROMPT` reste **100 % statique** (prompt caching) et gagne les **règles 16** (anti-guillotine :
+  aucune coupure de `vocals` à l'intérieur d'une plage, tout relais au bord `endBar + 1`), **17** (calage
+  d'intro B : `deckB.sourceStartBar` sur la première plage quand `startBar >= 5`) et **18** (sas neutre
+  de 2 à 4 mesures `deckA: ["drums","bass"]`, `deckB: []` sur `clash_risk`). Enfin trois **garde-fous
+  déterministes** complètent `enforce_physical_laws` — donc la sortie distante **comme** le repli
+  `build_deterministic_score` (le `ScoreContext` porte les plages nettoyées des deux platines) :
+  **recalage de l'intro de B** (`sourceStartBar` reculé d'une mesure avant la première plage quand B
+  vocal démarre à sa première mesure), **snap anti-guillotine** (coupure tombant strictement à
+  l'intérieur d'une plage repoussée à `endBar + 1`, projection `bar − entryBar + sourceStartBar` pour B,
+  monotonie stricte de `timeline` préservée) et **sas neutre anti-clash** (bascule directe d'orateur à
+  ≥ 6 mesures d'écart → repère de 3 mesures sans voix ni `other`, label « Sas neutre anti-clash »).
+  Sans télémétrie `vocalSpans`, aucun de ces garde-fous ne s'arme : le comportement d'ALC-407 est
+  strictement conservé. Contrats : 6 cas `computeVocalSpans` (`tests/barEnergyMap.test.ts`), 2 cas
+  `vocalSpans`/`title`/`artist` (`tests/ipcCamelCase.test.ts`), `tests_alc412_vocal_spans` (3 cas) et
+  `tests_alc412_guards` (3 cas : M9 → M8, M16 → M21, sas à M18 sur `8A × 11B`).
+  **Cadrage compact du mashup — micro-blocs vocaux, clignotements d'une mesure et outro filtrée (ALC-413)** :
+  le test réel *Depeche Mode 8A 89,6 BPM × The Stranglers 11B 91,6 BPM* avait produit une partition de
+  **189 mesures / 35 repères** avec des micro-blocs vocaux de 1 à 2 mesures (`M148 → M149`, `M180 → M181`),
+  un `duckGainDb` resté à **-3 malgré `clash_risk`** et un `sourceStartBar: 1`. Quatre garde-fous de
+  cadrage complètent `enforce_physical_laws` — donc la sortie distante **comme** le repli
+  `build_deterministic_score` : **durée minimale des blocs vocaux** (tout bloc portant `vocals` sur une
+  platine et dont la durée jusqu'au repère qui le coupe est strictement inférieure à
+  `MIN_VOCAL_BLOCK_BARS = 4` est écarté — la transition instrumentale précédente l'absorbe — à condition
+  qu'un bloc d'au moins 4 mesures survive ailleurs et jamais pour un bloc qui court jusqu'au dernier
+  repère, dont la fin est inconnue) ; **absorption des micro-respirations instrumentales** (un repère
+  d'une seule mesure, sans voix et dont les stems sont inclus dans la scène suivante via
+  `stems_subset_of`, disparaît au lieu d'ouvrir un trou d'une mesure) avec **relance de la
+  déduplication stricte** (`dedupe_timeline_strict`, extraite en fonction) après chaque passe ;
+  **plafond de portée et de densité** (`MAX_TIMELINE_BARS = 104` mesures, `MAX_TIMELINE_CUES = 14`
+  repères : au-delà, troncature dans la fenêtre `OUTRO_CUTOFF_BAR = 96` puis **unique bloc Outro sans
+  voix** `deckA: ["drums","bass","other"]` / `deckB: []` portant un vrai filtre de fermeture
+  `filterA: { lpf, freqHz 1400, rampBeats 16 }` — `normalize_filters` étant déjà passé, il n'est jamais
+  ramené à `"none"` sur le dernier repère) ; **`eq.duckGainDb` garanti** sous harmonie verrouillée à
+  `min(valeur courante, -4.5)` (un creux déjà plus profond n'est jamais adouci) avec conteneur `eq`
+  recréé s'il manque ou n'est pas un objet, ce qui ne dépend plus de la forme de ce que le modèle
+  renvoie ; enfin **anti-souffle sur l'intro de B** : le recalage de `deckB.sourceStartBar` s'appuie sur
+  la première plage chantée **réelle** (au moins `MIN_VOCAL_SPAN_BARS = 2` mesures) et ignore un
+  micro-span de souffle résiduel `{ startBar: 1, endBar: 1 }`. Le `SYSTEM_PROMPT` reste **100 % statique**
+  et gagne la **règle 19** (cadrage compact : ≤ 104 mesures, ≤ 14 repères, blocs vocaux d'au moins
+  4 mesures, respiration d'au moins 2 mesures, outro instrumentale fermée par `lpf` 1 400 Hz). Contrats :
+  `tests_alc413_cadrage` (3 cas : micro-blocs de 1 et 2 mesures écartés avec le vrai couplet de 8 mesures
+  préservé, 35 repères / 171 mesures ramenés à ≤ 14 repères et ≤ 104 mesures avec outro `lpf` et sans
+  troncature sous le plafond, `duckGainDb` de -3.0 recollé à -4.5 sous `8A × 11B` avec creux profond
+  préservé et recalage à M8 malgré le micro-span parasite).
+  **Trois défauts d'écoute corrigés à la racine, et halo lumineux conditionné au son réel (ALC-414)** :
+  (1) **Zéro chevauchement vocal** — `enforce_physical_laws` (`chef_llm.rs`) gagne l'étape `1bis` : quand
+  les deux platines portent `vocals` au même repère, la voix est retirée de la platine **rythmique** et
+  reste sur la platine vocale, **hors verrou harmonique aussi** (deux voix simultanées ne sont jamais un
+  effet) ; le `SYSTEM_PROMPT` statique perd l'exception d'appel-réponse (règles 2 et 14). Côté moteur,
+  `setStemComplement` refuse d'**ouvrir** `vocals` quand le repère le montre coupé (`arrangementCut`) —
+  la porte par laquelle l'écho vocal et l'alternance rouvraient une seconde voix —, `handOverVoice`
+  (seul point d'ouverture de l'appel-réponse) n'écrit rien si le repère ne laisse pas chanter la platine
+  qui prend la parole, et `enforceSingleVocalDeck` retire la voix de la platine qui ne chantait pas au
+  repère précédent si une partition ancienne ou éditée à la main demande les deux voix.
+  (2) **Auto-Match Vocal calibré sur le chant réel** — `envelopeActiveRmsDb` (`stemMix.ts`) mesure le RMS
+  sur les **seules trames actives** (≥ 0,25 × pic, `VOCAL_MATCH.activeFrameRatio`), appliqué au vocal
+  **et** au lit instrumental : les silences d'intro et de breaks ne diluent plus la comparaison ; le
+  plafond de `gainTrimDb` passe de **+4.5 à +9.0 dB** (bornes −4.5..+9.0) pour rattraper un écart de 10
+  à 12 dB entre un master moderne et la voix d'un *extended mix*, et `player.ts` protège le bus vocal
+  par un limiteur doux (`createVocalBusLimiter` : seuil −2 dB, ratio 4, attaque 5 ms, relâchement 80 ms)
+  en aval du trim — transparent sous le seuil, jamais bloquant sur un contexte incomplet.
+  (3) **Calage de B sur un vrai début de phrase** — la loi pure `vocalEntryRealignTargetSeconds` décide,
+  à chaque entrée vocale (muette → active), si la position tombe dans un silence de plus d'une mesure ou
+  à plus d'une mesure du début d'une strophe entamée : la cible est alors le début de la strophe
+  **suivante**, quantifié au downbeat, jamais en arrière ; `realignVocalEntryOnPhrase`
+  (`mixer.svelte.ts`) ferme la voix (fondu 60 ms), recale la tête de lecture et laisse le repère la
+  rouvrir.
+  (4) **Halo lumineux conditionné au deck qui produit réellement du son** — nouveau module pur
+  `isDeckAudiblyPlaying` (`utils/deckAudibility.ts`) : en lecture **et** gains ouverts (volume ×
+  crossfader × dosage d'arrangement) **et** au moins un stem non muet (mutes DJ + veto du repère
+  confondus ; en « vocal only », seule la voix décide). `DeckA.svelte` / `DeckB.svelte` conditionnent le
+  halo de la baie (émeraude `#10b981` sur A, bleu électrique `#3b82f6` sur B), le `drop-shadow`
+  d'en-tête et le cabochon de tête de lecture à cet état — une platine coupée reste en veille.
+  Contrats : `tests_alc414_overlap` (2 cas Rust), `tests/deckAudibility.test.ts` (4 cas),
+  `tests/vocalEntryRealign.test.ts` (4 cas), 2 cas ALC-414 dans `tests/vocalMatch.test.ts`.
+  **Mode STUDIO officiel — téléchargement 1-clic du modèle vocal, sélecteur STD | STUDIO, crédit MIT
+  (ALC-415)** : le Mode Studio (MDX-Net ONNX + ensembling pondéré, ALC-409/410) devient installable et
+  lisible par l'utilisateur. Côté **Rust** (`stems.rs`), `download_mdx_vocal_model(on_progress)` —
+  asynchrone (`spawn_blocking` + canal cloné) — crée `%LOCALAPPDATA%\AlcheMixII\models\`, télécharge en
+  **streaming** via `ureq` depuis la source primaire (release GitHub du dépôt de modèles UVR) avec
+  **repli automatique sur le miroir Hugging Face**, écrit `mdx_vocal.onnx.part`, émet la progression
+  réelle (`Content-Length`, sinon estimation bornée sur 66,8 Mo ; pas d'émission de 0,005 pour ne pas
+  inonder l'IPC), **valide la taille** (`MDX_MODEL_MIN_BYTES` = 50 Mo) puis **renomme atomiquement** —
+  tout échec supprime le `.part`. `uninstall_mdx_vocal_model()` retire modèle et fichier de travail, et
+  `reset_mdx_session()` fait prendre en compte le nouveau modèle **sans redémarrer** l'application. Les
+  lois pures `mdx_download_progress`, `mdx_model_size_is_valid`, `promote_mdx_part`, `discard_mdx_part`
+  et `uninstall_mdx_vocal_model_at` portent la logique ; l'erreur `AppError::ModelDownload` expose le
+  code IPC `MODEL_DOWNLOAD_ERROR`. Côté **IPC**, `client.ts` gagne `MdxVocalStatus`,
+  `getMdxVocalStatus`, `downloadMdxVocalModel`, `uninstallMdxVocalModel` et — jusque-là **absentes** en
+  TypeScript — `checkCachedStemsStudio` / `separateStemsStudio`. Côté **store**, `stemQualityMode`
+  (persisté, défaut `standard`), `mdxModelInstalled`, `mdxDownloadStatus`, `mdxDownloadProgress`,
+  `mdxDownloadError`, l'interrogation du disque au démarrage (garde WebView2), `setStemQualityMode`,
+  `installMdxVocalModel` (progression réelle puis **bascule automatique en Studio**),
+  `uninstallMdxVocalModel`, `refreshMdxModelStatus`, `deckStemsAreStudio` et `reextractDeckStemsStudio` ;
+  `applyCachedStems` regarde le cache Studio **avant** le standard et `extractDeckStems(id, { forceStudio })`
+  choisit la commande — la loi pure `resolveStemQualityMode` garantit que **Studio ne s'applique jamais
+  sans modèle installé**. Côté **interface**, le composant `StemQualitySwitch.svelte` (Venezia 1889,
+  Material Symbols, `whitespace-nowrap`, `tabular-nums`) est posé en « Ligne 0 » du tiroir STEMS IA des
+  **deux platines** : segments `STD | STUDIO`, bouton `TÉLÉCHARGER MODÈLE (67 MO)` qui devient une
+  **barre de progression dorée** pendant le téléchargement puis active STUDIO, et `AFFINER VOIX` quand
+  la platine joue encore du standard. Le **crédit licence MIT** du modèle (MDX-Net / UVR-MDX-NET-Voc_FT,
+  KUIELab / Anjok07 / communauté UVR, non-affiliation) vit dans le registre
+  `src/lib/data/thirdPartyLicenses.ts` et l'infobulle est **composée depuis ce registre**. Contrats :
+  `tests_alc415_model_download` (3 cas Rust, sans réseau), `tests/stemQuality.test.ts` (9 cas) et 1 cas
+  IPC. Portes : `cargo check` 0/0, `cargo test --lib` 187/187, `npm run check` 0/0, `node --test` 926/926.
+  **Éditeur d'échantillons non destructif — découpe, ordonnancement et export des stems (ALC-432)** :
+  les quatre registres des deux platines deviennent des **clips** que l'on découpe, réordonne et dose,
+  sans jamais réécrire un fichier audio ni un stem séparé — seul l'**ordonnancement** est compilé en
+  partition `MashupArrangementScore` v1.0, donc exécuté par le moteur existant. Ouvert par la touche
+  **ÉDITER SAMPLES** du pupitre Mashup & IA du Beatgrid (même rangée d'actions : aucune hauteur ajoutée,
+  `h-screen overflow-hidden` tenu), `SampleEditorModal.svelte` montre **une frise par registre et par
+  platine** (huit voies, libellés et glyphes issus de `STEM_CONFIG`, ALC-356) sous une **règle de mesures**
+  graduée `M1`, `M5`, `M9`… ; une voie dont les stems ne sont pas séparés se replie proprement sur
+  « Stems non séparés — lancer l'extraction (STD / STUDIO) ». L'outil **Couper** découpe au clic sur une
+  mesure (surface `role="slider"` : flèches = curseur, Entrée = coupe) avec un **aimant** de 1, 4 ou
+  8 mesures ; le **glisser-déposer** et les boutons Monter / Descendre réordonnent une voie en recalculant
+  des `targetStartBar` **contigus** (aimantés sur la grille), et chaque clip se **renomme**, se
+  **duplique**, se **mute** (il garde sa place et n'écrit alors qu'un silence), se **supprime** (la voie
+  est recollée sans trou) et reçoit un **dosage en dB** (−24…+6, la même échelle que `cue.gainA`) et un
+  **filtre discret** `HPF` / `LPF` avec sa fréquence. La **pré-écoute** d'un clip cale la platine sur le
+  début de sa **source** (`arrangementSourceSecAtBar` + `seek`), n'ouvre que ses registres, puis rend les
+  **mutes et le transport exactement tels qu'ils étaient** : rien n'est écrit, rien n'est perdu. Les deux
+  actions de sortie sont **COPIER JSON** et **APPLIQUER AU BEATGRID** (seul chemin d'écriture :
+  `importArrangementScoreText` du store, la partition active servant de référence scellée — rôles de
+  platine, `eq.duckGainDb`, `deckB.sourceStartBar` traversent la compilation intacts). La loi est
+  **entièrement pure** dans `stemMix.ts` (`splitSampleClipAtBar` — deux fragments contigus dont la somme
+  des durées est conservée au millième et dont l'identifiant dérive de la coupe ; `reorderSampleClips` ;
+  `compileClipsToArrangementScore` — un repère à chaque borne de clip, **coupure explicitement écrite**
+  dans les trous, ordre canonique des registres, dosage et filtre portés, repères identiques fusionnés ;
+  `sampleClipsFromArrangementScore`, `sampleClipBarsFromSeconds`) : la vue ne fait que l'appeler, et
+  **zéro ligne de Rust** n'a été touchée. Contrats : `tests/alc432.test.ts` (12 cas), dont la preuve que
+  la partition compilée est **acceptée par le parseur canonique** du moteur.
+  **Détection automatique des segments de parole et édition par phrase (ALC-433)** : le moteur
+  reconnaît désormais **chaque phrase chantée** d'un stem VOIX et la rend éditable. La détection est une
+  **loi pure** (`detectVocalSegments`, `stemMix.ts`) : seuil **adaptatif au pic réel** (`max(0,08 ; pic ×
+  0,25)`, comme l'entrée vocale ALC-196-1), **hystérésis** attaque / relâchement (le relâchement vaut 60 %
+  de l'attaque : un creux tombé à la moitié du pic reste de la voix, un vibrato ne hache pas la phrase),
+  ouverture sur un **créneau soutenu de 3 bins**, **plancher anti-résidus** (le bruit de séparation n'est
+  jamais une phrase), **fusion des pauses courtes** (`mergeGapSeconds`, 0,45 s — une respiration ne coupe
+  pas) puis **rejet des phrases trop brèves** (`minDurationSeconds`). Chaque segment expose ses bornes en
+  secondes (`startSeconds` / `endSeconds`, borne de fin **exclue**), sa **crête mesurée** (`peakRms`) et,
+  quand un tempo est connu, ses **mesures** (`startBar` / `endBar` — sinon `0` : aucun barème inventé).
+  Le store publie `vocalSegmentsA` / `vocalSegmentsB` **dès que l'enveloppe du stem VOIX est calculée**
+  (montage des stems) et les purge à l'éjection ; une **redétection** (bouton `AUTO-DÉCOUPER`) reporte un
+  mute posé par **recouvrement de plage**, jamais par rang. Le mute d'une phrase s'applique par un **veto
+  de phrase** dans `applyStemMutes` — le seul écrivain des gains — exactement comme le veto du repère du
+  Rouleau (ALC-368) : il ne fait que **couper**, il ne peut donc jamais contredire le mute manuel ni le
+  fader du DJ, et une **seule** rampe est posée au franchissement d'une phrase (automate 60 fps gardé par
+  une clé d'état, qui s'arrête de lui-même). Dans l'éditeur de samples, une **bande des phrases** par
+  platine montre les segments `V1`, `V2`… en pourcentage de la source (grille de mesures peinte par
+  `background-size`, aucun élément par mesure) : **clic = couper / rouvrir**, **glissement horizontal =
+  déplacer** (durée conservée, aimant sur la mesure de la platine multipliée par l'aimant du tiroir),
+  **flèches = déplacement au clavier**, et `AUTO-DÉCOUPER` relance la détection des deux platines.
+  Contrats : `tests/vocalSegments.test.ts` (10 cas). **Zéro ligne de Rust.**
+  **Hygiène harmonique et cohérence du Chef d'Orchestre (ALC-416)** : suite à la partition **réelle** *Depeche Mode 8A
+  (89,6 BPM) × The Stranglers 11B (91,6 BPM)*, notée **13,5 / 20 < 18 / 20** — drum swap contradictoire, `hpf`
+  destructeur, en-tête qui annonce une entrée que la timeline n'honore pas, outro figée à 3 200 Hz. Tout se joue dans
+  `enforce_physical_laws` (`chef_llm.rs`). **Anti-clash & protection du drum swap** : étape *3bis* — sous
+  `harmonicAlert == "clash_risk"`, la bascule d'assise du Grimoire (règle 10 : `drums` chez le chanteur, `bass` chez le
+  rythmicien) est **désamorcée** (`drums` retiré de la platine vocale et rendu à la platine rythmique, qui porte déjà la
+  basse) ; en harmonie franche, la bascule reste autorisée — aucun comportement perdu, et la règle 10 du prompt le dit
+  désormais. Étape *3ter* : un `hpf` **destructeur** (`DESTRUCTIVE_HPF_HZ` = 220 Hz) sur un repère qui porte `drums` ou la
+  voix lead est ramené à `VOCAL_HPF_FLOOR_HZ` = 115 Hz (bord bas du contrat vocal), par la loi pure
+  `clamp_destructive_hpf` ; un passe-haut de **nettoyage** sur une platine sans batterie ni voix garde sa valeur. Le
+  verrou `duckGainDb <= -4.5` d'ALC-413 est conservé. **En-tête & quotas** : `entryBar` de la platine vocale est
+  **synchronisé** sur le `bar` du premier repère qui la fait chanter, et `sourceStartBar` est recalé dès que la première
+  plage chantée réelle commence à `MIN_VOCAL_ENTRY_REALIGN_BAR` = 2 (ALC-412 exigeait M5 : une entrée à M3 restait sur
+  son silence). Nouvelle étape *6bis* : la durée **continue** d'un bloc vocal est plafonnée à `MAX_VOCAL_BLOCK_BARS` =
+  16 mesures — au-delà, un **sas neutre** (`deckA: ["drums","bass"]`, `deckB: []`) est inséré à la seizième mesure et
+  la voix de la platine est fermée sur `VOCAL_BLOCK_BREATH_BARS` = 2 mesures ; la passe est calculée **avant** le
+  nettoyage des blocs courts d'ALC-413, pour qu'une queue devenue trop brève soit absorbée par la passe suivante, et
+  `dedupe_timeline_strict` est relancée. Étape *10* : le **dernier repère** est une soustraction réelle — aucune voix
+  d'aucun côté, platine vocale retirée, socle jamais vide (`["drums","bass","other"]` au pire), `filterA` en `lpf`
+  ≤ 1 400 Hz à rampe ≥ 12 temps (`OUTRO_LPF_MAX_HZ` / `OUTRO_LPF_MIN_RAMP_BEATS`) — jamais `none`, jamais 3 200 Hz.
+  **Cohérence des libellés** : étape *11*, loi pure `normalize_cue_label` — un libellé ne nomme jamais la voix d'une
+  platine qui ne chante pas sur ce repère (« Refrain A + voix B » sans `A.vocals` → « voix B ») et un repère sans voix
+  parle de respiration / sas / outro ; la détection passe par des racines de vocabulaire (`VOICE_LABEL_ROOTS`) suivies de
+  la lettre de platine, donc « Refrains narratifs » n'est pas pris pour une mention de A ; la passe est **idempotente** et
+  ne vide jamais un libellé. `SYSTEM_PROMPT` reste **100 % statique** (prompt caching) : règle 19 durcie et nouvelle
+  règle 20. Contrats : `tests_alc416_hygiene` (3 cas Rust, avec contre-épreuves en harmonie franche et idempotence) ;
+  six tests existants réalignés (alc406, alc407, arc déterministe, alc412, alc413 ×2). Portes : `cargo check` 0/0,
+  `cargo test --lib` 190/190, `npm run check` 0/0, `node --test` 926/926.
+  **Passage au-dessus de 18/20 — équilibre EQ, dynamique de duo et respiration finale (ALC-417)** : suite à la même
+  partition **réelle** *Depeche Mode (8A, 89,6 BPM) × The Stranglers (11B, 91,6 BPM)*, quatre défauts restants. **Plancher
+  EQ garanti sur l'objet retourné** : le bloc d'égalisation d'ALC-413 devient la **loi pure** `enforce_duck_floor(v,
+  harmonic_alert)` (idempotente) et le **dernier mot** d'`enforce_physical_laws` — après toute reconstruction ou
+  normalisation de `eq`, `duckGainDb` passe à `min(courante, DUCK_FLOOR_DB = -4.5)` : `-3,0` est recollé à `-4,5`, un creux
+  plus profond (`-5,0`, `-6,0`) reste intact, et un conteneur `eq` absent ou mal formé (chaîne, tableau, `null`) est recréé
+  avec le plancher. La garantie porte sur le **JSON sérialisé** au frontend, vérifiée par aller-retour `to_string` /
+  `from_str`. **Dynamique de duo** : verdict pur `vocal_dynamics(partner_role, partner_sings, lead_sings)` (`Ok` / `Cameo`
+  / `SwapLabel`) et loi pure `cameo_cue_index` — quand la seule platine vocale monopolise tout le chant, la partenaire
+  reçoit un **caméo** (repère de transition sans voix d'aucun côté, assise en place, durée ≥ `MIN_VOCAL_BLOCK_BARS`, à ≥
+  `FINAL_BREATH_BARS` de l'outro, jamais le dernier repère ; le **dernier** candidat est retenu, un caméo se place tard dans
+  l'arc) ; si son rôle est instrumental, **aucun chanteur n'est inventé** — l'en-tête d'arc `creativeConcept` nomme le
+  vocal-swap une fois (écriture hors emprunt de `timeline`). Jamais de chevauchement `A.vocals` + `B.vocals`. **Respiration
+  finale et outro progressive** : étape *11bis* — la voix est fermée sur toute la fenêtre `]outro − 6 ; outro[`, donc le
+  dernier repère chanté est à `FINAL_BREATH_BARS` = 6 mesures ou plus de la fermeture, et le sas — repère « Respiration
+  finale — socle seul » portant déjà le passe-bas de fermeture — est matérialisé au bord de la fenêtre quand ses stems le
+  distinguent des voisins et que le plafond de densité le permet. Le dernier repère reste une soustraction réelle (platine
+  vocale retirée, aucune voix) fermée par `filterA` `lpf` ≤ 1400 Hz à rampe ≥ 12 temps — jamais 3 200 Hz ni 4 temps.
+  `entryBar` / `sourceStartBar` d'ALC-416 sont conservés et couverts. `SYSTEM_PROMPT` reste **100 % statique** : nouvelle
+  **règle 21** (creux ≥ -4.5 dB jamais adouci, caméo ou vocal-swap nommé selon le rôle, respiration de 6 mesures, fermeture
+  `lpf` ≤ 1400 Hz / rampe ≥ 12) et assertions de test étendues. Contrats : `tests_alc417_duo_dynamics` (3 cas Rust). Portes :
+  `cargo check` 0/0, `cargo test --lib` 193/193, `npm run check` 0/0, `node --test` 926/926.
+  **Scellement de la sortie finale du Chef d'Orchestre (ALC-418)** : le JSON **retourné au frontend** reflète
+  réellement les garde-fous des trois tickets précédents, sur tous les chemins. **Trace IPC** : la loi pure
+  `format_ipc_out_trace(v)` compose une ligne unique — `source`, `eq.duckGainDb`, `deckB.entryBar`,
+  `deckB.sourceStartBar`, `timeline.len` et le dernier repère (`bar`, `deckA`, `deckB`,
+  `filterA.type/freqHz/rampBeats`) — que `generate_chef_arrangement_score` écrit sur `stderr` **après** l'assemblage
+  final et **avant** la sérialisation : le diagnostic voit exactement ce que l'appelant reçoit, sans clé ni donnée de
+  session. **Scellement universel** : `seal_final_output(v, ctx)` est le **dernier passage obligé** des trois chemins
+  de retour (succès OpenRouter, relance unique sans `response_format`/`reasoning`, repli déterministe) — branché dans
+  `finalize_openrouter_payload_with_context`, dans `compose_score` **après** `tag_source` / `tag_fallback_reason` du
+  repli, et à la **frontière IPC** (contexte reconstruit avant le déplacement des métadonnées dans `spawn_blocking`).
+  Il rejoue les lois, **repose le plancher d'EQ**, et **boucle jusqu'au point fixe** (`SEAL_MAX_PASSES` = 3 ;
+  0 correction = point fixe) : le calage d'en-tête change la projection du snap anti-guillotine, une seconde passe
+  rend donc la partition stable. Invariants tenus sur l'objet final : `eq.duckGainDb` = `min(courante, -4.5)` sous
+  harmonie verrouillée (creux plus profond intact, `eq` absent ou mal formé recréé, `duckFreqHz` 2000 Hz jamais
+  touché — on coupe la fréquence, on n'évide pas la voix) ; aucun `hpf` ≥ 220 Hz sur un repère portant `vocals` ou
+  `drums` (115 Hz au plus) ; outro en soustraction réelle fermée par `filterA` `lpf` ≤ 1400 Hz à rampe ≥ 12 temps ;
+  `entryBar` aligné sur la première entrée chantée de la platine vocale et `sourceStartBar` recalé dès M2. Deux
+  **non-idempotences réelles** sont corrigées : le plafond de seize mesures et le snap anti-guillotine se
+  repoussaient mutuellement à chaque passe (sas posé dans une phrase ramené au bord de la plage, respiration d'une
+  mesure absorbée, bloc redevenu trop long) — le sas est désormais borné **deux mesures avant le repère qui coupe** et
+  **au bord de la dernière plage chantée**, et **le plafond s'efface** quand la phrase se termine sur la coupure (la
+  phrase l'emporte), le comptage ne comptant plus un sas déjà en place comme une correction. `SYSTEM_PROMPT` reste
+  **100 % statique** : la règle 20 interdit explicitement `filterB: {"type":"hpf","freqHz":280}` sur un repère de
+  chant ou de batterie et `{"type":"lpf","freqHz":3200,"rampBeats":4}` en outro. Contrats :
+  `tests_alc418_final_seal` (3 cas). Portes : `cargo check` 0/0, `cargo test --lib` 196/196, `npm run check` 0/0,
+  `node --test` 926/926.
+  **Fidélité de la partition entre la sortie IPC Rust et l'état frontend (ALC-419)** : l'**écrasement** des valeurs
+  scellées par Rust n'avait pas lieu à la réception mais dans la **modale d'édition**. L'audit du chemin complet —
+  `generateChefArrangementScore` (`BarrelOrganView`) → `importArrangementScoreText` → `resolveArrangementImport` →
+  `parseAndValidateArrangementScore` → `activeArrangementScore` — confirme **un seul passage**, un remplacement
+  **intégral** (aucune fusion, aucun brouillon ni preset réhydraté : `resolveArrangementImport` rend `keepPrevious` pour
+  un texte refusé sans toucher la partition active), un état écrit à trois endroits seulement (déclaration, import,
+  `clearArrangementScore` = bouton EFFACER explicite) et un parseur canonique qui **conserve** les valeurs reçues
+  (`clampNum` ne ré-échantillonne pas : `-4.5`, `1400` et `16` traversent). Le défaut était dans
+  `buildEditedArrangementScore`, qui **reconstruisait une partition entière** depuis les blocs : `eq.duckGainDb` revenait
+  à `-3.0`, `deckB.sourceStartBar` à `1`, et `arrangementCueFilter` ramenait tout filtre aux valeurs du projet (`lpf`
+  3200 Hz / rampe 4) — les trois symptômes exacts. Correctif : le modèle de bloc porte désormais la **fréquence et la
+  rampe réelles** (`filterAFreqHz` / `filterARampBeats` / `filterBFreqHz` / `filterBRampBeats`), `arrangementCueFilter`
+  conserve ses valeurs quand le type ne change pas, et `buildEditedArrangementScore(blocks, meta, base)` reçoit la
+  **partition active** : rôle, `startBar`, `sourceStartBar`, `masterBpm`, `crossfader`, dosages racine, `archetype`,
+  `creativeConcept` et tout `eq` sont préservés, seuls `entryBar` (si l'édition déplace réellement la première voix de B)
+  et la `timeline` suivent le geste — dosages et fondu par repère conservés à mesure inchangée. La modale pose
+  `baseScore` à l'ouverture (partition active), à chaque JSON valide saisi et à chaque motif appliqué explicitement.
+  **Garde-fou d'affichage des filtres secondaires** : loi pure `isOrphanCueFilter(type, stems)` — un `hpf` sur une
+  platine **sans aucun stem** (bloc de respiration / outro `deckB: []`) est neutralisé, à la construction des blocs comme
+  à leur sérialisation, alors qu'un passe-haut de nettoyage sur une platine portant du contenu reste légitime ; une
+  partition **reçue** n'est pas réécrite par cette garde (Rust reste l'autorité sur ce qu'il scelle). Contrats :
+  `tests/arrangementScoreFidelity.test.ts` (4 cas). Portes : `npm run check` 0/0, `node --test tests/` 930/930,
+  `cargo check` 0/0 (aucun fichier Rust touché).
+  **Cohérence rédactionnelle et structurelle des partitions (ALC-420)** : les garde-fous structurels des tickets
+  précédents **déplacent des repères après l'écriture des libellés** — la partition annonçait « (8 mes) » là où il y en
+  avait 12. La loi pure `align_label_to_gap` (durées `(8 mes)` / `(16 mesures)`, plages `(M9–M48)` avec tirets simples,
+  demi-cadratins ou cadratins ; vocabulaire de l'auteur conservé, toute autre parenthèse laissée intacte) et la passe
+  `align_timeline_labels` **recalculent chaque mention sur l'écart réel** `next.bar - bar` : la plage sur ses bornes
+  réelles, le **dernier repère** (outro) **perd sa durée** (sa fin n'est pas bornée par la timeline — une durée y serait
+  une invention), et un sas ou une respiration **sans** durée reçoit la sienne (une transition annonce toujours sa
+  longueur). Le **`creativeConcept` est synchronisé** : `align_concept_attenuation` remplace l'atténuation citée par le
+  creux **réel** de l'en-tête (mots-clés creux/duck/atténuation seuls — jamais une fréquence ni un ratio de tempo),
+  `effective_duck_db` borne le creux de la règle active par le plancher du verrou harmonique (`-4.5` sous `clash_risk`,
+  un `-6.0` reste `-6.0`), et le prompt **`user`** ne cite plus « duckGainDb -3.5 dB @ 1800 Hz » en dur mais la valeur
+  réelle du duo et son alerte (`SYSTEM_PROMPT` toujours **100 % statique**). L'**ouverture vocale** annoncée est
+  corrigée : `align_concept_voice_claims` neutralise un « dès M1 »/« dès l'intro » quand la première mesure chantée est
+  plus loin, et `concept_vocal_chapters` annexe une phrase **factuelle** dérivée de la timeline (« Chapitrage réel :
+  entrée voix B à M9 ; relais voix A à M25. ») — voix lead à sa première mesure chantée, relais de l'autre platine
+  **uniquement** là où elle porte réellement `vocals` ; l'annexe est remplacée, jamais empilée. Ces deux passes ferment
+  `seal_final_output`, après les garde-fous et le plancher d'EQ : **dernier mot** sur l'objet retourné. Côté affichage,
+  trois lois pures (`labelAnnouncedBars`, `labelDurationMismatch`, `arrangementLabelMismatches`) permettent de
+  **signaler** un libellé saisi qui annonce une durée que la timeline ne tient pas, **sans jamais le réécrire** (aucun
+  changement de markup ni de charte). `SYSTEM_PROMPT` : **règle 22** statique. Contrats : `tests_alc420_coherence`
+  (3 cas Rust) et `tests/arrangementLabelDurations.test.ts` (4 cas Node). Portes : `cargo check` 0/0,
+  `cargo test --lib` 199/199, `npm run check` 0/0, `node --test` 934/934.
   **Démarrage garanti de `▶ EXÉCUTER` (ALC-313)** : une partition générée ne peut plus rester bloquée
   à `00:00` en silence. Les **pré-conditions** sont vérifiées avant toute préparation — les deux
   platines chargées (`arrangementLaunchPrecheck`, motif exact « Chargez les deux platines A et B avant
@@ -1245,7 +1885,7 @@ Onglet central dédié à la synchronisation fine et au mashup de deux pistes.
 
 ---
 
-## 2.5 L'Orgue de Barbarie — vue 03 • ORGUE (ALC-351)
+## 2.5 L'Orgue de Barbarie — vue 03 • ORGUE
 
 Troisième cran du carrousel central, entre LIBRAIRIE et BEATGRID. Elle lit une **partition
 pré-écrite** (cylindre / rouleau à picots & registres) et donne accès en un clic à l'éditeur
@@ -1393,7 +2033,7 @@ Ordre officiel du carrousel (source unique `src/lib/utils/viewNav.ts`) :
 
 ## 3. Spécifications Techniques — Comment c'est codé
 
-### 3.v Édition directe du Rouleau (ALC-379, LOT 4)
+### 3.v Édition directe du Rouleau
 
 Quatre gestes, une seule porte d'écriture. Toutes les opérations sont calculées par
 `src/lib/utils/rollEditing.ts` (lois pures) puis **appliquées par `mixerStore.importArrangementScoreText`**
@@ -1418,7 +2058,7 @@ en silence.
 `dernier bloc, sa fin est ouverte`) dans `.vz-roll-edit-notice`, et le pointeur ne change pas d'état :
 aucun geste n'échoue en silence.
 
-### 3.w Infobulle de survol du Rouleau (ALC-378)
+### 3.w Infobulle de survol du Rouleau
 
 Survoler l'axe du rouleau affiche une infobulle qui **suit le curseur** et annonce `M<n> · temps`.
 
@@ -1434,7 +2074,7 @@ Survoler l'axe du rouleau affiche une infobulle qui **suit le curseur** et annon
 - Purement visuel : aucune écriture dans la partition, aucune boucle `rAF` supplémentaire (l'infobulle est
   repeinte par la réactivité Svelte au `pointermove`, pas par la boucle de défilement).
 
-### 3.z Faders verticaux et loi unique du curseur (ALC-377)
+### 3.z Faders verticaux et loi unique du curseur
 
 Les deux curseurs de chaque platine sont **verticaux**, côte à côte, comme sur une façade de console :
 `VOLUME` (calibré `−∞ … +6 dB`, 0 dB au milieu) et `CADENCE` (`−8 … +8 %`, 0 % au milieu).
@@ -1465,7 +2105,7 @@ garde 14 px de marge en haut et en bas : sans elles, le repère `+6` s'écrivait
 **Accessibilité** — chaque rail porte `role="slider"`, `aria-orientation="vertical"`, `aria-valuemin`,
 `aria-valuemax`, `aria-valuenow` et un libellé explicite ; le double-clic recentre la valeur à 0.
 
-### 3.x Touches de console — le système de capots (ALC-376)
+### 3.x Touches de console — le système de capots
 
 Une touche n'est pas un rectangle peint : c'est **quatre pièces**. Toute touche de l'application
 (`VzKey` avec la prop `cap`, et les touches des platines via `data-role`) obéit à cette anatomie.
@@ -1494,7 +2134,7 @@ LED + halo, jamais un aplat de couleur sur le capot. Focus : anneau laiton `#edb
 inline du parent et efface tous les libellés ; le capot doit vivre en `z-index: -1` dans un contexte
 `isolation: isolate` (déjà posé sur `.vz-key`), et les enfants restent en `z-index: 1`.
 
-### 3.y Cluster de transport des platines (ALC-376)
+### 3.y Cluster de transport des platines
 
 La grille de six touches à plat (`grid-cols-6`) est **supprimée** : elle donnait la même largeur à un
 saut de 20 s et à la touche de lecture. Chaque platine expose désormais deux rangées physiques.
@@ -1506,6 +2146,227 @@ saut de 20 s et à la touche de lecture. Chaque platine expose désormais deux r
 - Les libellés des deux touches rondes restent dans le DOM (donc pour les lecteurs d'écran) mais sont
   retirés à l'œil par `clip-path: inset(50%)` — jamais `display: none`.
 - **Crossfader** : capot laiton, index ivoire, et un cran de détente de 2 × 12 px au centre du rail.
+
+### 3.ab Loi d'uniformité des touches de platine
+
+Le cluster de transport d'une platine porte **six touches qui n'ont qu'une seule silhouette**.
+La règle tient en trois nombres et un jeu de tokens, et elle s'applique aux deux platines à
+l'identique — sinon la symétrie A/B casse au premier réglage.
+
+| Ce qui est unique | Valeur | Pourquoi |
+|---|---|---|
+| Rayon du puits | `var(--vz-radius)` (6 px) | le même que `VzKey` et l'Orgue : une touche n'est jamais un cercle à part |
+| Rayon du capot | `calc(var(--vz-radius) - 2px)` (4 px) | la paroi du capot ne peut pas dépasser le puits |
+| Jeu puits ↔ capot | `var(--vz-cap-gap)` (3 px) | la mécanique : sans jeu, le capot paraît collé donc mort |
+| Gabarit TRANSPORT | 46 px de haut | les quatre touches sous le pouce |
+| Gabarit SESSION | 38 px de haut | CHARGER / ÉJECTER, à l'écart mais de même anatomie |
+| LED sertie | 5 px, coin haut-gauche à 6 px | un jeton de coin : centré, il tombe sur l'arête du capot et se lit comme une tache |
+| Marge haute | `padding-top: 8px` sur **toutes** | le contenu ne vient jamais sous le cabochon |
+
+Seule la **matière** distingue un rôle, et elle ne se déclare qu'en tokens : ivoire
+(`--vz-cap-ivory-*`) = fonction et session, laiton (`--vz-cap-brass-*`) = LECTURE, cuir
+sang-de-bœuf (`--vz-cap-oxblood-*`) = ARRÊT. Aucun dégradé local n'est admis : les anciens
+`linear-gradient(180deg, #f8eeda, #e6d4ad)` / `#8e3a36` / `#f8e3ab` ont été retirés.
+
+États, tous dessinés : `:active` fait descendre le capot de 2 px et inverse son ombre ;
+`:focus-visible` porte l'anneau `2px var(--vz-brass-text)` ; `:disabled` garde la forme et
+perd la lumière (`saturate(.35) brightness(.72)`, capot à 50 %) ; la LED ne s'affiche que si
+elle dit quelque chose — platine vide (`.deck-key-armed`) ou lecture enclenchée
+(`[aria-pressed='true']`), sinon `display: none`.
+
+Les six boutons ne portent plus la classe `.vz-piano-key` : deux systèmes de relief empilés
+se contredisaient (fond pressé sombre, cabochon à gauche, tranche de 3 px) et le dernier
+gagnait par spécificité. Un seul objet, un seul propriétaire du style.
+
+Mesuré au harnais (CSS réellement extrait de `DeckA.svelte`, six touches rendues) : rayon
+unique **6 px**, hauteurs **{46 ; 38}**, capot `inset 3px` / rayon 4 px / `z-index 0` sous
+les enfants à `z-index 1`, LED à `6px/6px` sans recouvrement du contenu (marge 2,5 px mini),
+**0 troncature** de libellé, **0 débordement** de page. Contrat : `tests/alc376ConsoleKeys.test.ts`
+(test « une seule forme — un rayon, une anatomie, deux gabarits »), qui interdit désormais
+tout retour d'un cercle, d'un dégradé local ou d'une légende masquée.
+
+### 3.ac Éditeur de partition — vue unifiée « 1 ligne = 1 bloc »
+
+La modale n'a plus deux colonnes. Une rangée **est** un bloc : `MESURE & DURÉE | BLOC | PLATINE A |
+PLATINE B | ACTIONS`. Il n'y a donc plus de lien à comprendre entre une liste et un aperçu — il n'y
+a plus qu'une liste. Les cotes sont celles de `sources/AlcheMixII · Éditeur de partition (maquette v1).html`,
+plus une colonne `ACTIONS` demandée en revue.
+
+| Élément | Valeur mesurée |
+|---|---|
+| Grille de rangée | `84px minmax(0,1fr) 288px 288px 60px`, `gap: 8px` — **la même** pour l'en-tête et les rangées |
+| En-tête | collant **à l'intérieur** de `.vz-list` (`position: sticky`) : l'alignement ne dépend plus de la gouttière de défilement (écarts mesurés `0,0,0,0,0` px) |
+| Hauteur de rangée | 54 px, une seule valeur (les badges `RESP.`/`SILENCE` vivent dans la cellule du titre, jamais sur une seconde ligne) |
+| Pastilles de stems | 56 × 26 px, icône + mot à 11 px, allumées à la couleur de la platine ; aucun texte sous 11 px |
+| Filtre | micro-bouton **cyclique** `Ø → ↗ HPF → ↘ LPF` (`cycleFilterValue`), même chemin d'écriture que l'ancien menu |
+| Mini-carte | `.vz-strip` de segments `flex: bars`, cinq états `a · b · ab · x · sil`, clic = `selectFromMap` (défilement + surlignage 900 ms, coupé en `prefers-reduced-motion`) |
+
+**Classification unique** (`src/lib/utils/editorRows.ts`) : `blockContent()` rend `silence`
+(les 8 stems éteints), `instrumental` (aucune voix, au moins un instrument = respiration) ou
+`voices`. `mapSegmentKind()` rend les cinq états de la carte. La rangée et la carte lisent la
+même fonction : une divergence entre les deux est impossible par construction.
+
+**Respiration contre silence** : sur une respiration les pastilles restent **éditables** (badge
+`RESP.`) ; la trame `SILENCE` ne s'affiche que si les huit stems sont éteints, et les pastilles
+restent cliquables — un clic suffit à réactiver.
+
+**Un seul statut** : l'interrupteur `ANTI-CHEVAUCHEMENT` porte l'alerte (`data-alert`). Le doublon
+« ZÉRO CHEVAUCHEMENT VOCAL » de l'ancien aperçu, la bascule vertical/horizontal et la note de
+quatre lignes sont supprimés. `DÉMARRAGE RAPIDE` est un menu (`<details>`), la cadence y est un
+paramètre.
+
+**Duplication** : la copie prend la durée libérée par le bloc source et toutes les mesures
+suivantes glissent d'autant — sans ce glissement, deux blocs partageraient une borne.
+
+**Défaut de base corrigé** : `.venezia-key` est une classe **locale** à `BeatgridView` et
+`ChefAiConfigModal`, pas une classe globale ; les touches de cette modale n'avaient donc aucune
+base visuelle. Une base réelle est écrite dans le composant pour `.vz-close`, `.vz-preset`,
+`.vz-toggle`, `.vz-action`.
+
+Contrat : `tests/editorRows.test.ts` (5 cas purs) + `tests/arrangementEditor*, arrangementTimeline`
+réalignés. Portes : `npm run check` 0/0, suite **588/588**, `npm run build` OK.
+
+### 3.ad Agent DANOE — DJ mashup, oreille absolue
+
+Danoe est l'agent qui transforme **deux titres** en une partition exécutable. Il est livré comme
+doctrine + contrat + preuves, pas comme un prompt flottant.
+
+| Pièce | Fichier | Rôle |
+|---|---|---|
+| Doctrine | `docs/agents/danoe.md` | identité, frontière de preuve, méthode en six temps, dix lois, contrat, checklist |
+| Exemple OST × voix | `docs/agents/danoe.exemple.json` | 9 repères, 89 mesures, 96,2 BPM — accepté sans correction |
+| Exemple appel-réponse | `docs/agents/danoe.exemple-call-response.json` | 8 repères — deux voix alternées, climax ensemble |
+| Validateur | `scripts/validate_partition.mjs` | verdict du moteur en une commande (`OK` / `REFUS`, code 1) |
+| Contrat de test | `tests/danoeAgent.test.ts` | 6 propriétés vérifiées sur l'objet **retourné par le moteur** |
+| Agent invocable | skill Hermes `danoe` | identité, déclencheurs, méthode, lois, bornes, preuve |
+
+**Frontière de preuve** : Danoe ne produit jamais un tempo, une clé ou une durée qu'il n'a pas
+mesurés, et ne prétend jamais avoir « écouté » un morceau sans télémétrie — il le dit.
+
+**Contrat de sortie** : les bornes du tableau de `danoe.md` sont celles de
+`parseAndValidateArrangementScore` (un champ hors bornes est corrigé en silence, un champ mal typé
+est ignoré). En particulier `eq.hpfHz` doit rester sous sa forme nichée `{ "A": Hz, "B": Hz }`,
+seule forme lue par le mixer.
+
+**Appel-réponse** : une superposition de voix n'est admissible que si `archetype` vaut
+`call-response` — le test l'exige, et n'accepte qu'**une** superposition, au climax.
+
+**Hors périmètre de ce ticket** : brancher Danoe dans les prompts in-app
+(`SYSTEM_PROMPT` / `ORACLE_SYSTEM_PROMPT` de `src-tauri/src/chef_llm.rs`) demande un geste Rust et
+un cycle `cargo test` — ticket séparé.
+
+Portes : `npm run check` 0/0, suite **594/594**.
+
+### 3.ae Passe ERGO sur le rouleau de partition
+
+Audit mené depuis une capture 1772×1372 (30 fps, 85,8 s, 43 images extraites à 1/2 s), recadrages relus
+**en pixels natifs**. Échelle réelle à retenir pour toute mesure : **×1,30** (1772 px pour une fenêtre de
+1366 pt) — un élément de 24 px natifs ne vaut que ~18 px CSS.
+
+| Décision | Valeur implémentée |
+|---|---|
+| Barre de l'orgue | **une seule rangée** : transport ‖ cylindre ‖ édition, touches à 30 px ; `.vz-organ-line-2` supprimée |
+| Hiérarchie | **une seule action laiton** : `GÉNÉRER PARTITION`. `ÉDITER` est ivoire (`cap="ivory"`, `edit_note`) |
+| Zoom | crans nommés par un **nombre** sous l'intitulé `VUE` (16 · 8 · 4 · TOUT) — plus de « 4 MES » ambigu |
+| Règle | étiquettes **toutes les 4 mesures** dès que la place le permet (`needed <= 4 ? 4 : …`) |
+| Tête de lecture | pastille `roll-head-bar` écrite sous la tête (11 px, `pointer-events: none`) |
+| Silence | bande `.vz-perf-silence` tramée + mot `SILENCE` sur chaque bloc où la platine n'a aucun stem |
+| En-tête de piste | `M`/`S` à **24 × 24 px** (WCAG 2.2 AA), colonne `--orgue-head-w: 9.5rem` (**152 px**) |
+| Gain de stem | glissière **44 px visibles** (elle était `width: 0`), double-clic = retour à **0 dB** |
+| Suivi | la bascule `SUIVI · CONTINU/PAR PAGE` ne paraît que si le suivi est **actif** : un seul ON/OFF |
+
+**Deux constats de l'audit ont été retirés après lecture du code**, et c'est ce qui compte ici :
+
+1. Le bandeau de chapitre remplissait la vue **parce que le zoom valait exactement 8 mesures** ; son
+   `left`/`width` étaient déjà proportionnels (`pct(bar-1)`, `pct(endBar-bar+1)`). Aucun correctif.
+2. La glissière de gain **existait** (`organ-stem-gain`, plage −24..+6) mais réduite à `width: 0` :
+   le défaut était la visibilité, pas l'absence d'affordance.
+
+Contrat : `tests/ergoPasse.test.ts` (6 cas) + huit assertions réalignées dans les suites existantes.
+Portes : `npm run check` 0/0, suite **603/603**, `npm run build` ✓. Aucun rendu dans le binaire
+Tauri n'a été observé — le rendu réel reste à juger à l'écran.
+
+### 3.af La voix d'un registre ne s'efface plus du rouleau
+
+Constat sur capture (1772×1372, vue 03 · ORGUE, partition Greensleeves × Street Spirit, fenêtre M13–M28) :
+la travée **B · VOIX** portait le cadre rouge « coupée par la partition » sur **toute** sa largeur et ne
+dessinait **aucune silhouette**, y compris sur les mesures où la partition écrit la voix.
+
+Cause : `cutByScore = mixerStore.arrangementCut(deck, stem)` décrit l'état du registre au **bloc courant**
+(M13, où B ne chante pas). Il était appliqué à **chaque perforation** :
+
+- `{cutByScore ? ' cut' : ''}` sur la classe du bloc ;
+- `&& !cutByScore` dans la condition de dessin de la courbe ;
+- `.vz-perf.cut .vz-perf-wave { display: none }` et un fond rouge sur toute la travée.
+
+Loi retenue : **la marque d'un bloc se juge sur le bloc** (`seg.active`), jamais sur l'état du registre au
+bloc courant. Un bloc muet est déjà `.off`. Le cadre rouge et l'absence de remplissage ne subsistent que
+sur un bloc réellement muet (`.vz-perf.a.off.cut` / `.vz-perf.b.off.cut`) ; `data-cut` reste sur la
+colonne du registre avec l'infobulle « muette sur ce bloc du rouleau ».
+
+Contrat : `tests/rollVoiceLane.test.ts` (4 cas) ; ALC-375 réaligné sans perdre son intention (aucune
+courbe sur un registre muet). Portes : `npm run check` 0/0, suite **608/608**, `npm run build` ✓.
+Sonde de contrôle (supprimée après usage) : sur `partitions/greensleeves-street-spirit-alternance.json`,
+les segments B·VOIX sont **actifs** sur 25-32, 57-64, 81-88 — les données étaient justes, le défaut était
+au rendu.
+
+### 3.ag La forme d'onde se dessine sur la mesure du FICHIER
+
+Constat sur capture : la silhouette de **B · VOIX** ne correspondait pas à l'audio entendu — dense et
+continue dès M1, sans le silence d'ouverture du fichier vocal.
+
+Cause : `segWave` échantillonnait l'enveloppe de B à `seg.bar`, c'est-à-dire à la mesure du **score**, alors
+que la loi d'ALC-311 décale la platine B dans son fichier :
+
+```text
+barA(s) = s                              // Platine A : indexée sur le score
+barB(s) = sourceStartBar + (s − 1)       // Platine B : démarre AILLEURS dans son fichier
+```
+
+Le moteur appliquait cette loi ; la vue non. Deux arithmétiques pour un même objet.
+
+Preuve numérique (fichier vocal, 251,03 s) : à 96,2 BPM une mesure de 4 temps vaut **2,495 s**.
+
+| | mesure de score 25 | échantillonnée à |
+|---|---|---|
+| Avant | bar 25 du fichier | (25 − 1) × 2,495 = **59,88 s** — le vers chanté (mean_volume −16,7 dB) |
+| Après | `sourceStartBar + 24` = bar 1 | **0 s** — le silence d'ouverture (mean_volume −91,0 dB) |
+
+Le dessin était décalé de **59,9 s**.
+
+Correctif : loi pure exportée `deckBarForScoreBar(scoreBar, sourceStartBar)` dans
+`src/lib/utils/arrangementPhase.ts`, importée par le rouleau ; la fenêtre d'échantillonnage part de cette
+mesure de fichier. La platine A reste indexée sur le score ; seul B est décalé — c'est la loi existante,
+pas une nouvelle.
+
+Contrat : `tests/rollDeckOffset.test.ts` (3 cas). Portes : `npm run check` 0/0, suite **611/611**,
+`npm run build` ✓. Limite : une platine A dont `deckA.startBar` dépasse 1 n'est pas encore convertie.
+
+### 3.ah Une silhouette montre le phrasé réel
+
+Constat à l'écran : la courbe de **B · VOIX** restait un ruban saturé, strié, identique sur toutes les
+mesures. Trois causes cumulées, toutes mesurées dans le code :
+
+| # | Cause | Chiffre |
+|---|---|---|
+| 1 | indice de bin **entier** (`sourceSecToBinIndex`) | bloc de 8 mesures ≈ 20 s, enveloppe de 264 bins pour 251 s → ~21 bins couverts pour 67 points demandés → escalier |
+| 2 | nombre de points jamais borné par la fenêtre | 67 points pour 21 bins = du remplissage |
+| 3 | normalisation sur le 95ᵉ centile de la **piste** | sur une enveloppe de **pics**, ce centile ≈ le maximum → tout s'écrase au plafond 0,70 |
+
+Lois ajoutées à `src/lib/utils/rollWaveform.ts` :
+
+- `sourceSecToBinPosition` — position **fractionnaire** (centre de bin) ;
+- `envelopeValueAt` — interpolation linéaire entre deux bins, plus d'escalier ;
+- `waveformPointsForWindow` — plafond à 2 × les bins de la fenêtre, plancher 2.
+
+**Ce qui a été refusé et pourquoi** : la première tentative normalisait chaque bloc sur son propre
+centile. Le contrat **ALC-373 §3** (« continuité aux frontières : aucun saut d'échelle à M9 ») a échoué —
+une échelle par bloc ferait sauter la courbe d'un bloc à l'autre. Remplacé par une **gamma 1,6 unique par
+piste** : la dynamique revient, l'échelle reste continue.
+
+Contrat : `tests/rollWaveShape.test.ts` (5 cas). Portes : `npm run check` 0/0, suite **616/616**,
+`npm run build` ✓. Limite : pour une platine non séparée la source reste l'enveloppe de **pics** globale ;
+la gamma rend le phrasé lisible, elle ne fabrique pas la résolution absente.
 
 ### 3.1 Chaîne audio WebAudio (`src/lib/audio/player.ts`)
 
@@ -1640,256 +2501,1910 @@ fichiers réellement concernés → `codegraph affected` avant le passage des te
 
 ---
 
-## 4. Historique consolidé des évolutions
+### 3.ad Éditeur vocal & montage — la playlist
 
-Tableau synthétique (un ticket = une ligne, sans duplication du détail — le détail des
-fonctionnalités est décrit plus haut dans les sections concernées).
+L'éditeur cesse d'empiler ses commandes au-dessus des pistes : **deux barres** et un **tiroir**.
 
-| Jalon / ID | Domaine | Apport fonctionnel ou technique |
+| Élément | Valeur livrée |
+|---|---|
+| Rangées du cadre | `40px` (Transport & Horloge maître) · `32px` (Boîte à outils Playlist) · `minmax(0, 1fr)` (corps) · `auto` (JSON) · `26px` (pied) — `overflow: hidden` |
+| Barre 1 | LECTURE/PAUSE · ARRÊT · **CLIC** · compteur `M01.1 • 00:00` · **BPM** maître · `÷2` / `×2` (bornés 40…300 BPM) · badge **STRETCH** verrouillé (`lock`) · ANNULER / RÉTABLIR / RÉINITIALISER · ÉCOUTER CE MONTAGE · APPLIQUER AU BEATGRID · Fermer |
+| Barre 2 | Quatre outils exclusifs (`1` Flèche · `2` Ciseau · `3` Cloner · `4` Muet) · aimant unique `OFF / 1⁄4 / 1⁄2 / 1 MES / 4 MES` · menu unique **ASSISTANTS IA** (auto-découpe des vocaux, voix principale, contrepoint de silences, raccord, blocs de voix, repères de section et de voix, calage, JSON) · voies TOUS/ACTIFS · trois boutons-icônes (repères voix A, formes d'onde, couper au curseur) |
+| Groupes de platine | En-tête de 22 px : chevron **Plier/Déplier**, `STRETCH`, `÷2` / `×2`, muet des quatre registres, BPM de la platine. **Replié** : `VOIX` + `INST` (BATT + BASSE + AUTRE peints en trois bandes, aucun clip fusionné). **Déplié** : quatre registres avec fader `dB`, `M` et `S`. |
+| Tiroir PRÉCISION | Largeur **0** et `visibility: hidden` fermé, **296 px** ouvert ; ouvert au clic sur un clip. Contenu : origine, début/fin (mesures + ms), libellé, source, durée, position, fondus entrée/sortie, dosage `dB`, filtre HPF/LPF, **PRÉ-ÉCOUTER LE RACCORD**, VU-mètres, volumes de platine, crossfader, DOSER·VALIDER·LIVRER, ALIGNEMENT DES PLATINES et la barre de PLAGE |
+| Formes d'onde | Canvas 2D par clip en `devicePixelRatio` (borné à 3) : **corps RMS** translucide (émeraude A `#10b981`, bleu B `#3b82f6`) + **traits de crête**. Source : `loadStemWaves` — pics et RMS lus en **un seul** passage du WAV, même cache que `loadStemEnvelope` |
+| Grille | Doré toutes les **4 mesures**, trait de mesure, trait de temps selon le zoom (`gridStride`) |
+| Panoramique | Barre de 20 px au-dessus de la règle : fenêtre glissable, bords redimensionnables (le zoom suit), `Ctrl + molette` **centré sous le curseur** ; clavier ← → sur la fenêtre |
+| Gestes sur les clips | Rognage (poignées 8 px, infobulle `M09.1 → M17.1 • 8 mes.`), slip `Alt + glisser` borné à la matière, fondus (poignées triangulaires + courbe), anti-clic **25 ms** à toute coupe, coupe **4 registres** `Maj + clic`, clonage/boucle (outil CLONER, `Ctrl+D`), mute (outil MUET, clic droit) |
+| Métronome | `Metronome` (WebAudio) : 1000 Hz sur le temps 1, 750 Hz sur les 2 à 4, programmé 120 ms à l'avance sur l'horloge audio, suit la pré-écoute, s'arrête avec le transport, jamais écrit dans la partition ni dans l'export |
+
+**Lois pures** (`src/lib/utils/editorPlaylist.ts`) : `trimClipWindow`, `slipClipWindow`, `sourceBarsOf`,
+`measureLabel`, `clipEdgeReadout`, `formatBars`, `gridStride`, `isMeasureBar`, `isAccentBar`,
+`waveColumns`, `panWindow`, `panStartFromDrag`, `panStartForZoom`, `instBands`, `clipsCrossingBar`,
+`cloneTiles`, `clickTone`, `clicksInWindow`. Audio : `src/lib/audio/metronome.ts` et
+`wavesFromWavBytes` / `loadStemWaves` dans `src/lib/audio/stemEnvelope.ts`.
+
+**Écarts consignés** : l'outil `PLAGE` reste un cinquième bouton (contrat ALC-448 : texte littéral et
+`sample-tool-range`) ; le badge STRETCH porte l'icône Material Symbols `lock` au lieu d'un émoji
+(charte : aucun émoji) ; la vérification à l'écran n'a pas été faite à cette passe (aucun Chromium
+autorisé) — le budget de hauteur est **calculé** sur les rangées CSS, pas mesuré dans la WebView.
+
+
+### 3.ae Panneaux flottants et gestes de playlist
+
+**Le défaut corrigé.** Le menu `ASSISTANTS IA` était en `position: absolute` **dans** `.etools`, qui porte
+`overflow: hidden` (elle ne doit jamais rogner ses groupes, cf. ALC-455-7) : le panneau était découpé à la
+hauteur de la barre, donc invisible. Il est désormais **fixé à la vue** (`position: fixed`,
+`z-index: 2000`), positionné par `placeAssistants()` depuis `getBoundingClientRect()` du bouton, largeur
+bornée à la place disponible à droite, hauteur plafonnée à l'écran restant (`overflow-y: auto`).
+Fermeture par `Échap` (écouteur en **capture**, avant la fermeture de l'éditeur), par clic extérieur et
+après toute action (délégation par l'action `use:closeAssistantsOnAction`, jamais un `<div>` cliquable).
+
+**Gestes alignés sur une playlist.**
+
+| Geste | Comportement |
+|---|---|
+| Outil par défaut | **FLÈCHE** : un clic choisit le clip, le corps se glisse directement (voie et mesure sous le pointeur) |
+| Sans aimant | `Ctrl` enfoncé **à la prise** : l'aimant est suspendu pour tout le geste (`Maj` reste le geste de PLAGE, contrat ALC-448/ALC-432) |
+| Couper sans changer d'outil | `C`, `Ctrl+B`, ou clic droit → **Couper ici** (menu `sample-clip-menu` : Couper ici · Muet · Boucler une fois · Zoomer sur ce clip · Pré-écouter) |
+| Lame de prévisualisation | trait doré de 2 px suivant le pointeur quand le ciseau est actif (1 px sinon), avec sa position écrite |
+| Préhension | poignées de rognage de **10 px** révélées au survol ; libellé du clip dans une **bande fixe de 14 px** transparente au pointeur (idem SEQ/SRC et badge de fondu) |
+| Zoom | `Ctrl + molette` centré sous le curseur ; **double-clic** sur un clip = fenêtre 1,6 × sa durée, centrée (`zoomWindowForClip`) |
+| Défilement | molette **horizontale** ou `Maj + molette` = timeline (`panByPixels`) ; la molette verticale garde le défilement des voies |
+| Clic sans déplacement | ne crée plus de point d'annulation fantôme (`memePose`) |
+
+
+### 3.af Le clip peut bouger, la forme d'onde voit le transitoire
+
+Trois défauts mesurés sur une capture d'usage, et leurs corrections.
+
+**1. Un clip de la longueur de la séquence ne pouvait pas être déplacé.** `placeClip` bornait la
+position à `totalBars − durée + 1` : pour une prise de 132 mesures couvrant la séquence, cette borne
+vaut **1** — aucun déplacement possible, sans un mot. La fin demandée est désormais calculée, l'axe
+s'étend jusqu'à elle (borné par `SAMPLE_CLIP_LIMITS.maxBar`), `sequenceBars` grandit **avec** le geste,
+et l'axe ne rétrécit jamais tout seul. Comme une playlist : pousser un clip plus loin allonge le
+morceau.
+
+**2. Formes d'onde en marches d'escalier.** Deux plafonds se cumulaient : l'enveloppe de fichier
+comptait **512 tranches** (une par 0,26 mesure sur 132 mesures) et `sampleClipEnvelopeSamples` la
+ré-échantillonnait à **192 points** avant le Canvas.
+
+| Avant | Après |
+|---|---|
+| `STEM_ENVELOPE_BINS = 512` | **8192** tranches (32 Ko par tableau, 512 Ko pour huit stems, un seul passage linéaire du WAV) |
+| 192 points par clip | **une colonne par pixel de Canvas** |
+| fenêtre calculée en mesures | loi `envelopeSlice` : indices `[from, to)` de la tranche exacte du fichier |
+
+**3. Intuitivité.** L'éditeur ouvre sur une **fenêtre de 32 mesures** quand la séquence dépasse
+40 mesures (`autoZoomOnce`, réarmé à chaque ouverture) : GLOBAL donnait 15 px par mesure, où une phrase
+de 2 mesures fait 30 px. Et une commande **`CALER SUR LA VOIX`** (tiroir PRÉCISION et menu du clip) pose
+le début du clip sélectionné sur le début de phrase le plus proche de la VOIX de l'autre platine — loi
+pure `nearestStart`, refus expliqué quand la VOIX de référence n'a aucune phrase.
+
+**Surface allégée** : le pied de page ne récite plus 300 caractères de raccourcis (neuf gestes
+essentiels sur une ligne, liste complète en infobulle) ; les drapeaux `V1…V12` de la règle ne
+s'affichent qu'à partir de 24 px par mesure.
+
+
+### 3.ag Densité de l'écran : une seule densité mémorisée
+
+Deux états, un interrupteur, rien de perdu. `ESSENTIEL` est le défaut ; `COMPLET` rend tout.
+
+| | ESSENTIEL | COMPLET |
 |---|---|---|
-| ALC-001 | Infrastructure | Amorçage du socle SvelteKit (adapter-static) + Tauri 2 + pont IPC de base. |
-| ALC-002 | Architecture | Grille 3 colonnes (Deck A / console / Deck B) + Roue de Camelot + Oracle. |
-| ALC-003 | UI Cassette | Restoration 1:1 des cassettes photoréalistes, VU balistique et faders dorés. |
-| ALC-004 / ALC-021 | Console | Épuration UX et correction de la Roue de Camelot. |
-| ALC-005 | IPC / Fichiers | Sélecteur de fichiers audio Tauri (plugin-dialog) relié à l'interface. |
-| ALC-006 / ALC-008 | Analyse | Analyse BPM & clé Camelot temps réel ; choix fidélité FFT 4096/48 kHz. |
-| ALC-007 / ALC-010 / ALC-012 | Suivi | Tableau de bord Kanban `board.html`, correction de Live Sync, journaux par ticket. |
-| ALC-009 | UI | Micro-LEDs lumineuses sur les faders. |
-| ALC-011 | Repo | Initialisation / publication Git-GitHub. |
-| ALC-101 | Transport | Gestion du transport et des platines (PLAY, PAUSE, STOP, REW, FFWD, CUE). |
-| ALC-102 | UI | Galvanomètres VU-mètres balistiques. |
-| ALC-103 | UI | Potentiomètres Volume et régulateurs de cadence (Pitch). |
-| ALC-104 | Console | Roue de Camelot & Oracle Acoustique. |
-| ALC-105 | Mixage | Crossfader Master à puissance égale ; réconciliation du Backlog. |
-| ALC-106 / ALC-120 / ALC-125 / ALC-128 | Télémétrie | Bloc télémétrie Rythme & Clé (refonte typo, 3 indicateurs, cartouche dynamique, états vides). |
-| ALC-107 | Suivi | Correction du bug de réinitialisation des tickets (persistance `tasks.json`). |
-| ALC-121 / ALC-123 | Console | Lisibilité des clés actives ; aiguilles semi-transparentes Breguet (esthétique roue). |
-| ALC-122 | Transport | Correction des commandes de transport (PLAY/REC/CUE/REW/FFWD/STOP). |
-| ALC-124 | UX | Indicateur visuel d'analyse en cours au chargement. |
-| ALC-126 | Ergonomie | Plein écran sans défilement (`h-screen overflow-hidden`) + état initial vide des platines. |
-| ALC-127 | Médias | Récupération des pochettes (embarquée + fallback API musicale). |
-| ALC-129 | Ergonomie | LOAD / EJECT + glisser-déposer sur les cassettes. |
-| ALC-130 | Polish | Passe de raffinement esthétique (Unslop) : copy, spacing, icônes, motion. |
-| ALC-131 | Temps réel | État temps réel (header MOTEUR AUDIO, bandeau harmonique, itinéraires, cartouches crossfader). |
-| ALC-132 | Console | Jauges segmentées, Marquee, Timer ROLL, potentiomètre LOW EQ. |
-| ALC-133 | Console | Oracle neutre au repos + favicon/icônes Tauri. |
-| ALC-134 | Métadonnées | Enrichissement MusicBrainz & Cover Art Archive (genre / année réels). |
-| ALC-135 | Console | Harmonic Bridge Finder — pont de clé Camelot via Deezer (pré-écoute 30 s). |
-| ALC-136 | Audio | Correction du pipeline de lecture audio + liaison galvanomètre WebAudio/Tauri (URL `blob:`, `preservesPitch`). |
-| ALC-137 | Audio | Volume & Crossfader (courbe), bobines rAF différentielles, égaliseur 2 bandes + typo. |
-| ALC-138 | Audio | Correction effective du gain Volume/Crossfader + déplacement du Crossfader dans la console. |
-| ALC-139 | Système | Sliders EQ horizontaux, purge cache / POWER OFF (commande `exit_app`). |
-| ALC-140 | UI | Favicon vectoriel, onglet LIBRAIRIE (placeholder), compteur ROLL agrandi. |
-| ALC-141 | Analyse | Arbitrage harmonique hybride DSP local + AcousticBrainz/MusicBrainz. |
-| ALC-142 | Beatgrid | Atelier Beatgrid complet : grille hiérarchisée, Auto-Loop Roll quantifié, vernier de phase, synchronisation mashup. |
-| ALC-143 | Beatgrid | Assistant de transition harmonique (BridgeSuggester + Smart Filter sur bande médium). |
-| ALC-144 | Beatgrid | Heatmap Camelot secondaire (analyse de clé par fenêtres temporelles) sous chaque waveform. |
-| ALC-145 | Beatgrid | Corrections UI : dynamique des barres lisible, identité chromatique A/B (émeraude/bleu), cartes comparatives compactes, Hot Cues dédoublés par piste. |
-| ALC-146 | Beatgrid | Segmentation sonore (RMS 3 bandes + tempo/clé locaux) & waveform **Canvas 2D 60 fps** avec calques **TEMPO / CLÉS**. |
-| ALC-147 | Beatgrid | Séparation visuelle : **2 pistes télémétriques dédiées** sous les ondes principales (émeraude Tape A / bleu Tape B) pour l'évolution du **Tempo** et les **Clés Camelot**, branchées sur CALQUE [ TEMPO \| CLÉS ], ondes principales épurées (sculpture 3 bandes seule). |
-| ALC-148 | Beatgrid | Agrandissement des formes d'onde principales (Tape A/B) à **160 px** de haut (constante partagée, scaling devicePixelRatio auto) pour une lisibilité accrue des transitoires, sub-basses et repères de grille. |
-| ALC-149 | Beatgrid | Lisibilité & ergonomie débutant : ondes **200 px** + pistes télémétriques **60 px**, **normalisation d'octave** du `local_bpm`, vocabulaire **Platine A/Maître · B/Synchro · Caler Temps 1 · RYTHME VERROUILLÉ ✓**, micro-légende fréquentielle, Hot Cues + Auto-Loop en **2 colonnes symétriques** et bandeau **Conseil** d'action. |
-| ALC-150 | Beatgrid | Lisibilité approfondie : **waveform miroir HD** (barres fines 2px symétriques, contraste `Math.pow` 1.5, 3 couches intérieur→extérieur), **phrasé M1/M5/M9**, **◄ Passé / À venir ►**, légende des couleurs en haut du cadre, et **vérité de synchronisation** (RYTHME VERROUILLÉ ✓ seulement si platines chargées + `|ΔBPM| ≤ 0.2`, sinon TEMPOS NON ALIGNÉS en ambre), courbe TEMPO recalée sur `effectiveBpm`. |
-| ALC-151 | Audio / DSP | **Calibration de la détection de clé Camelot** : correction du repli HPCP (division par 3 au lieu du modulo 12 qui décalait la tonique ⇒ fin du biais A maj→D♯/E♭), bande 100–2500 Hz, **Z-score des profils**, pénalité conditionnelle de quinte, chroma de **magnitude** prioritaire (tierce majeure/mineure) ; + tests PCM 11B/12B/9B/8A. |
-| ALC-152 | Audio / DSP | **Précision sub-BPM & arbitrage homonyme** : interpolation parabolique du pic d'autocorr (BPM continu, fin des paliers 93.8/138.9), plage primaire **[72–162] + prior 118** (fin des décrochages ternaires 208 vs 77), onsets **kick 45–180 Hz** ; bande HPCP **90–1400 Hz** et **arbitrage explicite Majeur/Mineur homonyme** (+ pénalité de quinte ferme < 8 %) ⇒ correction des mineurs 6A/2A (et du glissement rock +1 h) ; tests 6A/2A + 91.0/134.0 BPM. |
-| ALC-153 | Audio / DSP | **Correction du biais des harmoniques rythmiques BPM** : onsets resserrés aux **sub-basses de grosse caisse (40–126 Hz)**, **prior plat & large plané** (105/σ38, plateau ~77–155 — ne favorise plus 129–156 vs 77–91), **pénalité des sous-harmoniques rapides** (T/1.5 ternaire, T/2 si ≥150) ; **pénalité de quinte renforcée sur les guitares rock** : ancrage de la tonique par la basse (`quinte inférieure ≥ 85 % de la tonique`). Tests : rythme 85 BPM ternaire → 85 (pas 129), power chord Do → 8B. |
-| ALC-154 | Audio / DSP | **Moteur BPM multi-fenêtres par peigne métrique BINAIRE** : suppression de la division T/1.5 (qui cassait 118/133/146), fenêtres 10 s filtrées < 35 % médiane (intros), score continu `1.0r(b)+0.45r(2b)+0.35r(b/2)−0.30r(1.5b)` + agrégation KDE → 89/133/146 BPM exacts ; **raffinement tonal par densité harmonique** (pondération des trames HPCP + seuil de quinte **0.78**). Tests : 146/133 non divisés, croches pointées 89 vs 133.5. |
-| ALC-155 | Audio / DSP | **Verrouillage de phase temporelle** : `impulse_comb` (peigne d'impulsions EN PHASE, 4 phases, énergie 1×T & 2×T) en affinage ±12 % — corrige le glissement +5 % (85→93.8, 91→96, 123→129) ; KDE resserrée **σ=0.6** ; **pondération des temps forts (×1.8) dans bass_chroma** + seuil de quinte **0.82**. Tests : peigne 91 vs 96. |
-| ALC-156 | Audio / DSP | **Peigne gaussien CONTINU + rejet 2/3** : noyau σ_t=0.022 s en temps flottants (fin des paliers 7500/lag : 93.8/98.7/85.2), balayage [76–154] pas 0.25, `comb_parity` + comparaison B vs 1.5·B (≥88 %) pour éliminer les verrouillages sous-harmoniques 2/3 (118→81.5, 125→85.2, 133→87.2) ; poids percussif tonal ramené à **1.15**. Tests : 125/118/91 sans capture 2/3 ni plateau entier. |
-| ALC-157 | Métadonnées | **Extraction complète des métadonnées ID3/Vorbis/MP4 via `lofty`** et suppression des valeurs de test dans l'affichage : `read_tags` lit titre/artiste/album/genre/année/**BPM (TBPM)**/**clé (TKEY)**, normalise la clé en **Camelot 1A–12B** (`normalize_camelot_key`), convertit les index ID3v1 numériques en libellés (`id3v1_genre_label`, 17⇒Rock). `TrackData` étendu (album, year, tagBpm, tagKey) ; frontend affiche les tags réels avec **« — »** si absents (suppression de « DJ Danoë » / « Venetian Clockwork / Electronic » codés en dur). Tests : `read_memory_tagged_metadata_without_test_values` + `id3v1_numeric_genre_converted` (38/38). |
-| ALC-158 | Audio / DSP | **Interpolation linéaire continue de l'autocorrélation + suppression du biais de parité des lags pairs** : glissement +4 à +9 BPM (alchemix_tests v1.5, paliers pairs 150/133.9/129.3/96.2/93.8…) causé par la re-quantification entière. Ajout de **`interp_autocorr`** (Pearson à lag RÉEL `r[floor]→r[ceil]`) branché sur `tempo_autocorr` (peigne binaire continu `1.0r(b)+0.45r(2b)+0.35r(b/2)−0.30r(1.5b)`, **balayage [75–155] pas 0.1** + interp parabolique du sommet) ; **DP libéré de la grille entière** (période réelle `period_f` + beats affinés sub-trame `refine_beat_pos` → BPM continu) ; **saut des 25 % initiaux** d'intro ambiante (< 50 % médiane) dans `tempo_comb_windowed`. Tests : 123/92.6/141.5 BPM résolus à ±0.5 sans saut vers 129.3/96.2/150.0 + `interp_autocorr_parity_neutral` + `ambient_intro_25pct_skipped` (45/45). |
-| ALC-159 | Audio / DSP | **Accélération majeure du pipeline** (analyse > 1 min → < 1,5 s) : ① **profil dev optimisé** (`[profile.dev] opt-level=2` + deps `opt-level=3` → symphonia/rustfft/boucles DSP à pleine vitesse en `tauri dev`) ; ② **décimation 48 kHz → 12 kHz** (`decimate_to_analysis`, facteur ENTIER 4 + anti-repliement moyenne mobile) ciblée sur la clé CAMELOT GLOBALE via **`AnalyzerCfg`** (fft/hop/bin_hz proportionnels → clé identique, Nyquist 6000 Hz ≥ bande 40–1400 Hz) ; ③ **zone centrale active** (`active_window` : 90 s centrales, −20 % intro / −15 % outro pour piste > 110 s, waveform intégrale) ; ④ **peigne Coarse-to-Fine** (scan 1.0 BPM → top 3 → raffinement 0.1 sur ±2,5) ; ⑤ **DP linéaire O(N)** (prédécesseurs bornés [0.5·period .. 2.0·period]). Tests : `analyze_3min_under_1s5` (piste 3 min 48 kHz < 1,5 s, clé décimée = pleine fréquence) + `active_window_skips_intro_outro` (47/47). |
-| ALC-160 | Audio / DSP | **Normalisation du peigne par densité d'impulsions + tonalité sur l'INTÉGRALITÉ du morceau** (correctifs des effets secondaires d'ALC-159, tests v1.6) : ① **biais +3..+10 % vers le haut** (14 titres) causé par la somme du peigne sur fenêtre fixe (plus de dents à 98 BPM qu'à 91) → **`comb_score_normalized`** : moyenne par battement THÉORIQUE `N = durée_fenêtre/T` + **pénalité de hors-phase** `0.35 × énergie(t_k + T/2)` → score maximal au vrai tempo 91.0 (> 96.5/98/99) ; ② **régression tonale 6A→9B** (Hand In My Pocket, Money for Nothing) car la tonalité était bornée à la fenêtre centrale 20–75 % → **découplage** : fenêtre centrale 90 s réservée au BPM, **HPCP/Camelot extraite sur TOUT le morceau (0–100 %) décimé** via **`Lowpass2Stream`** (Butterworth ordre 2 avant décimation, anti-repliement) → restaure 6A, corrige triton 4A Cutting Crew. Tests : `comb_normalized_maximal_at_true_tempo_91` + `comb_density_rejects_fast_tempo_on_fixed_window` + `tonality_uses_full_track_decimated` (50/50). |
-| ALC-161 | Beatgrid | **Lecture synchronisée A+B dans la vue Beatgrid** : bouton **doré ▶ LANCER A + B** (⇄ **⏸ PAUSE A + B**) à droite d'« Aligner Tempo & Phase » — rappelle l'alignement automatique de B sur A si ΔBPM/phase non nuls, **mémorise `startPosA` / `startPosB`**, et **démarre simultanément les deux lecteurs dans le même tick** (positions + `transport` synchrones, sans décalage manuel) ; bouton compact **↺ RETOUR CALAGE** qui **met en pause/repositionne les deux platines sur `(startPosA, startPosB)`** pour re-tester la transition en un clic. Mise à jour de la ligne **Conseil** : « 1. Aligner Tempo & Phase • 2. Coupez les basses (LOW EQ) sur B • 3. « ▶ Lancer A + B » ». `npm run check` 0/0, `h-screen overflow-hidden` préservé. |
-| ALC-162 | Beatgrid | **Retour visuel de cible d'édition + libellés unifiés** : « CIBLE : TAPE A | TAPE B » → **« GRILLE CIBLE : PLATINE A | PLATINE B »** ; la **waveform ciblée est illuminée** (bordure émeraude `#10b981` + halo ≙ Platine A, bordure bleue `#38bdf8` + halo ≙ Platine B) avec un badge discret **CIBLE GRILLE** ; **clic sur le cadre d'une onde (ou Entrée/Espace)** pour basculer la cible ; **offset de grille courant** (`+0 ms`/`+15 ms`) affiché juste à droite de **×2** ; CALER TEMPS 1 / ◄ / ► redessinent le canvas **immédiatement** (60 fps, même tick). `npm run check` 0/0, `h-screen overflow-hidden` préservé. |
-| ALC-163 | Release | **Release GitHub récurrente + exécutable Windows autonome + Signature numérique Authenticode** : ticket `"recurrent": true` (jamais « Terminé » → Backlog + subtasks `false` après exécution) ; pipeline v0.2.0 (pré-contrôle npm/cargo, bump de version, `npm run tauri build` NSIS/MSI, commit/tag/push, GitHub Release via API REST avec asset `.exe` attaché). **Signature** : detection signtool (Windows Kits), certificat officiel (Azure Trusted Signing/SignPath.io) sinon certificat local dev (`New-SelfSignedCertificate -Type CodeSigningCert`), hook `bundle.windows.signCommand` piloté `TAURI_SIGN_PFX/TAURI_SIGN_PASSWORD/TAURI_SIGNTOOL`, signature `/fd SHA256 /tr http://timestamp.digicert.com /td SHA256`, vérification `signtool verify /pa`, re-upload de l'asset signé sur la release. **Signature OFFICIELLE (diffusion publique)** : workflow `.github/workflows/release.yml` prêt à l'emploi — étape `azure/trusted-signing-action@v0` (secrets `AZURE_TENANT_ID/AZURE_CLIENT_ID/AZURE_CLIENT_SECRET/AZURE_CERTIFICATE_NAME`) pour signer par une CA reconnue Microsoft, ou étape **SignPath.io (gratuit Open Source)** décommentée ; **note SmartScreen** documentée dans `README.md` (§ Installation Windows) et les notes de release (certificat auto-signé → « Informations complémentaires / Exécuter quand même » ; disparaît une fois signé par un cert reconnu). |
+| Barre 1 / barre 2 / barre panoramique / règle | identiques | identiques |
+| En-tête de piste | `icône · Platine · nom · état` (**1** contrôle : le chevron absent) | + chevron de console **24 × 24 px** |
+| Console de voie (◀ ▶ M S, fader, dB) | rangée | derrière le chevron, **ouverte par défaut** (le mode rend l'écran d'avant) |
+| Tiroir : précision du clip | **toujours là** | toujours là |
+| Tiroir : DOSER·VALIDER·LIVRER, ALIGNEMENT | rangés | rendus |
 
-| ALC-173 | Méthodologie | **Skills superpowers sélectives** : `systematic-debugging` (débogage systématique — règle d'or cause-racine, cycle 4 phases, garde-fou 2 tentatives) ; `verification-before-completion` (*Evidence over claims* — preuve d'exécution requise avant `completed:true` / « En revue » : npm check, cargo check/test --lib, node --check board.html, artefacts) ; `tdd-audio-logic` (RED→GREEN→REFACTOR sur la logique DSP/MIR) ; références concises intégrées dans `.clinerules/03` et `05`. |
-| ALC-229 | UI / Beatgrid | **Refonte horlogère « Venezia 1889 » des contrôles Beatgrid** : `<style>` `BeatgridView.svelte` — 3 primitives CSS authentiques : **`.venezia-chassis`** (boîtier encastré `#16110e`/bordure laiton `#544738`, ombre `inset`, micro-rivets laiton dans les angles), **`.venezia-key`** (touche biseautée dégradé métallique `#2b231d→#17120e`, bordure `#665643`, filet spéculaire `inset 0 1px 0 rgba(237,191,122,.32)`, enfoncement `active:translate-y-[1px]`, **cabochon LED serti** or/émeraude/rubis via `.venezia-led`), **`.venezia-switch-rail`** (rail gravé `#0f0b09` + option active en **curseur laiton doré** dégradé `#f0cc88→#9a6f2f`). Réorganisation : **barre sup. 2 lignes** (L1 rails `ZOOM [4M|8M|16M] · CIBLE [PLATINE A|B] + CALER/◄► · COURBE [📈TEMPO|🎵CLÉ]` ; L2 légende fréquentielle `🟠 BASSES • ● VOIX • 🟡 AIGUS • RYTHME VERROUILLÉ ✓` + `⏱ MIX ↺` & `● REC MASHUP` ferrés) ; **bandeau central** cartouche `⇄ INVERSER A ↔ B` + `↺ RESET STEMS` ; **pupitre** en `.venezia-chassis` (Bloc 1 grille 2 colonnes HotCues/Loop A-B, Bloc 2 orchestration, Bloc 3 transport `.venezia-key`). `h-screen overflow-hidden`, `tabular-nums`, `whitespace-nowrap`. `npm run check` 0/0, `node --test tests/` 111/111, `cargo check` 0, `cargo test --lib` 64/64. |
-| ALC-230 | UI / Beatgrid | **Refonte horlogère du PUPITRE Beatgrid (une seule primitive `VzKey`)** : `src/lib/components/VzKey.svelte` (class `.vz-key`, `data-tier` **hero** / **secondary** / **ghost**, `data-size` sm, états **hover / pressed / focus-visible / latched `aria-pressed`+LED 6 px / disabled `aria-disabled`+raison `title`+`aria-describedby` / loading** barre 3 px `scaleX`+label `ÉTAPE i/5`) — relief par **2 pseudo-éléments `::before`/`::after` croisés en `opacity`** (jamais `box-shadow` animé, transform/opacity seuls, courbe `--vz-ease` `cubic-bezier(0.22,1,0.36,1)`, press 80 ms / release 180 ms / hover 140 ms / LED 160 ms). **Tokens `--vz-*`** dans `src/app.css` (`:root` + `@media (max-height:900px)` compact) : laiton 3 tons, `--vz-ink-on-brass`, textes hiérarchisés, hauteurs hero 44/lg 40/36/sm 32 (38/34/32/28 compact), `--vz-sh-raised`/`--vz-sh-pressed`. **Layout 12 colonnes** (`grid-cols-12`, `min-w-0` partout) : ROW1 **HOT CUES A|B** (pads composés segment LED+nom+`mm:ss` tabular + ▶ 32 px couleur canal ; états **empty/set/recalled-en lecture** ; LED émeraude A `#10b981` / bleu B `#00A3FF`), ROW2 **LOOP A/B·TEMPS** (½ 1 4 8 16, 32 px, actif latché couleur canal, sortie `close` `aria-disabled` "Aucune boucle active"), règle gravée ; groupes **01 PRÉPARER** [ALIGNER 2fr|RETOUR CALAGE 1fr|RESET STEMS 1fr], **02 JOUER** [LANCER/PAUSE A+B 2fr|AUTO VOIX 1fr|INST → VOIX 1fr|RELAIS 1fr], **03 MASHUP 1‑CLIC** [héro 2fr|RECETTE 1fr rail latché] avec en-têtes captions 10 px `--vz-text-caption` + règles gravées + **« REQUIERT A + B »** (id stable, `aria-describedby`). **Transport** : une touche toggle **▶ LANCER A + B ⇄ ⏸ PAUSE A + B** (secondary, LED or allumée en lecture, plus aucune touche rouge — le rouge reste réservé à REC). **Héro AUTO-MASHUP 1‑CLIC** (unique) : loading barre progression + ÉTAPE i/5 + `Annuler` accolé, pulse LED « prêt » 0.55↔1/2.4 s coupé sous `prefers-reduced-motion`. Emojis colorés des rails/pupitre remplacés par **Material Symbols** (`show_chart`, `music_note`, `play_arrow`, `close`, `bolt`…). `h-screen overflow-hidden`, `tabular-nums`, `whitespace-nowrap`, rubans waveform ≥ 110 px préservés. `npm run check` 0/0, `node --test tests/` 111/111. |
-| ALC-231 | Audio / Mashup | **Profil OST / Cinéma dans l'AUTO-MASHUP 1‑CLIC** (bande originale instrumentale + vocal pop/ballade, ex. *James Bond Theme* + *How Deep Is Your Love*, *Time* (Zimmer) + *Lovely* (Eilish)) : `stemMix.ts` — **`computeOstVocalMashupPlan(ost, vocal)`** — profil énergétique de l'OST par fenêtres de 4 mesures (`E=(other+drums)/2` ; `calmStartSeconds` = 1re fenêtre 8 mesures `E∈[0.15,0.45]` quantifiée au downbeat ; `climaxSeconds` = 1re fenêtre 4 mesures `E≥0.75` ou repli pic global d'énergie), segmentation vocale (`vocalVerseSeconds` = 1re entrée chantée soutenue ; `vocalChorusSeconds` = 1re fenêtre 8 mesures de densité vocale `≥0.80×pic`), **rétro-calage par ancrage de climax** `ostEntrySeconds = max(calmStart, quantizeDownbeat(climax − ΔT_voc))` avec `ΔT_voc = max(0, chorus − verse)` → le refrain vocal tombe **exactement** sur le climax orchestral ; **repli garanti** (jamais `null`/`NaN`/`Infinity`) pour une OST 100 % instrumentale + **`computeOstVocalEnergyRatio`** (énergie vocale < 5 % → bascule auto du profil). `player.ts` — **Dynamic Orchestral Ducking** : `setMashupRole('ost-instrumental')` insère un `BiquadFilterNode` `peaking` **1 800 Hz** (Q=1, gain 0 dB) entre `highFilter` et `outGain` ; `updateDynamicOrchestralDucking(v)` module le creux jusqu'à **−4.5 dB** (`setTargetAtTime`, τ=0.06 s) à 60 fps sur l'enveloppe vocale opposée ; rôle `'none'` → retour immédiat 0 dB. `mixer.svelte.ts` — **`mashupStyleProfile 'standard' | 'ost-cinema'`** + branche dédiée dans `runFullAutoMashup`/`launchAutoVocalSync` (normalisation d'octave 64↔128 BPM, plan, pré-cue du vocal sur `vocalVerseSeconds`, déclenchement armé sur `ostEntrySeconds`, roles & ducking 60 fps, reset sur pause/stop). `BeatgridView.svelte` — micro-bascule horlogère **`[CLUB | OST]`** (icône Material `movie`) à côté de `RECETTE` ; **amendment hauteur (ALC-231-5)** : rubans A/B **160 → ~115 px** (≥ 110 px), sous-courbes télémétriques **64 → ~44 px**, pupitre resserré → **groupe `03 MASHUP 1-CLIC` 100 % visible** au-dessus du Crossfader Master (`h-screen overflow-hidden`) ; **amendment repères visuels (ALC-231-6)** : badges ambrés **`PROFIL OST • ANCRAGE CLIMAX`** et **`DUCKING ORCHESTRAL 1.8 kHz ACTIF`** en lecture dans l'en-tête du ruban porteur, marqueurs dorés **`▼ ENTRÉE VOIX`** (`ostEntrySeconds`) et **`★ CLIMAX OST`** (`climaxSeconds`) reliés par une **zone ambrée** de montée orchestrale + chip `PROFIL OST` au bandeau central ; alias **`isOstGenre`** (détection de genre OST). `h-screen overflow-hidden`, `whitespace-nowrap`, `tabular-nums`, identité Venezia 1889. `npm run check` 0/0, `node --test tests/` 116/116, `cargo check` 0, `cargo test --lib` 66/66. |
-| ALC-232 | Librairie / Métadonnées | **Édition manuelle des tags dans la Librairie SQLite + réécriture ID3/Vorbis/MP4 via `lofty`** : `library.rs` — `library_update_track_meta` étendue (`id`, `title?`, `artist?`, `genre?`, `bpm?`, `camelot_key?`, `write_to_file?`) avec mise à jour **atomique SQLite** des 5 champs (titre non vide trimé ; artiste/genre trimés ; BPM validé dans la plage DJ [40..240] ; clé Camelot normalisée via `normalize_camelot_key`, ex. `8a`→`8A`, `Am`→`8A`) et **réécriture best-effort** des tags embarqués (`write_to_file`) : `title`/`artist`/`genre` + frames `TBPM`/`BPM` (`ItemKey::IntegerBpm`) et `TKEY`/`INITIALKEY` (`ItemKey::InitialKey`), clone du tag primaire (pochette préservée), `save_to_path(WriteOptions)`, erreur fichier en lecture seule journalisée sans bloquer SQLite ; renvoie `LibraryTrack`. `client.ts` — `LibraryTrackTagPayload` + `updateLibraryTrackTags(id, payload)` ; `mixer.svelte.ts` — `updateLibraryTrackTags()` (remplacement réactif + synchro platines A/B via `isSameTrack`). `LibraryView.svelte` — colonne ACTIONS **110 px → 132 px**, bouton crayon `edit` laiton/bronze, modale *Venezia 1889* (pochette mini + chemin, Titre, Artiste, Genre + datalist, BPM + **÷2/×2**, sélecteur **24 clés Camelot** avec tonalités lisibles, case `write_to_file` par défaut, `ANNULER`/Échap et `ENREGISTRER LES TAGS`/Entrée, toast horloger). `h-screen overflow-hidden`, `whitespace-nowrap`, `tabular-nums` préservés. `npm run check` 0/0, `node --test tests/` 114/114, `cargo check` 0, `cargo test --lib` 66/66. |
-| ALC-233 | Audio / Mashup | **Détection automatique du profil OST / Cinéma par genre + verrou manuel** : `stemMix.ts` — `OST_GENRE_KEYWORDS ['ost','cinema','cinéma','soundtrack','score']`, `genreHintsOstCinema(genre)` (détection **par mot**, insensible à la casse, repli `null`/vide → false, **aucun faux positif** « Ghost ») et `shouldSuggestOstCinema(carrierGenre, carrierVocalEnergyRatio)` = genre OU ratio vocal < 5 %. `mixer.svelte.ts` — flag **`ostProfileManual`** : `setMashupStyleProfile()` force le choix du DJ (prioritaire) ; `refreshOstProfileSuggestion()` bascule automatiquement en `'ost-cinema'` quand le genre d'une platine chargée évoque l'OST (ré-évalué au **chargement d'une piste**, à l'**édition des tags** en Librairie et au **lancement de l'AUTO-MASHUP**, où le genre de la platine porteuse du mode s'ajoute au ratio d'énergie vocale via `shouldSuggestOstCinema`) ; jamais de retour automatique à `'standard'`. `BeatgridView.svelte` — l'infobulle de la bascule `[CLUB | OST]` distingue « détecté automatiquement par le genre » vs « choix manuel ». `h-screen overflow-hidden`, `whitespace-nowrap`, `tabular-nums` préservés. `npm run check` 0/0, `node --test tests/` 116/116, `cargo check` 0, `cargo test --lib` 66/66. |
-| ALC-234 | Librairie / Métadonnées | **Correctif de synchronisation bidirectionnelle (Librairie ↔ Platines) + gestion WAV** : `harmony.ts` — **`CAMELOT_LABELS`** (24 clés, table officielle FR : `8A` → « La mineur », `9B` → « Sol majeur »…) + **`camelotLabelFromKey(code)`** (`8A (La mineur)`, repli sur le code). `mixer.svelte.ts` — cache **`libraryTracks`** (Store) + `setLibraryTracks` / `reloadLibraryTracks` / `ensureLibraryTracks` / `normFilePath` ; **`updateLibraryTrackTags`** : remplace la ligne dans le cache + synchronise les decks A/B sur `title`, `artist`, `genre`, `baseBpm` (effectiveBpm recalculé au pitch courant) et `camelotLabel` via `camelotLabelFromKey` ; **`loadTrackFromPath`** : les métadonnées éditées en Librairie (titre, artiste, genre, BPM, clé) sont appliquées **en priorité** sur les tags bruts du fichier si un enregistrement `filePath` existe (corrige les `.wav` sans tags ID3). `LibraryView.svelte` — modale `ÉDITION DES TAGS` : case « écrire dans le fichier » **désactivée** pour les `.wav` + mention *« Format WAV : métadonnées sauvegardées dans la base AlcheMix II (tags ID3 non supportés par WAV) »* ; `loadLibrary` hydrate le cache Store. `library.rs` — `library_update_track_meta` **ignore l'écriture ID3 pour les `.wav`** (log explicite, conservation en base uniquement). `h-screen overflow-hidden`, `whitespace-nowrap`, `tabular-nums` préservés. `npm run check` 0/0, `node --test tests/` 116/116, `cargo check` 0, `cargo test --lib` 66/66. |
-| ALC-235 | Audio / Mashup | **Protection du timbre vocal en Profil OST** (fin de la voix accélérée / +1,17 demi-ton) : `stemMix.ts` — **`computeOstMashupTempo(ostBpm, vocalBpm)`** (tempo cible = **BPM naturel/octave de la VOCAL** ; `vocalPlaybackRate = 1.000` toujours ; `ostPlaybackRate = target/ost`, ex. 122.6/131.2 ≈ **0.9344** ; octave 64↔128 si écart > ±10 %) + **`clampOstVocalPlaybackRate`** (±3 %) + `dialogueRisk` (0..1) dans `OstVocalMashupPlan` + helpers Key Lock (`playbackRateToCents`, `keyLockCompensationCents`, `needsKeyLock` ±25 cents). `mixer.svelte.ts` — `launchAutoVocalSyncOst`/`runFullAutoMashup` **inversent la hiérarchie** (vocal `pitchPercent = 0`, l'OST glisse vers le vocal) et arment le déclenchement sur `ostEntrySeconds / ostPlaybackRate` (temps réel) ; `ostPlan.dialogueRisk` ; ducking profond **−6.5 dB à 1 800 Hz** quand `dialogueRisk ≥ 0.35` (anti-collision dialogues), sinon −4.5 dB. `player.ts` — **Key Lock naïf sur les stems** (toggle `keyLock` par défaut `true`, `detune = −1200·log2(rate)` cents sur `setPlaybackRate`/`playStems`, télémétrie `getKeyLock`/`setKeyLock`, log `[STEMS-DEBUG] keyLock/rate/detune`) + `updateDynamicOrchestralDucking(v, maxDuckDb)` borné à [−6.5, 0] dB. ID demandé « ALC-233 » déjà pris (détection genre OST) → porté sur **ALC-235** (précédent ALC-143→ALC-146). `npm run check` 0/0, `node --test tests/` 120/120, `cargo check` 0, `cargo test --lib` 66/66. |
-| ALC-237 | Audio / Mashup | **Phrase-Synced Vocal Slicing — OST 1.0x (remplace l'approche « ralentissement de l'OST » ALC-236, abandonnée)** : l'OST ET le vocal jouent à **1.0x** (131.2 / 122.6 BPM, timbre/clé 100 % préservés — plus aucun étirement de la nappe orchestrale ni voix resamplée). `stemMix.ts` — **`computePhraseSyncedVocalPlan({ ostBpm, vocalBpm, stanzas, baseEntrySeconds, gridOffsetMs, durationSeconds })`** → `{ ostRate: 1, vocalRate: 1, slices: [{ airSeconds, vocalFileSeconds }] }` : chaque strophe (`extractVocalStanzas`) est **quantifiée au downbeat** de la grille OST `60/131.2` s (±`gridOffsetMs`), la dérive ~7 % étant absorbée au recalage. `mixer.svelte.ts` — **`launchAutoVocalSyncOst`/`runFullAutoMashup` forcent `setDeckPitch(ost, 0)` + `setDeckPitch(voc, 0)`**, déclenchement sur `ostEntrySeconds` direct (temps réel = temps fichier) et **`startPhraseSyncSlicing`** (rAF 60 fps) qui re-seeke le lecteur vocal à chaque frontière (`airSeconds ≥ atteint` → `seek(vocalFileSeconds)`) ; arrêt propre sur pause/stop. Tests stemMix. `npm run check` 0/0, `node --test tests/` 121/121, `cargo check` 0, `cargo test --lib` 66/66. |
-| ALC-238 | Audio / Mashup | **Quantification vocale fine (2–4 mesures) & fenêtres de respiration orchestrale** (finition du Profil OST / CINÉMA livré par ALC-237) : `stemMix.ts` — **`extractVocalStanzas(minPauseSeconds = 0.22)`** (respiration inter-phrases abaisse à **0.22 s**, repli 1 bin) ; **`computePhraseSyncedVocalPlan`** subdivise toute strophe au-delà de **4 mesures** en sous-tranches de **2 ou 4 mesures** quantifiées sur les downbeats de l'OST (**dérive ~150 ms cible**, palier 2 mesures sinon, `maxSliceDriftSeconds`), chaque `slice` porte **`vocalEndSeconds`** + **`mutedWindow`** ; **Orchestral Breathing Windows** (`PhraseSyncedBreathingWindow` `reason: 'intro' | 'dialogue' | 'theme'`) : intro avant `ostEntrySeconds`, dialogues résiduels `ostVocals > 0.22`, thèmes cuivres/percussions solo (fenêtres 4 mesures post-refrain, `ostOther > 0.88 × pic`). `player.ts` — `setStemVolume(name, volume, rampMs?)` (tau 15 ms défaut, 30 ms gating). `mixer.svelte.ts` — `startPhraseSyncSlicing(..., breathingWindows)` : **fondu SORTIE 30 ms** à l'entrée d'une respiration / fin de strophe (`vocalEndSeconds`), **fondu ENTREE 15 ms** pile au seek (anti-clic 15 ms avant chaque seek), réouverture selon mutes/volumes. `BeatgridView.svelte` — cartouches **`PHRASE N`** sur repères dorés verticaux (`airSeconds`) + **zones hachurées ambrées** `THÈME OST SOLO` / `DIALOGUE` / `INTRO` (`breathSlotsA/B`, CSS `.vz-stanza-chip`/`.vz-breath-zone`). `h-screen overflow-hidden`, `whitespace-nowrap`, `tabular-nums` préservés. Tests : 8 mesures → 2 sous-tranches de 4 ; dialogue OST → `mutedWindow:true`. `npm run check` 0/0, `node --test tests/` 123/123, `cargo check` 0, `cargo test --lib` 66/66. |
-| ALC-239 | Audio / Mashup | **Couverture intégrale des dialogues/breaks OST (fusion THÈME OST SOLO + marge de sécurité avant reprise vocale)** : `stemMix.ts` — `OST_DIALOGUE_THRESHOLD` abaissé **0.22 → 0.12** (parlé Demucs plus faible) ; **détection des breaks cinématographiques** par **chute de batterie** après l'entrée du 1er drop (`drums` < **0.20 × pic**, drop > **0.50 × pic**, `other` > 0.30 × son pic OU `vocals` > 0.12 actif → `reason 'theme'`) ; helper **`mergeOstBreathingWindows`** : **padding ±1 mesure** (fin quantifiée au downbeat suivant) + **fusion des fenêtres < 4 mesures** en un bloc continu unique ; l'**intro** n'est jamais étendue/fusionnée (préserve l'entrée vocale) ; `computePhraseSyncedVocalPlan` accepte `ostDrums` et les `mutedWindow` couvrent tout le break. `mixer.svelte.ts` — `startPhraseSyncSlicing` : la réouverture du vocal (fade 15 ms) n'a lieu **qu'au franchissement exact du `airSeconds` de la tranche suivante** (suppression de la réouverture mi-tranche), fondu SORTIE 30 ms conservé ; `ostDrums` transmis au plan. `BeatgridView.svelte` — `ostDrums` passé au plan : les zones `THÈME OST SOLO` fusionnées couvrent l'intégralité du break. Tests : seuil 0.12 + fusion `[3..18]+` ; break batterie `[4..12]+`. `npm run check` 0/0, `node --test tests/` 125/125, `cargo check` 0, `cargo test --lib` 66/66. |
-| ALC-241 | Audio / MIR | **Correction de précision de la détection de Clé Camelot (accordage & fondamentale grave)** : les morceaux French Touch/House samplés (ex. *Modjo – Lady (Hear Me Tonight)*, réel **9A / Mi mineur**) renvoyaient **4A / Fa mineur** (+1 demi-ton, +7 crans Camelot). `src-tauri/src/audio.rs` — audit `estimate_tuning()` : convention de signe documentée (**déviation > 0 = diapason HAUT**, ex. A4 ≈ 449 Hz / +35 cents d'un sample vinyle) et compensation par **SOUSTRACTION** (`(midi − tuning)`) dans `hpcp_chroma()`/`bass_chroma()` — un *Mi* +35 cents est ramené sur sa case tempérée, jamais poussé vers *Fa* ; bornes ±0,2 demi-ton conservées. **Pondération de la fondamentale grave** : `bass_chroma` descend à **55 Hz** (bande 55–250, priorité 55–180) et `detect_key_from` renforce le registre grave (**combo 0,15 → 0,22**, boost tonique **0,4 → 0,55**, tierces de mode **0,40 → 0,48**) pour départager deux candidats distants d'un demi-ton face aux médiums filtrés guitare/phaser 600–1800 Hz. Test de non-régression Rust : accord **Mi mineur +35 cents synthétique** → `estimate_tuning() > 0` et clé **9A** (jamais 4A). `cargo check` 0, `cargo test --lib -- --test-threads=1` **67/67**. |
-| ALC-242 | Audio / IA | **Intelligence HTDemucs : recalibration automatique BPM/clé & choix de la recette Mashup** : `src-tauri/src/audio.rs` — **`analyze_stems_telemetry(drums, bass, other, vocals)`** → `StemsTelemetry { bpm?, camelot_key?, camelot_confidence, vocal_activity_ratio, mid_congestion_score, drums_energy, calibrated_at }` : **BPM haute précision sur `drums.wav` isolé** (seuil énergie percussive) ; **clé Camelot sur le mix `0.70×other + 0.30×bass`** (sans transitoires ni voix → corrige les glissements d'un demi-ton des morceaux funk/house samplés) via le pipeline MIR complet ; `vocal_activity_ratio` (trames RMS actives) + `mid_congestion_score` (bande 1–3 kHz, stem `other`). `src-tauri/src/stems.rs` — exécute la télémétrie en fin d'extraction HTDemucs et à la relecture d'un cache sans métriques, persiste **`stems_meta.json`** à côté des 4 WAV, commande IPC **`stems_telemetry`**. `src-tauri/src/library.rs` — colonne **`user_edited`** (verrou posé par l'éditeur ALC-232) + **`library_apply_stems_telemetry`** : met à jour `bpm`/`camelot_key` de la table `tracks` **uniquement si `user_edited = 0`**. `src/lib/stores/mixer.svelte.ts` — `deck.stemsCalibrated` + `stemsMeta`, `applyStemsTelemetry` (applique BPM récalibré + clé `keySource 'stems'` + rétro-alimentation Librairie + synchro cache `libraryTracks`) appelée sur stems prêts (cache ou extraction) ; badge **✦ CALIBRÉ STEMS** (dialetélémétrie platine + en-tête Beatgrid). `src/lib/audio/stemMix.ts` — **`recommendMashupRecipe(stemsMetaA, stemsMetaB)`** : chant ≥ 0.25 vs < 0.12 → recette orientée, sinon meilleur contraste `vocal_activity_ratio − 0.4×mid_congestion_score` (voix la plus présente + instrumental 1–3 kHz le moins dense) + bascule **`ost-cinema`** si genre OST ; branché sur `runFullAutoMashup` (respecte le verrou manuel `mashupRecipeManual` posé par le sélecteur Beatgrid). Tests : Rust `stems_telemetry_finds_key_despite_drums_noise` (Do majeur pollué par transitoires de batterie → **8B** exact) ; Node `recommendMashupRecipe` (3 cas). `cargo check` 0/0 warning, `cargo test --lib -- --test-threads=1` **68/68**, `npm run check` 0/0, `node --test tests/` **128/128**. |
-| ALC-243 | Audio / Bug | **Déblocage lecture Étape 4/5 Auto-Mashup OST + suppression du biais BPM ×1,25 (5/4)** : (1) **gel ÉTAPE 4/5 + ROLL 00:00 sans son** — cause racine : `stems_telemetry`/`ensure_stems_meta` s'exécutaient **synchronement sur le thread IPS/jeu IPC** quand `stems_meta.json` manquait (décodage 4 WAV + FFT ~10–30 s) → `prepareDeckPlayback` et `play()` bloqués pendant l'ÉTAPE 4/5. `src-tauri/src/stems.rs` — `stems_telemetry` passe en **async `spawn_blocking`** (+ paramètres `referenceBpm`/`force`), `ensure_stems_meta` sorti du thread IPC (cache-hit de `separate_stems` en `spawn_blocking`) ; `mixer.svelte.ts` — `runFullAutoMashup` protégé par **try/finally** (`running=false` garanti sur succès ET erreur, erreur remontée dans `deckA/B.lastError` + état « ÉCHEC LANCEMENT » + bandeau Beatgrid « zéro échec silencieux ») ; `player.ts` — `play()` lève une erreur explicite si le verrou stems est actif sans buffers. (2) **biais BPM ×1,25 (5/4)** sur `drums.wav` (131,2→163,5 / 126,7→158,4) : `audio.rs` — `refine_drums_bpm` **rejette les sauts non-binaires** (×1,25/÷1,25/×1,33/÷1,33) — seuls `reference_bpm` ou ses octaves `×2/÷2` (±8 %) sont acceptés, sinon conservation du BPM global affiné ; `analyze_stems_telemetry(..., reference_bpm)` ; `bpm_of_mono` public (BPM de référence du mix complet calculé dans `run_separation`). **Force-recalcul** : `stems_telemetry(force=true)` + auto-guérison côté store des `stems_meta.json` erronés (163,5/158,4 → 131,2/126,7). Test Rust `stems_telemetry_rejects_non_binary_drums_bpm` (impulsions 164 BPM + référence 131,2 → **131,2**, jamais 164). `cargo check` 0/0 warning, `cargo test --lib -- --test-threads=1` **69/69**, `npm run check` 0/0, `node --test tests/` **128/128**. |
-| ALC-244 | Audio / Finition | **Précision clé Camelot sur stem bass (9A Modjo), nettoyage Beatgrid, tranches 2 mesures OST & auto-profil** : `audio.rs` — la télémétrie clé passe en **`0.55 × bass + 0.45 × other`** (la ligne de basse racine la tonique — *Modjo Lady (Hear Me Tonight)* reste **9A Mi mineur**, plus jamais **4A Fa mineur**), `bass_chroma` étendue à **45 Hz** (fondamentales A1/E1) et poids grave de `detect_key_from` renforcés (combo 0.26, boost tonique 0.62) ; `StemsTelemetry.telemetry_version: 2` (serde default) + `stems.rs` qui purge/recalcule les `stems_meta.json` v1 au prochain chargement. `BeatgridView.svelte` — retrait du bandeau statique « ✓ Mix Harmonique Optimal / Roue Verrouillée » qui chevauchait la légende `BASSES/VOIX/AIGUS` sous le rail ZOOM (diagnostic déjà dans MixerCenter). `stemMix.ts` — `computePhraseSyncedVocalPlan` : **`maxSliceBars = 2 mesures`** quand `|ostBpm−vocBpm|/ostBpm > 2 %` (élimine le glissement rythmique des phrases longues à vitesse 1.0x). `mixer.svelte.ts` — auto-profil **`ost-cinema`** confirmé (`refreshOstProfileSuggestion` appelé dans `loadTrackFromPath` et `updateLibraryTrackTags`). Tests : tranches ≤ 2 mesures sur 131,2/122,6 (≥ 10 slices), 8 mesures à BPM égal → 4 mesures. `cargo check` 0/warning, `cargo test --lib -- --test-threads=1` **69/69**, `npm run check` 0/0, `node --test tests/` **128/128**. |
-| ALC-245 | Audio / Finition | **Profil OST : progression vocale strictement croissante (zéro répétition de boucle) & activation auto du sélecteur 🎬 OST** : `src/lib/audio/stemMix.ts` — `computePhraseSyncedVocalPlan` maintient un **curseur `lastVocalCursorSeconds`** : chaque tranche active démarre à `vocalFileSeconds ≥ lastVocalCursorSeconds` (avance toujours, jamais deux fois la même phrase de 2 mesures d'affilée) et le plan **se clôture dès que tout le contenu chanté est parcouru** (fin de la dernière strophe) — l'OST termine en solo instrumental, sans recycler les phrases précédentes. `src/lib/stores/mixer.svelte.ts` — **`syncStyleProfileFromLoadedDecks()`** (délègue à `refreshOstProfileSuggestion` : genre deckA/B `ost/cinéma/cinema/soundtrack/score` → `mashupStyleProfile='ost-cinema'`, verrou manuel `ostProfileManual` respecté) appelé après `loadTrackFromPath`, `updateLibraryTrackTags` et lors des bascules d'onglet vers `'beatgrid'` (`openTabFromGuide`, `nextCenterModule`, `prevCenterModule`, `setCenterModule`). Test : vocal plus court que l'OST → `vocalFileSeconds` strictement croissants, aucune tranche dupliquée, fin exacte en fin de chant. `npm run check` 0/0, `node --test tests/` **129/129**, `cargo check` 0/warning, `cargo test --lib -- --test-threads=1` **69/69**. |
-| ALC-246 | Audio / Architecture | **Moteur Stems Key-Lock natif (`preservesPitch`) & Mashup OST continu sans découpage haché** : (1) `player.ts` — les stems passent de `AudioBufferSourceNode` (hauteur altérée dès `playbackRate ≠ 1`) à **4 `<audio>` synchronisés par stem** (`preservesPitch`/`webkit`/`moz = true`, `createMediaElementSource` → GainNode → EQ), `playbackRate` commun, **recalage de dérive > 12 ms** dans le ticker, position = élément maître ; **repli AudioBufferSourceNode** intact en Node (tests verts). (2) `stemMix.ts` — **`computeContinuousOstMashupPlan(...)`** : `targetBpm` aligné (octave `[0.75..1.35]`), `ostEntrySeconds` (downbeat 4 mesures), `vocalStartSeconds` (downbeat), `breathingWindows` **macro ≥ 8 mesures** (INTRO / DIALOGUE / THÈME OST SOLO, marge ±1 mesure quantifiée) ; `mixer.svelte.ts` — `launchAutoVocalSyncOst` **Beatmatch continu** (`setDeckPitch(voc) = ratio cible/voix` → `deckA.effectiveBpm === deckB.effectiveBpm` de bout en bout, hauteur préservée), le vocal joue **EN CONTINU** (aucun `seek()` périodique ; `startPhraseSyncSlicing` neutralisé) et seul le gain vocal est fondu **180 ms** out/in pendant les macro-fenêtres (`startOstBreathingFader`). (3) `BeatgridView.svelte` — suppression des micro-cartouches `PHRASE N` et des repères verticaux hachés ; on ne garde que **ENTRÉE VOIX** + les larges zones **THÈME OST SOLO**. Tests : Beatmatch `122,6×1,0701 == 131,2` (zéro dérive), pas de `slices` (zéro re-seek), fenêtre THÈME ≥ 8 mesures. `npm run check` 0/0, `node --test tests/` **131/131**, `cargo check` 0/warning, `cargo test --lib -- --test-threads=1` **69/69**. |
-| ALC-247 | Audio / Finition | **Profil OST : plafonnement des fenêtres THÈME OST SOLO à 8 mesures sur les drops actifs & verrouillage auto du sélecteur 🎬 OST** : `stemMix.ts` — `detectContinuousBreathingWindows` / `computeContinuousOstMashupPlan` : **aucune fenêtre THÈME OST SOLO quand `drums ≥ 0.35 × pic`** (un drop avec grosse caisse/batterie laisse TOUJOURS chanter le vocal — corrige le muting de 42 s observé 01:04–01:46) ; **`maxBreathingBars = 8`** : fusion de deux fenêtres uniquement si le résultat ≤ 8 mesures et plafond final `end = min(end, start + 8 mesures)` (fin de break garantie, reprise du vocal au retour du beat) ; labels `INTRO`/`DIALOGUE`/`THÈME OST SOLO` préservés (bug : l'INTRO était convertie en THÈME). `stemMix.ts` — `genreHintsOstCinema` étendu : mots-clés **`film`, `bande originale`** (+ pluriel), normalisation **NFD sans accents, insensible à la casse** ; `syncStyleProfileFromLoadedDecks()` (appelée au chargement A/B, édition de tags, ouverture Beatgrid) bascule `'ost-cinema'` sous réserve du verrou manuel. Tests : drums actifs → **aucun** THÈME ; break 44 s → fenêtres ≤ 8 mesures. `npm run check` 0/0, `node --test tests/` **133/133**, `cargo check` 0/warning, `cargo test --lib -- --test-threads=1` **69/69**. |
-| ALC-248 | Audio / Fix | **Correctifs qualité du mashup OST après test vidéo (007 Theme Remix × Personal Jesus)** : *zéro double voix* — `player.ts` : `setStemVolume`/`setStemGain` forcent aussi **`el.muted`** sur l'élément `<audio>` dédié dès `gain == 0` (corrige le canon décalé 01:12–01:28), `playStems`/`seek` posent `el.currentTime = offset` **sur les 4 éléments avant** le `Promise.all(el.play())`, seuil de recalage de dérive inter-stems **12 ms → 5 ms** (jamais de seek audible < 5 ms) ; *intégrité instrumentale* — relance défensive + log `[STEMS-DEBUG]` de tout élément non muté resté `paused`/en erreur (A: INSTRUMENTAL complet), **Dynamic Orchestral Ducking plafonné à −3.0 dB** (au lieu de −6.5, cuivres/cordes/guitares préservés) ; *longs ponts* — `computeContinuousOstMashupPlan` détecte tout **pont vocal vide ≥ 8 mesures** (`extractVocalStanzas`) → **`vocalBridgeSkips`** quantifiés aux downbeats 4 mesures, fondu **40 ms** + avance du vocal au couplet suivant (fini le silence de 44 s du pont guitare) ; *phase* — `alignTempoAndPhase` maintient l'**offset vocal** (`vocalStart − ostEntry`) pendant un **AUTO-MASHUP actif** au lieu du retour `00:00`. Tests : pont 18 s → `vocalBridgeSkips` quantifiés ; preset INSTRUMENTAL (vocals muet/gain 0, drums/bass/other actifs gain 1). `npm run check` 0/0, `node --test tests/` **136/136**, `cargo check` 0/warning, `cargo test --lib -- --test-threads=1` **69/69**. |
-| ALC-249 | Audio / Fix | **Correctif critique : silence total au déclenchement EXACT d'ENTRÉE VOIX (AUTO-MASHUP 1-CLIC OST)** : `player.ts` — nouveau helper **`syncStemMediaState`** ré-synchronise chaque `<audio>` stem sur la cible de gain **`stemDesiredGains`** (nouvelle source de vérité : un `AudioParam.value` reste STALE après `setTargetAtTime`, il ne peut pas décider `el.muted`) — tout stem audible (cible > 0.001) force `el.muted=false` **et** `el.volume=1.0` à chaque `playStems()` (branche `<audio>`), `seek()` et `setStemVolume()`/`setStemGain()` ; le **Dynamic Orchestral Ducking** vérifié ne module QUE `filter.gain` du peaking 1 800 Hz borné **[−3, 0] dB**, jamais `outGain`/`channelGain`/`stemGainNodes`. `mixer.svelte.ts` — garde-fou `vocalBridgeSkips` (aucun saut de pont si la platine vocale est déjà à/après la cible : pas de muting 40 ms reprogrammé sur une voix à peine lancée) + log **`[AUDIO-WATCHDOG]`** aux deux branches du franchissement (état réel `muted`/`paused`/`gain` des 4 stems de A et B). Tests (`stemsStop.test.ts`) : INST A + VOIX B + crossing + ducking → A (drums/bass/other) et B (vocals) gardent `el.muted=false`/`gain>0`, le ducking borne sa cible en [−3,0] dB sans toucher `outGain`. `npm run check` 0/0, `node --test tests/` **137/137**, `cargo check` 0/warning, `cargo test --lib -- --test-threads=1` **69/69**. |
-| ALC-250 | Audio / Fix | **Correctif d'urgence démo — zéro déclenchement différé ENTRÉE VOIX & purge des caches `stems_meta.json` biaisés (BPM ×1,25)** : en WebView2 le `el.play()`/`seek()` différé (~7 s après le clic, au franchissement d'`ostEntrySeconds`) est **bloqué par l'autoplay** (platine B muette, `el.paused=true`) pendant que le mute stems coupe A → silence total. `mixer.svelte.ts` — **`launchAutoVocalSyncOst` démarre A **et** B dans le MÊME geste utilisateur** : B est positionnée à `bStart = vocalStart − (ostEntry − A.position)` et sa voix est FERMÉE (gain 0) ; `startOstBreathingFader` accepte **`vocalGateSeconds`** — la voix de B reste muette jusqu'au downbeat ENTRÉE VOIX puis remonte à 1.0 (fondu 180 ms) : **aucun `el.play()`/`seek()` tardif**, B joue en continu depuis le geste (galvanomètre vivant), `applyStemMutes(inst)` garantit que `drums`/`bass`/`other` (A) ne passent jamais à 0 au franchissement. `stems.rs` **`ensure_stems_meta`** — si le `bpm` lu s'écarte de plus de **±12 % du `reference_bpm`** (ex. 163,4 vs 130,3), le champ est ignoré et `stems_meta.json` est **immédiatement réécrit avec la référence corrigée** (schéma v2 conservé) ; `mixer.svelte.ts` — rejet explicite de toute télémétrie au ratio **~1,25 / ~0,80** (purge `force=true` et garde finale avant écriture de `baseBpm`). Validation rapide. `npm run check` 0/0, `node --test tests/` **137/137**, `cargo check` 0/warning, `cargo test --lib -- --test-threads=1` **69/69**. |
-| ALC-251 | Audio / Architecture | **Architecture Auto-Mashup pérenne & déterministe (n'importe quelle paire, zéro coupure ENTRÉE VOIX / zéro dérive)** : (1) **démarrage simultané A+B dans le geste** — `launchAutoVocalSyncOst` lance les deux `Player` ensemble (`Promise.all([piR.play(), pvR.play()])`), B pré-positionnée à `bStart = vocalStart − (ostEntry − A.position)`, voix de B fermée pendant l'intro puis **ouverte 0→1 en fondu 60 ms** par le **`vocalGateSeconds`** au downbeat d'entrée (fenêtres de respiration en 180 ms), plus aucun `play()`/`seek()` différé (autoplay WebView2 100 % accepté) ; `applyStemMutes(inst)` garantit `drums`/`bass`/`other` (A) à gain **1.0** et `el.muted=false` au franchissement. (2) **Auto-guérison BPM** — `stems.rs ensure_stems_meta` : écart du `bpm` lu > **±12 %** vs `reference_bpm` → le champ est **écrasé** avec le tempo binaire validé (sans recalcul complet) ; nouveau helper pur **`isStemsTelemetryBpmAcceptable`** (`stemMix.ts`) rejette les ratios **~1,25 / ~0,80** (octaves ±8 % uniquement), branché purge `force=true` + garde finale dans `applyStemsTelemetry`. (3) **ALIGNER TEMPO & PHASE protégé** — automate actif : pitch calé sur A + phasage fin **±0.5 beat** (grille de A) en préservant l'offset `vocalStart − ostEntry` (jamais `deckB = 00:00`). Tests : `isStemsTelemetryBpmAcceptable` (×1,25/÷1,25 rejetés) + démarrage simultané A+B (stems actifs intacts avant/pendant/après ENTRÉE VOIX). `npm run check` 0/0, `node --test tests/` **139/139**, `cargo check` 0/warning, `cargo test --lib -- --test-threads=1` **69/69**. |
-| ALC-252 | Audio / Fix | **Retour au moteur `AudioBufferSourceNode` pur & purge complète des caches BPM ×1,25** (preuve vidéo) : WebView2 **bloque silencieusement** plusieurs des 8 balises `<audio>` du moteur ALC-246 (`drums`/`bass`/`other` de A et `vocals` de B restent muets alors que `vocals` de A joue à 00:57) ; `stems_telemetry` renvoie encore un `stems_meta.json` à **163,4 BPM** (`×1,25`) pour *Depeche Mode* (130,3). **ALC-252-1** `player.ts` — suppression du moteur `<audio>/createMediaElementSource` (useMediaStems forcé à false, blocs de creation + branche media de `playStems` retirés) : lecture **exclusivement** des 4 `stemBuffers` via `AudioBufferSourceNode` démarrés au MÊME instant futur `startAt = ctx.currentTime + 0.015` (synchro échantillon-près, 100 % audibilité dès `ctx.resume()`), gains `stemDesiredGains` ré-appliqués dès la création des `GainNode`. **ALC-252-2** `stems.rs` — tolérance resserrée **±12 % → ±10 %** : toute lecture d'un `stems_meta.json` (v2) écrase le champ `bpm` avec le tempo binaire validé avant envoi au frontend. Tests : `playStems` pur (startAt +15 ms partagé, INST A vocals 0 / drums/bass/other 1.0). `npm run check` 0/0, `node --test tests/` **140/140**, `cargo check` 0/warning, `cargo test --lib -- --test-threads=1` **69/69**. |
-| ALC-253 | Audio / Finition | **Calage de phase percussif (drums downbeat), entrée OST rapide & Beat Nudge ±1 temps** : `audio.rs` — **`first_downbeat_seconds`** (Option, `#[serde(default)]`) détecté sur `drums.wav` (1ʳᵉ paire de trames RMS 50 ms soutenues ≥ `max(pic×0.30, 0.015)`, silence MP3 ~60 ms ignoré) stocké dans `stems_meta.json` ; `stems.rs` — tout cache sans downbeat ou au `bpm` déviant > **±10 %** du `reference_bpm` est purgé et recalculé. `stemMix.ts` `computeContinuousOstMashupPlan` — grilles **ancrées sur les downbeats A/B** : `(vocalStart − fdbB)·vocalPlaybackRate` = multiple entier de **4 mesures** de A (phrase sur le temps 1, jamais à contre-temps même en anacrouse) ; **`ostEntrySeconds` plafonné à 8 mesures** après `fdbA` (~14 s, plus jamais M33) ; `vocalBridgeSkips` strictement croissants (aucun recul/répétition). `mixer.svelte.ts` — `nudgeVocalPhaseBeats(±1)` (décale la platine vocale d'un temps sans couper le son) + `BeatgridView.svelte` — boutons compacts **`◄ −1T` / `+1T ►`** à côté d'ALIGNER TEMPO & PHASE. Tests : downbeats 0,18/0,42 s → alignement 4 mesures + entrée ≤ 8 mesures. `npm run check` 0/0, `node --test tests/` **141/141**, `cargo check` 0/warning, `cargo test --lib -- --test-threads=1` **69/69**. |
-| ALC-254 | Outillage / Dev | **Intégration CodeGraph (`@colbymchenry/codegraph` v1.6.4, MIT, 100 % local) : pré-index du graphe de code Svelte/TS ↔ IPC Tauri ↔ Rust** — installé global ; `.codegraph/` ajouté au `.gitignore` (la base `codegraph.db` n'est jamais versionnée) ; `codegraph init --yes` → **84 fichiers, 2 182 nœuds, 5 599 arêtes**, backend natif `node:sqlite` (full WAL), symboles par langage (TypeScript 37, Svelte 21, JS 8, **Rust 8**, YAML 6…) confirmé par `codegraph status` ; skill `.agents/skills/codegraph/SKILL.md` (explor / query / impact / callers / affected / sync — section 3.4) ; directive `.clinerules/05` (interroger le graphe AVANT les `read_file`/`grep`) ; serveur MCP Cline `codegraph serve --mcp` (auto-sync temps réel). **Preuve** : `codegraph callers load_audio_file` résout `load_audio_file` (Rust) + `loadAudioFile` (TS) — le pont IPC est indexé. |
-| ALC-268 | Règle métier / OST | **Profil OST × Vocal avancé (clauses 7–10)** : relais rythmique hybride — `computeContinuousOstMashupPlan` expose **`hybridGrooveWindows`** (blocs refrain/climax 8/16 mesures, `drums+bass` de la platine vocale + **passe-haut 140 Hz** sur l'OST quand `ost.drumsRms` bas et `voc.drumsRms` élevé) et **`bareOutroStartSeconds`** (outro symphonique nue, 4–8 dernières mesures alignées sur la grille) ; protection des *drops*/ponts (`THÈME OST SOLO`, `other` > 85 % du pic) ; **call-and-response** — `updateDynamicOrchestralDucking` **attaque 15 ms / relâchement 90 ms** (`−4,5 dB @ 1800 Hz`) ; le store alimente la planification via `ostDrumsRms`/`vocalDrumsRms`. Tests (2) : hybridGroove alignés 8 mes (seulement si OST légère + vocal groove) + bareOutro 4–8 mes. `npm run check` 0/0, `node --test` 152/152, `cargo test --lib` 74/74. |
-| ALC-271 | IA / Architecture | **Inférence réelle llama-cpp-2 + LoRA, migration versionnée des règles SQLite & installateur NSIS multilingue** : `resources/default_mashup_rules.json` (4 règles avec `revision` + `prompt_directive`) et `resources/bootstrap_scores.json` (6 partitions `MashupArrangementScore` v1.0) embarqués via `include_str!` ; colonnes `mashup_rules.revision`/`is_user_customized` + migration `migrate_rules_resource` (insère les manquantes, monte la `revision` si JSON > SQLite **et** `is_user_customized = 0`, upsert utilisateur → `is_user_customized = 1`) ; `export_training_dataset_jsonl` inclut les 6 partitions d'amorçage. `chef_llm.rs` (feature `chef-llm`) : inférence **réelle** — `LlamaBackend` en `OnceLock`, `LlamaModel::load_from_file` + `lora_adapter_init` (LoRA si présent), prompt **ChatML** via `apply_chat_template` (schéma v1.0 + `prompt_directive` règle active + 2 partitions similaires + télémétrie A/B), décodage auto-régressif `LlamaSampler::chain` temp 0.15, stop `<\|im_end\|>`/JSON plafond 1024 tokens, `validate_arrangement_json` (version/title/timeline bar≥1 stems valides), repli `build_deterministic_score` sans erreur bloquante ; API vérifiée sur `llama-cpp-2` **0.1.161** (registre Cargo). **NSIS** : téléchargement HTTPS robuste (nsExec `powershell` + `curl.exe -fL --retry 3`, TLS 1.2/1.3) en remplacement de NSISdl, taille `> 100 Mo`, `.part→.gguf` atomique, `ai_module_prefs.json` installed/declined, `LangString` 5 langues (FR/EN/ES/DE/IT) ; logo Venezia. `npm run check` 0/0, `node --test` 155/155, `cargo check` 0, `cargo test --lib` **78/78**. *Blocage environnement consigné : `cargo check --features chef-llm` requiert `libclang`/LLVM + MSVC (bindgen) indisponibles dans ce shell — compilation feature à relancer dans l'environnement Windows complet.* |
-| ALC-272 | IPC / Correction | **Alignement camelCase des arguments IPC Tauri v2 (moteur IA Chef d'Orchestre & base SQLite)** : Tauri v2 attend les paramètres `#[tauri::command]` `snake_case` (`deck_a_meta`, `track_a_id`, `bpm_a`, `dest_path`) sous forme de clés **camelCase** côté `invoke()` (`deckAMeta`, `trackAId`, `bpmA`, `destPath`) — erreur runtime « missing required key deckAMeta » au clic GÉNÉRER IA. `src/lib/ipc/client.ts` corrigé : `chefLlmIpc.generateChefArrangementScore` → `{deckAMeta, deckBMeta}` ; `libraryIpc.listArrangementScores` → `{trackAId, trackBId}` ; `findSimilarArrangementScores` → `{bpmA, bpmB, limit, specialty}` ; `exportTrainingDatasetJsonl` → `{destPath}` ; `set_chef_llm_opt_in`/`install_chef_llm_model`/`upsert_mashup_rule`/`save_arrangement_score` déjà corrects. Structs imbriqués (`DeckMeta`, `MashupRuleInput`, `ArrangementScoreInput`) déjà en `serde(rename_all = "camelCase")` — aucun changement côté Rust. Tests (`tests/ipcCamelCase.test.ts`, mock ESM `tests/mocks/tauri-core.mjs` branché via le resolver `tests/loader.mjs`) : 7 assertions — clés camelCase exactes + **aucune clé snake_case**. `npm run check` 0/0, `node --test` 162/162. |
-| ALC-273 | IA / Orchestration | **Préservation obligatoire du stem AUTRE sur l'instrumental/OST + arc 4 actes + adoucissement spectral vocal** : lors du 1er test réel (*James Bond 007 Theme Remix* × *Crucified*), le mini-LLM coupait `other` (AUTRE) de la Platine A dès M1. `chef_llm.rs` — prompt ChatML règle stricte (sur platine INSTRUMENTALE/OST, `other` ne DOIT jamais être muté ; la voix se loge par le ducking EQ **-3,5 dB @ 1 800 Hz**, jamais en coupant `other`) ; **garde-fou déterministe `instrument_stem_guard`** appliqué au JSON LLM valide ET à la sortie déterministe (ré-ajoute `other` à chaque repère de la platine non-vocale) ; `build_deterministic_score` **arc 4 actes** — M1 thème OST solo, M9 couplet vocal (ducking), M25 refrain plein, M33 break instrumental OST sans voix, M41 reprise finale — avec `other` toujours actif sur deckA + ducking défaut -3,5 dB. **`resources/`** — `default_mashup_rules.json` revision **2** (4 règles : `other:true` obligatoire + duck -3,5 dB, prompt_directive enrichies), `bootstrap_scores.json` : 6 partitions corrigées (`other` garanti sur la platine instrumentale à chaque repère, bar 9/49/65, duck -3,5 dB sur ost-vocal). **`stemMix.ts`** — `VOCAL_DEHARSH` (passe-haut 115 Hz + de-harsh -2,0 dB @ 2 800 Hz Q 1.4) + `vocalRoleFilterFor(role)` ; `player.setStemMidNotch` accepte `q` ; `runFullAutoMashup` applique passe-haut 115 Hz + de-harsh sur la platine VOIX SEULE (hors crossover). Tests Rust +2 (`deterministic_arc_keeps_other_on_instrumental`, `guard_repairs_missing_other_on_instrumental`), mis à jour `rules_version_migration_and_custom_preservation` (revision 2). `cargo test --lib -- --test-threads=1` 80/80. *Blocage consigné : validations frontend ALC-273-3 (`npm run check` / `node --test`) à relancer — terminal shell envoué.* |
-| ALC-274 | Méthodologie | **Intégration ciblée des compétences `webapp-testing` (Playwright) et `docx` depuis `anthropics/skills` dans `.agents/skills/` + déclaration dans `.clinerules/03-ui-ux-et-depot.md`** : clone temporaire de `https://github.com/anthropics/skills` dans TEMP puis copie ciblée — `.agents/skills/webapp-testing/` (SKILL.md, LICENSE.txt, `examples/`, `scripts/with_server.py`) **adapté à AlcheMix II** : serveur `npm run dev` (Vite `--port 1420 --strictPort`, `http://localhost:1420`), **audit anti-débordement** `scrollHeight <= innerHeight` / `scrollWidth <= innerWidth` sur le conteneur `h-screen overflow-hidden`, captures de preuve `1366x768` et `1920x1080` sur les écrans *Platines*, *Beatgrid*, *Librairie*, *Rack FX* et *Mix Live* (navigation Barillet `viewNav.ts` : BEATGRID / LIBRAIRIE / RACK FX / MIX LIVE — limitation `invoke()` Tauri en navigateur pur documentée) ; `.agents/skills/docx/` (SKILL.md, LICENSE.txt, `scripts/office/` validators + schemas + templates) cadré par une **clause projet** : `docs/SPECIFICATIONS.md` unique source de vérité versionnée en Markdown, compilation `.docx`/`.pdf` + validation OOXML `validate.py` **uniquement sur demande explicite** (manuel utilisateur / dossier d'architecture, jamais à chaque ticket), prérequis Windows (`python`, `docx` npm, `pandoc`, LibreOffice `soffice` + `pdftoppm`) vérifiés avant lancement ; clone temporaire supprimé après copie. `.clinerules/03-ui-ux-et-depot.md` — section « Skills anthropics/skills intégrées (webapp-testing & docx) » ; `.agents/skills/verification-before-completion/SKILL.md` — nouvelle preuve visuelle Playwright (refonte UI / correction de layout). Validations : intégrité dossiers (6 + 61 fichiers), JSON `tasks.json`/`journals.json` valides, `npm run check` 0/0. |
-| ALC-275 | UI / P0 | **Vague P0 : réalignement & déploiement vertical de la Librairie, symétrie verrouillée du tiroir STEMS IA, lisibilité du tiroir MÉTADONNÉES & normalisation d'octave locale de la courbe TEMPO Beatgrid** : (1) `LibraryView.svelte` — en-têtes alignés sur le `grid-template-columns` exact des lignes (suppression du `gap: 0` qui décalait cumulativement GENRE/CLÉ/TEMPO/ACTIONS) ; liste `flex: 1 1 0%` + `min-height: 0` (`overflow-y-auto`, `scrollbar-gutter: stable`) remplissant toute la hauteur disponible (bandeau de recommandation ancré juste au-dessus du Crossfader, 8–10 titres à 1920×1080, zéro débordement à 1366×768, `h-screen overflow-hidden` préservé) ; **`src/lib/utils/libraryCompat.ts`** (module pur testé) — `resolveReferenceSide` (COMPATIBLE B → **platine B**, jamais A), `affinityForSide`, `sortLibraryRows` branchés sur le `reference` $derived et le tri d'affinité. (2) `DeckA.svelte`/`DeckB.svelte` — `.vz-stems-panel` verrouillé à `--vz-stems-panel-h` (142 px, `height/min-height/max-height` + `box-sizing: border-box` + `justify-content: space-between`) : **bas de Deck A et Deck B alignés au pixel**, que le tiroir affiche EXTRAIRE STEMS (36 px) ou STEMS PRÊTS (16 px). (3) `HorologicalDrawer.svelte` — pastilles **BPM effectif + Clé Camelot** affichées uniquement volet ouvert (le volet recouvre alors le bloc TÉLÉMÉTRIE), typographie 9 px `tabular-nums` `nowrap` sans troncature ; badge technique codec seul quand fermé (aucun doublon). (4) `beatgridTelemetry.ts` + `BeatgridView.svelte` — **`normalizeTempoToOctave`** (`local_bpm > refBpm × 1,45 → ÷2` ; `< refBpm × 0,68 → ×2`), courbe TEMPO ancrée sur le **BPM global de référence** de la piste (plus la moyenne des segments qui dérivait) + **ligne horizontale médiane de référence** au niveau du BPM global (`TEL_BPM_REF_Y` ≈ 21,1 px) — fin de l'effet « yoyo » vertical. Validations : `npm run check` 0/0, `node --test` **168/168** (dont `normalizeTempoToOctave` + `sortLibraryRows` COMPATIBLE B). |
-| ALC-276 | UI / P1-P2 | **Vague P1 & P2 : ergonomie tactile du Rack FX, physique horlogère des tiroirs, contraste actif/muté des stems & propreté des états au repos** : (1) `FxRackView.svelte` — **pictogrammes vectoriels SVG** par slot (courbe de filtre passe-bas, onde de modulation, répétitions d'écho décroissantes, laiton `#c9a468` + drop-shadow dorée), **libellés français clairs** (`Fréquence`, `Résonance`, `Mix`, `Chaleur`, `Modulation`, `Répétitions`, `Amortissement`, `Reverb Salle`, `Maintien de la traînée`) via `.fx-param-label` (`#b39a70`, contraste ≥ 4.5:1), rails `.fx-range` à **crans gradués 8 sections** (repeating-linear-gradient) inspirés du matériel studio analogique, retour numérique `tabular-nums` conservé, titres débarrassés des emojis. (2) `HorologicalDrawer.svelte` — **façades standardisées 34 px** (min/max verrouillés, charte 32–34 px), poignée centrale gravée en laiton accentuée, chevron d'orientation `.hd-latch`, `focus-visible` Venezia (aucun anneau blanc natif), **ombre portée d'élévation à l'ouverture** (`0 18px 38px` / `0 -18px 40px`), **fermeture automatique Échap / clic extérieur étendue à toutes les directions** (avant : uniq. `up`). (3) Stems IA — platines (`DeckA/B`) et module central (`StemsMixerView`) : **ACTIF = relief enfoncé `inset` + bordure lumineuse du canal (Émeraude A / Bleu Électrique B) + halo `color-mix` + LED/voyant allumé ; MUTÉ = surface mate assombrie `#0c0908`, texte atténué `#8a7c66`, LED éteinte** (touches VOIX/BATT/BASSE/AUTRE + icônes glow + touches M/S). (4) Purge état vide & épuration — bandeau `MEILLEURE ASSOCIATION MASHUP` masqué tant qu'aucune platine n'est chargée (`deckALoaded || deckBLoaded`) ; **rivets du Barillet uniformisés en témoins laiton/or reflétant uniquement la position active** (témoin central or vénitien actif / bronze au repos, `stemsOn`/`stemsBusy` supprimés) ; compteur dupliqué `TITRES ARCHIVÉS` déjà supprimé (ALC-261) confirmé ; `aria-label` explicites sur les micro-boutons de la Librairie (pré-écoute, →A/→B, édition, retrait, annulation). Validations : tenue 1366×768 / 1920×1080 dans `h-screen overflow-hidden` (overflow racines conservés, scroll limité à la liste interne), `npm run check` 0/0, `node --test` **168/168**. |
-| ALC-277 | Librairie / Démo | **RADAR WEB — découverte musicale externe (renfort < 80 % local), pré-écoute 30 s et Wishlist SQLite** : `src-tauri/src/web_radar.rs` — `WebRadarCandidate` (11 champs camelCase), commande async `search_web_radar_matches` via `spawn_blocking` : **Deezer** `search` (limit 12) puis `/track/{id}` (BPM réel, pochette, preview MP3 30 s), **tonalité semi-optionnelle** MusicBrainz + AcousticBrainz convertie en Camelot `1A`–`12B` (`key_to_camelot`), **barème AlcheMix II** (harmonie 50 % `MÊME CLÉ`/`RELATIF`/`±1 QUINTE`/`LOINTAINE`, tempo 35 % ±6 % + octaves ×2/÷2, genre 15 %), filtre `affinity ≥ 75` / **max 6** triés, cache mémoire `Mutex<HashMap>` **TTL 15 min**, **hors-ligne = liste vide** sans erreur ; 5 tests unitaires purs (sans réseau). `library.rs` — table **`wishlist_tracks`** (external_id UNIQUE) + commandes `wishlist_list_tracks` / `wishlist_toggle_track` (ajout/retrait + liste) / `wishlist_link_local_file` (import+analyse via `enrich_input`/`upsert_conn`, suppression wishlist, renvoie `LibraryTrack`), 1 test toggle. `client.ts` — `webRadarIpc` camelCase ; `mixer.svelte.ts` — état `webRadar {loading, candidates, wishlist, autoSuggested}`, **déclenchement automatique** (platine de référence chargée + meilleur local < 80 % ou tracks < 15), méthodes search/wishlist/link ; `LibraryView.svelte` — onglet filtre **🌐 RADAR WEB**, bandeau de renfort sous COMPATIBLE A/B, panneau candidats (badge **WEB • 30S**, score, pré-écoute casque 30 s ▶/❚❚, **★ À ACQUÉRIR**, **📂 LIER FICHIER** vers platine libre) + section **WISHLIST RADAR WEB** et **EXPORTER SET** `# WISHLIST RADAR WEB`. Validations : `npm run check` 0/0, `node --test` 168/168, `cargo check` 0 warning, `cargo test --lib -- --test-threads=1` **86/86** (h-screens préservés). |
-| ALC-278 | Outils / Doc | **Test grandeur nature de la skill `docx` (anthropics/skills) — compilation de `docs/SPECIFICATIONS.md` en manuel Word** : audités/installés (python 3.15 + `defusedxml`/`lxml` via pip, node + `docx` npm, `.gitignore` → `docs/exports/`) ; compilateur réutilisable `scripts/compile-spec-docx.mjs` — **page de garde Venezia 1889** (titre Or Vénitien `#edbf7a` sur cartouche `#17120F`, sous-titre, version `v0.7.1`, date), **table des matières automatique**, en-têtes et **pieds numérotés `Page N / M`**, tableaux markdown stylisés (en-tête `#201A17`/texte doré, **répétition de l'en-tête sur saut de page** via `tableHeader`), **5 encadrés pédagogiques** (BPM, Clé Camelot, IPC Rust↔Svelte, WebAudio, Stems HTDemucs), blocs à chasse fixe pour l'architecture et les commandes IPC ; livrable `docs/exports/AlcheMix_II_Documentation.docx` (126 489 octets) ; **validation OOXML `validate.py` : « All validations PASSED! » EXIT=0** (1 908 paragraphes). Conversion PDF non exécutée (LibreOffice `soffice` absent du poste — à rejouer ailleurs) ; la compilation ne s'exécute que sur demande explicite, `docs/SPECIFICATIONS.md` reste l'unique source de vérité. |
-| ALC-279 | Outils / Doc | **Refonte éditoriale & graphique du manuel Word : 5 schémas didactiques HD (300 DPI) + manuel aéré** : `scripts/generate_doc_diagrams.py` (matplotlib, palette Venezia #17120F/#4F4539/#EDBF7A/#10B981/#3B82F6) génère dans `docs/exports/diagrams/` — 01 architecture Rust↔IPC↔Svelte, 02 anatomie d'écran h-screen, 03 Roue Camelot 1A–12B, 04 chaîne WebAudio 4 stems→EQ→crossfader→destination, 05 frise Auto-Mashup OST×Vocal (M1/M9/M25/M33). `scripts/build_documentation_docx.py` (python-docx) compile `docs/SPECIFICATIONS.md` : **zéro Markdown résiduel** (backticks/pipes/dièses purgés, références ALC-XXX et compteurs de tests retirés des chapitres 1-3), **vrais tableaux Word** (bordures #4F4539, en-tête #201A17/doré, `tblHeader` + `cantSplit`), **encadrés pédagogiques contextuels** (BPM, Camelot, IPC, WebAudio, STFT/HPCP, HTDemucs) à leur première apparition, **5 schémas insérés** avec titre + légende, **synthèse historique v0.1→v0.7.1** en 10 lignes (au lieu des logs bruts), couverture Venezia 1889, TOC auto, en-têtes/pieds `Page N / M`. Validation : `validate.py` **« All validations PASSED! » EXIT=0** (593 paragraphes), PDF non exécuté (LibreOffice absent du poste, reporté). |
-| ALC-350 | UI / Transport | **Transport `ARRÊT M1` : renommer `STOP & M1`, bouton réaliste accessible et remise à zéro intégrale (M1 / 00:00)** : **(renommage)** l'action technique « STOP & M1 » devient `ARRÊT M1` ; nom public `stopAndRewindToM1()` (une seule porte, un seul appel `this.stopArrangementScore(true)` dans tout le store), `stopAndRewindArrangementScore()` conservé en alias délégant ; plus aucune référence à « STOP & M » dans le code vivant (BeatgridView, Rouleau, store, `arrangementLaunch`), trace d'arrêt renommée. **(bouton)** `ARRÊT M1` avec icône Material Symbols `replay`, `aria-label` « Arrêter et revenir à M1 », infobulle « … mesure M<n> (00:00), prêt à relancer en un clic », LED allumée en lecture ou tête avancée, et TOUJOURS présent — désactivé avec raison tant qu'aucune partition n'est chargée (avant, il disparaissait : un transport qui s'évapore) ; colonne dédiée `grid-cols-[1fr_1fr_auto]` sans troncature, `type="button"`, `whitespace-nowrap`, `tabular-nums` et états hover/active/focus-visible/disabled portés par `VzKey.svelte`. **(remise à zéro)** arrêt immédiat : jeton de lancement invalidé, boucle d'arrangement (`cancelAnimationFrame`) et entrée différée de B (`clearTimeout`) annulées, `startingArrangement = false`, `arrangementScorePlaying = false`, Vocal Pocket relâché, filtres levés, `releaseSequenceModulations()`, clé d'application invalidée ; têtes des DEUX platines replacées sur l'ancre de départ (`pause()` + `setTransport('stopped')` + `seek`), stems, crossfader et libellé de la 1re section rétablis, `arrangementBarNow` sur M1, `resetGlobalMixClock()` → `⏱ MIX 00:00` (le tick n'incrémente que si une platine joue : l'horloge RESTE à zéro), partition CONSERVÉE (un seul point d'effacement dans le store, jamais atteint ici) — le clic suivant sur ▶ ÉCOUTER LA PARTITION repart de M1. Compteur `M<n> / M<axe>`, tête de lecture et fenêtre du Rouleau lisent tous `arrangementBarNow` : recalés sans rechargement. Test `tests/arrangementStopM1.test.ts` (6 cas). Portes : `npm run check` 0/0 ; suite **420/420**. |
-| ALC-349 | UI / Orchestration | **Rouleau ≡ partition : axe réel (plus de zone vide), géométrie exacte, clic et compteur sur l’échelle affichée** : **(cause 1)** l'axe du Rouleau valait `max(étendue + 16 mesures, plus courte des platines)` : une partition de 7 blocs finissant à M56 était dessinée sur un axe de 96 mesures (58 % de largeur utile, 42 % de zone vide à droite). **(cause 2)** le clic (`frac × totalBars`), `aria-valuemax` et le repère accessible se calculaient sur la durée du morceau alors que les blocs se dessinaient sur l'axe affiché : un clic à mi-largeur visait M125 au lieu de M29, et la tête de lecture sortait de l'échelle. **(loi d'axe)** `axisBarsForScore` renvoie l'étendue RÉELLE de la partition (`lastChapterEnd`, bornée par la durée du morceau) dès que la timeline porte un repère exploitable ; la largeur des platines ne sert plus qu'au repli d'une timeline sans repère (`lastChapterEnd <= 1`). **(géométrie)** blocs jointifs du bord gauche au bord droit, somme des largeurs = 100 %, dernier bloc terminé au bord droit — plus de débordement fantôme ni de trou. **(fidélité)** rôles et stems lus sur les stems fusionnés du repère (Voix A sur `deckA=vocals`, Voix B sur `deckB=vocals`, Respiration sur socle instrumental, Silence sur repère vide) ; `chapterBarLabel` lit la largeur réelle (117 px pour 8 mesures → repère complet `M1`…`M49`, jamais un numéro amputé). **(synchronisation)** cartographie du clic, bornage ← / →, `aria-valuemax`, graduations, tête de lecture et compteur `M<n> / M<axe>` du Beatgrid partagent la même échelle, recalculée par dérivation dès l'application de la partition. **(relevé réel)** sonde : axe 96 → 56, 7 blocs de 14,29 % / 117 px, somme 100,0000 %, clic à 50 % → M29 (avant M125), à 99 % → M56 (avant M246). Test `tests/rollPartitionFidelity.test.ts` (7 cas). Portes : `npm run check` 0/0 ; suite **414/414**. |
-| ALC-348 | UI / Orchestration | **`{ } CODE JSON` → APPLIQUER AU BEATGRID : texte réellement saisi, refus sans écrasement, résidus purgés, Rouleau à jour** : **(cause)** la modale soumettait l'ÉTAT du champ (`jsonText`) et non le texte qui s'y trouvait au clic, et l'import ne purgeait rien — un collage pouvait être ignoré et un plan résiduel contredire les stems écrits. **(loi pure)** `src/lib/utils/arrangementImport.ts` : `validateArrangementText` (sans état) et `resolveArrangementImport` (verdict + `keepPrevious`) — JSON valide → score ENTIER (un seul passage par le parseur canonique) ; JSON invalide ou vide → `{ ok: false, error, score: null }`. **(store)** `importArrangementScoreText` consomme cette loi : un refus laisse la partition active INTACTE (aucun écrasement, aucun score partiel) ; un succès purge les résidus (`releaseSequenceModulations`, `clearArrangementFilters`), remet le compteur sur la 1re section (`arrangementBarNow = arrangementReturnBar` + libellé `arrangementFirstSectionLabel`), remet le chrono global à zéro, oublie les amorces de lancement et invalide la clé d'application des stems. **(modale)** le champ JSON est lu VIVANT au clic (`jsonEl?.value ?? jsonText`), l'état est réaligné sur le texte soumis, et un refus affiche le motif sous le champ **et** dans le pied sans refermer la modale. **(fidélité)** `scoreChapterBounds` FUSIONNE les entrées d'une même mesure (union des stems par platine, premier libellé non vide, dernier filtre non neutre) et expose stems et filtres bruts (`stemsA`/`stemsB`, `filterA`/`filterAFreqHz`, `filterB`/`filterBFreqHz`) ; le Rouleau lit ces valeurs (plus de relecture parallèle du JSON) et sa ligne STRUCTURE vient de la partition (`scoreStructureChips`, avec `scoreStructureTransition`), plus du plan OST — dont le `+N` comptait un plan qui n'était pas affiché. `stemMix.ts` expose `arrangementBarSeconds`. **(relevé réel)** JSON avec mesure répétée : M9 conserve « Voix A » et le filtre HPF 280 Hz écrit dans la seconde entrée (avant, cette entrée était ignorée et M9 s'affichait « Respiration ») ; JSON tronqué : `ok=false`, `keepPrevious=true`, partition conservée. Tests : `tests/arrangementImportFidelity.test.ts` (6 cas). Portes : `npm run check` 0/0 ; suite **407/407**. |
-| ALC-347 | UI / Orchestration | **Rouleau de Partition aligné sur la partition JSON (bornes finies, rôles de voix, étendue partagée)** : **(cause)** le dernier bloc du Rouleau courait jusqu'à la fin du MORCEAU (`(tl[i+1]?.bar ?? totalBars + 1) - 1`) — l'étalement `M144+` et sa queue fantôme — et le tour de parole était lu dans le plan d'alternance AUDIO, qui pouvait annoncer « Voix B » sur un repère où `deckB` est `[]`. **(lois pures `rollDisplay.ts`)** `scoreChapterBounds` (une mesure = un bloc, repères dupliqués fusionnés — le premier du fichier gagnant —, durée réelle `nextCue.bar − 1`, DERNIER bloc borné par `nominalChapterBars` (médiane des durées précédentes, repli 8) et plafonné au morceau ; `ScoreChapterBound` = `bar`/`endBar`/`bars`/`last`/`label`/`turn`), `cueVoiceTurnLabel` (rôle lu sur les stems du repère : `Voix A`, `Voix B`, `Voix A + B`, `Respiration` quand un socle instrumental joue sans voix, `Silence` quand les deux platines sont coupées), `shortChapterLabel` (libellé court coupé sur une frontière de mot + ellipse, libellé entier gardé dans l'infobulle) et `scoreExtentBars` (étendue réelle de la partition). Rendu : `M{bar}` en partie fixe jamais tronquée (`vz-roll-chapter-bar`, 10 px au lieu de 8 px), libellé court élidé (`vz-roll-chapter-text`), tour coloré par platine (`vz-roll-chapter-turn[data-turn]`), dernier bloc annoncé **« fin ouverte »**. **(échelle unique)** le Rouleau et le bandeau d'action du Beatgrid lisent la même étendue (`scoreExtentBars`) : avant, l'un se bornait au dernier repère et l'autre à la fin du morceau, d'où deux compteurs `M<n> / M<axe>` divergents. **(relevé réel)** partition d'amorçage « OST × Vocal » (6 repères, dernier à M65, morceau de 248 mesures simulé) : avant dernier bloc `M65 → M248`, axe 248 ; après `M65 → M80` (16 mes, fin ouverte), étendue 80, axe 96. Tests : `tests/rollScoreCoherence.test.ts` (6 cas). Portes : `npm run check` 0/0 ; suite **401/401**. |
-| ALC-346 | UI / Orchestration | **« Éditer la partition » : typographie agrandie et VISION GRAPHIQUE DU RÉSULTAT (chronogramme à deux pistes) à la place du JSON brut** : **(1) lisibilité** — plus aucun texte en 9/10 px dans la modale `ArrangementEditorModal.svelte` : titre 16 px, noms des morceaux A/B à 15 px (émeraude / bleu), titres de sections 13 px ; cartes de blocs aérées (gap 8 px, padding 10×11 px) avec repère `M{bar}` et durée calculée en pastilles 13–14 px mono `tabular-nums`, libellé à 14 px, lignes Platine A / Platine B espacées ; pastilles de stems `min-height: 34px` en 13 px gras (icônes Material Symbols 16 px) et sélecteur de filtre `Aucun`/`HPF`/`LPF` à 28 px muni d'une infobulle musicale (HPF 280 Hz retire les basses, LPF 3,2 kHz adoucit l'aigu). **(2) Vision Graphique du Résultat** — la colonne de code JSON est remplacée par le panneau **APERÇU GRAPHIQUE DU MASHUP** (colonne droite ≈46 %, blocs ≈54 %) : *résumé dynamique* (durée totale en mesures et `m:ss` via `arrangementClock`, barre de répartition **Voix A / Voix B / Respirations instrumentales** en mesures, badge **`Zéro chevauchement vocal ✓`** ou alerte ambre nommant les mesures en chevauchement) et *chronogramme proportionnel à deux pistes empilées* (Platine A émeraude en haut, Platine B bleu électrique en bas) où chaque bloc a une largeur égale à sa **durée réelle** (`span.bars` = mesure du bloc suivant − la sienne, `flex:{span.bars} 1 0%`) et porte son repère `M{bar}`, son libellé, sa durée (`N mes`), une **capsule VOIX** vive (dégradé émeraude sur A, bleu sur B) ou un **creux pointillé « Respiration »**, les couches **Batterie / Basse / Instru** en barres d'intensité et un badge **`HPF`/`LPF`** ; le clic, le survol ou le focus sur un bloc met en évidence la carte correspondante et fait défiler la liste (`focusBlock`, `scrollIntoView({ block: 'nearest' })`) ; le dernier bloc est signalé **« fin ouverte »** (durée nominale, jamais présentée comme mesurée). **(3) JSON à la demande** — bouton secondaire **`{ } Code JSON`** (masqué par défaut, validation instantanée et resynchronisation des blocs), **`COPIER LE JSON`** avec confirmation « JSON COPIÉ » et **`APPLIQUER AU BEATGRID`** conservés en pied de modale. **(helpers purs ALC-346)** `src/lib/audio/stemMix.ts` — `arrangementBlockSpans` (`ArrangementBlockSpan` : durées, voix A/B, respiration, chevauchement, instruments et filtres par platine), `arrangementPreviewSummary` (`ArrangementPreviewSummary` : total de mesures, seconds au tempo maître, répartition vocale et chevauchements) et `arrangementClock` (`m:ss`, jamais de valeur négative), constantes `ARRANGEMENT_EDITOR_HPF_HZ` / `ARRANGEMENT_EDITOR_LPF_HZ`. Tests : `tests/arrangementEditorPreview.test.ts` (8 cas). Portes : `npm run check` 0 erreur / 0 warning ; `node --test tests/` **388/388**. **(ALC-346bis — ergonomie appliquée)** l'aperçu devient une **chronologie VERTICALE par défaut (haut → bas)** : une ligne par bloc, position et hauteur tirées de la loi pure `arrangementVerticalTimeline` (`topPx`/`heightPx`/`compact`), moitiés **Platine A émeraude / Platine B bleu** côte à côte (capsule VOIX pleine largeur ou creux contrasté, barres Batterie/Basse/Instru, badge `HPF`/`LPF`), gouttière gauche `M{bar}` · durée · horloge cumulée `+m:ss` · libellé · chip **`Respiration`**, **règle de temps** graduée toutes les 4 mesures (majeure toutes les 16) et compteur **« N blocs hors champ »** alimenté par `timelineVisibleWindow` (fenêtre mesurée, jamais devinée) ; **bascule d'orientation** à deux états `Haut → bas` / `Gauche → droite` (verticale par défaut dès 5 blocs ou 32 mesures via `choosePreviewMode`, choix mémorisé), la vue horizontale restant disponible ; polissage anti-doublons (un seul verdict, contrôle d'en-tête compact, pastille mesure+durée éditable, légende couleur ↔ platine unique, filtre discret au repos, suppression en action secondaire, creux de respiration contrasté et nommé, titre complet au survol, parcours clavier ↑/↓/Début/Fin). `stemMix.ts` expose `barSeconds` dans `ArrangementPreviewSummary` ; `src/lib/utils/arrangementPreview.ts` porte la seule préférence d'orientation. Tests : `tests/arrangementEditorPreview.test.ts` (11 cas) convergé avec `tests/arrangementTimeline.test.ts` (5 cas). Portes : `npm run check` 0/0 ; suite **395/395**. |
-| ALC-345 | UI / Orchestration | **« STOP & M1 » : remise à zéro intégrale de la partition** : **(cause)** l'arrêt replaçait les têtes de lecture et les compteurs, mais **ne restituait pas l'état de la première section** — les deux platines conservaient les mutes et le crossfader de la dernière mesure jouée, et la section affichée n'était qu'un libellé de repli ; le « retour à M1 » était donc partiel (écran remis à zéro, audio et lignes de stems restés en avant). **(correction)** `rewindArrangementToStart()` résout désormais l'état de la mesure de retour par la **loi du moteur** (`resolveArrangementStateAtBar(score, arrangementReturnBar)`) et l'applique réellement : stems de la 1ʳᵉ section via `applyArrangementStems(initState, SEQUENCE_SOFT_RAMP_MS)` (rampe douce, aucun clic), crossfader du repère de retour, libellé de section pris dans l'état résolu, `arrangementBarNow` ramené à la mesure de retour, clé d'application invalidée. **(état de lecture)** `startingArrangement` et `arrangementScorePlaying` à `false`, boucle de partition annulée, entrée différée de B annulée, filtres levés, modulations de séquence libérées ; pause propre des deux platines (contexte audio gardé chaud), transports à `stopped`, compteurs et têtes replacés sur les ancres de départ (`startBar` / `entryBar` / `sourceStartBar`), **chrono global du mix à zéro**. **(partition conservée)** `activeArrangementScore` n'est jamais effacé par l'arrêt : `▶ ÉCOUTER LA PARTITION` repart de la 1ʳᵉ section sans rien recharger. **(affichage)** le compteur `M<n> / M<axe>` du bandeau et la tête du Rouleau (fraction lue sur la platine maîtresse A, section en surbrillance) lisent la même mesure de partition ; la ligne de trace « stop & M1 » nomme la mesure de retour, les deux positions et les stems rétablis. **(tests)** `tests/arrangementRewindComplete.test.ts` (3 cas) : retour sur la 1ʳᵉ section pour une partition démarrant à M1 puis à M17, contrat complet de la remise à zéro côté store, lecture de la mesure de retour par les deux surfaces ; `tests/arrangementStopRewind.test.ts` et `tests/arrangementBarReset.test.ts` alignés. Portes : `npm run check` **0 erreur / 0 warning**, `node --test` **380/380**, zéro Rust, aucun ticket « Terminé » modifié, aucun commit. |
-| ALC-344 | UI / Orchestration | **Éditeur visuel de partition (modale) — blocs A/B, anti-chevauchement vocal et aperçu JSON en direct** : **(helpers purs)** `src/lib/audio/stemMix.ts` — `buildPresetArrangementScore(preset, meta)` pour les trois motifs (`call-response` : tours de parole A/B séparés par des respirations instrumentales, jamais deux voix ensemble ; `inst-a-voc-b` : intro instrumentale A puis voix B sur le socle, sans superposition ; `vocal-double-ab` : 1ʳᵉ séquence A, 2ᵉ séquence B), `enforceNoVocalOverlap(timeline, priorityDeck)` (la voix cède sur l'autre platine, les autres stems restent, l'entrée n'est jamais mutée), `serializeArrangementScore` (JSON indenté), plus le modèle visuel de blocs (`arrangementBlocksFromTimeline` / `arrangementTimelineFromBlocks` / `buildEditedArrangementScore`, filtres HPF 280 Hz / LPF 3200 Hz, mesures triées et bornées, libellé de repli). **(correctif de fond)** le parseur étalait le passe-haut **à la racine de `eq`** alors que le moteur lit `eq.hpfHz.A` / `eq.hpfHz.B` (`mixer.svelte.ts`) : le filtre d'une partition collée était **silencieusement perdu**. Il reste désormais niché sous `hpfHz`, et la forme numérique des règles embarquées (`"hpfHz": 115`) est réellement appliquée aux deux platines, bornée 20–20 000 Hz. **(modale)** `src/lib/components/ArrangementEditorModal.svelte` — dialogue `max-w-5xl w-[92vw] max-h-[84vh]`, fond `#16110e`, bordure laiton `#edbf7a/60`, fermeture par arrière-plan / croix / `Échap`, défilement interne des listes et du JSON seulement (la page garde `h-screen overflow-hidden`). En-tête contextuel : titres A (émeraude) et B (bleu électrique), BPM et clés Camelot réels, `masterBpm` pré-rempli depuis A, titre éditable, trois départs rapides et pré-chargement de la partition active. Interrupteur **« Zéro chevauchement vocal » actif par défaut** (cocher `Voix` retire la voix de l'autre platine, l'activation nettoie une partition existante). Blocs : mesure et libellé éditables, deux rangées de quatre pastilles (`Voix`, `Batterie`, `Basse`, `Instru`) en émeraude pour A et bleu pour B, filtre par platine, ajout/suppression. JSON synchronisé dans les deux sens avec validation instantanée, `COPIER LE JSON` avec confirmation visuelle, `APPLIQUER AU BEATGRID` via `importArrangementScoreText` puis fermeture. **(ouverture)** `BeatgridView.svelte` — bouton compact `edit_note` **ÉDITER PARTITION** sur la même ligne que `COLLER PARTITION` (`grid-cols-[1fr_auto_auto]`), `Échap` refermé en priorité. **(tests)** `tests/arrangementEditor.test.ts` (9 cas) : trois motifs et zéro chevauchement vocal, télémétrie manquante sans valeur inventée, `enforceNoVocalOverlap` et immutabilité, cycle blocs → JSON → parseur → blocs, blocs édités (tri/bornes/filtres), passe-haut niché et numérique, structure et câblage de la modale. Portes : `npm run check` **0 erreur / 0 warning**, `node --test` **377/377**, zéro Rust, aucun ticket « Terminé » modifié, aucun commit. |
-| ALC-343 | UI / Orchestration | **« STOP & M1 » : remise à zéro réelle du compteur de mesure et de la section active** : **(cause)** la mesure affichée (`M<n> / M<axe>` du bandeau, tête et section active du Rouleau) était calculée sur l'axe de la **platine cible** (`measureIndexForTime(deckOf(target).elapsedSeconds)`) ; rien ne publiait la mesure de la partition, d'où un compteur qui pouvait rester sur une valeur profonde (typiquement `M31`) après un « STOP & M1 ». **(état unique)** `arrangementBarNow` (`mixer.svelte.ts`, nullable) porte la **mesure courante sur l'axe de la partition** : posée par `arrangementTick` via la loi pure `scoreBarAtPosition(posA, _arrDownbeatA, barDur)` (plus aucun calcul inline divergent), remise à la **mesure de retour** (`arrangementRewindBar`, M1 par défaut) au chargement d'une partition et à chaque `rewindArrangementToStart()`, remise à `null` quand la partition est effacée — l'affichage retombe alors sur l'axe de la platine cible, comportement historique inchangé. **(remise à zéro)** la boucle de partition et l'état transitoire sont relâchés, les modulations de séquence libérées, les filtres levés, les deux têtes replacées sur les positions de départ, le **chrono global du mix** remis à zéro (`resetGlobalMixClock`), le compteur ramené à la mesure de retour et la **section active rendue à la 1ʳᵉ section de la timeline** (loi pure `arrangementFirstSectionLabel`, jamais un libellé résiduel). **(affichage)** le bandeau (`BeatgridView.svelte`) et le Rouleau (`ArrangementRoll.svelte` : tête, fraction lue sur la platine maître A, section en surbrillance, phrase de conduite) lisent cet axe de partition dès qu'une partition est chargée. **(relance)** `activeArrangementScore` n'est jamais effacé par l'arrêt : `▶ ÉCOUTER LA PARTITION` relance depuis M1 sans rien recharger. **(tests)** `tests/arrangementBarReset.test.ts` (5 cas) : ancre de retour qui retombe exactement sur la mesure de retour (`startBar` 1/9/17/33), section active égale à la 1ʳᵉ section, publication et remise à M1 du compteur, lecture de l'axe de partition par le bandeau et par le Rouleau ; `tests/arrangementStopRewind.test.ts` mis à jour. Portes : `npm run check` **0 erreur / 0 warning**, `node --test` **368/368**, zéro Rust, aucun ticket « Terminé » modifié, aucun commit. |
-| ALC-342 | UI / Orchestration | **Transport de partition — « ⏹ STOP & M1 » (arrêt et retour instantané au début) et bascule ÉCOUTER / PAUSE** : (1) **Action store** (`mixer.svelte.ts`) — `stopAndRewindArrangementScore()` délègue à la porte unique `stopArrangementScore(rewind = false)` (signature rétrocompatible : aucun appelant existant n'est modifié). `rewindArrangementToStart()` met les deux platines en pause (pas de coupure sèche, AudioContext gardé chaud pour une relance immédiate), passe leur transport à `stopped`, replace compteurs et têtes de lecture sur les **ancres de départ enregistrées au lancement** (`arrangementStartPosA/B`, mesure `startBar`, M1 par défaut — jamais un 0 arbitraire), efface le libellé de repère, invalide la clé d'application et remet le **chrono global du mix** à zéro (`resetGlobalMixClock`). (2) **Libération complète** — boucle de partition annulée, état transitoire relâché, filtres d'arrangement levés, toutes les modulations de séquence libérées (`releaseSequenceModulations`) ; la partition **n'est jamais effacée** (`clearArrangementScore` reste le seul point d'effacement), donc le Rouleau garde sa partition et la relance se fait en un clic. (3) **État réactif unique** — `isArrangementRunning` (alias de `arrangementScorePlaying`) et témoin `arrangementAtStart`, appuyés sur les lois pures `arrangementRewindBar` (mesure de retour) et `arrangementIsAtStart` (tolérance 50 ms), plus les libellés de la loi `arrangementPlaybackLabel`. (4) **Étape 3 · Mashup IA** (`BeatgridView.svelte`) — rangée passée à `1fr 1fr auto` : `✦ Re-générer IA`, bouton principal qui affiche **`ÉCOUTER LA PARTITION`** à l'arrêt et **`PAUSE PARTITION`** (icône `pause`, témoin actif) en lecture, puis le nouveau bouton **`STOP & M1`** (icône `stop`, suivi de la mesure de retour) désactivé sans partition et mis en valeur dès que la lecture tourne ou que la tête a dépassé le départ. Aucun retour à la ligne, aucune hauteur ajoutée. (5) **Tests** — `tests/arrangementStopRewind.test.ts` (5 cas) : mesure de retour M1/`startBar`, témoin de départ (tolérance, entrées dégradées), bascule des libellés, action store et remise à zéro complète, présence et câblage des contrôles ; `tests/arrangementLaunch.test.ts` mis à jour pour les nouveaux libellés. Portes : `npm run check` **0 erreur / 0 warning**, `node --test` **363/363**, zéro Rust, aucun ticket « Terminé » modifié, aucun commit. |
-| ALC-341 | IA / Mashup | **Spécialité « dialogue vocal alterné » (`vocal-dialogue-call-response`) — règle embarquée, partition d'amorçage et export LoRA `.jsonl`** : (1) **Règle métier** (`src-tauri/resources/default_mashup_rules.json`, 14ᵉ règle) — alternance de tours de parole entre les stems `vocals` de A et B au lieu d'une superposition continue (`dialogueTurns`, `turnBars 8`), respiration instrumentale de 4 mesures entre les tours (`breathBars 4`), tolérance d'une quinte supplémentaire (`camelotInterval 3`, les voix ne sonnent jamais ensemble), fenêtre 70–115 BPM, deux familles de genres (socle folk/celte/monde × voix rock alternatif), directive de prompt complète. (2) **Équilibre spectral** — `hpfHz 115` sur les voix, creux `−3,0 dB` à `2 000 Hz` (`Q 1,2`) sur le stem `other` instrumental (`duckTarget A.other`, `blockBars 8`) ; **transitions douces** `rampMsMin 120` / `rampMsMax 220` entre deux tours ; `_djStemOverride` absolu. (3) **Partition d'amorçage** (`bootstrap_scores.json`, 16ᵉ entrée) — `MashupArrangementScore` v1.0 *Greensleeves* × *Street Spirit* (96,0 BPM `8A` × 74,0 BPM `11B`) : ouverture `deckA [drums, bass, other, vocals]`, deux tours de réponse `deckB [vocals]` sur le socle de A, trois respirations instrumentales, un dialogue serré, coda voix A, résolution instrumentale puis silence ; `deckB.entryBar 13` aligné sur le premier tour, EQ 2000/−3.0/1.2/115. (4) **Export d'entraînement LoRA** — ligne ChatML versionnée `tests/fixtures/vocal-dialogue-call-response.jsonl` (suivi par git, contrairement à `docs/exports/` qui est ignoré) (`system` = prompt canonique, `user` = spécialité/tempo/règles actives, `assistant` = partition) ; le câblage est vérifié sans toucher au Rust, puisque `library.rs` embarque `bootstrap_scores.json` par `include_str!` et émet une ligne par entrée. (5) **Tests** — `tests/vocalDialogueSpecialty.test.ts` (4 cas) : validité JSON de la règle et de la partition, alternance/réponse/résolution, ligne `.jsonl` conforme et re-parsable, câblage d'export. Portes : `npm run check` **0 erreur / 0 warning**, `node --test` **358/358**, aucune ligne `.rs` modifiée, aucun ticket « Terminé » modifié, aucun commit. Réserve observée : le test Rust `library::tests::chef_ai_schema_migration_and_jsonl_export` fige les comptes embarqués — `rules.len() == 13` (l. 1851, désormais 14) et 15 partitions d'amorçage (l. 1967 et 1969, désormais 16) : `cargo test` rougit sur ces littéraux tant qu'un ticket Rust autorisé ne les met pas à jour (aucune autre ligne `.rs` n'est modifiée par cette passe). |
-| ALC-340 | UI / Orchestration | **Roue de Camelot sans message de pont · import JSON de partition au pupitre, pilotage complet des stems et des voix A/B** : (1) **Roue de Camelot** — `verdictFrom` (`harmony.ts`) renvoie « ÉCART HARMONIQUE IMPORTANT » sans renvoi vers un pont ; le bouton `VOIR LES PONTS` disparaît du bandeau autour de la roue et l'arc doré porte l'`aria-label` « Arc de modulation harmonique de la platine A vers la platine B ». Aucun changement de mise en page ni d'affinité/intervalle affichés. (2) **Import JSON au niveau principal** (`BeatgridView.svelte`) — `Coller Partition` (`content_paste`) partage désormais la ligne de `VOIX A + INST A (COUPER B)`, donc accessible sans ouvrir le tiroir et sans hauteur ajoutée ; le tiroir Outils avancés ne garde que le pipeline Auto-Mashup et les réglages IA. (3) **Zone de collage** — textarea bornée (resize vertical, `max-height` 76 px), collage presse-papiers (`navigator.clipboard`), chargement d'un fichier `.json` par `FileReader` (aucun IPC, zéro Rust) avec label focusable, annulation, et message d'erreur de syntaxe ou de schéma affiché DANS la zone (`role="alert"`, `data-testid="partition-paste-error"`) ; le texte fautif reste dans le champ, la zone se referme après un import réussi. (4) **Moteur** — loi pure `arrangementStemMutes` (`stemMix.ts`) : les quatre stems sont traités à égalité sur A comme sur B, aucune voix retirée d'office ; `applyDeckArrangementMutes` l'applique à chaque mesure via `resolveArrangementStateAtBar`, donc voix seule sur A, voix seule sur B, duo vocal ou silence sont des partitions valides, exécutées avec les rampes de lecture et sous `_djStemOverride`. `importArrangementScoreText` retourne `{ ok, error }`. (5) **Fin de séquence** — `sequenceTeardownReset` oublie les overrides des deux voix, vide les modificateurs de gains, désarme écho et doublage vocaux et restitue le dosage de réverbération demandé. (6) **Tests** — `tests/partitionStemControl.test.ts` (6 cas) : import des quatre stems sur A et B, voix A/B distinctes mesure par mesure, loi des mutes, teardown, absence du message de pont, zone de collage au bon endroit. Portes : `npm run check` **0 erreur / 0 warning**, `node --test` **354/354**, zéro Rust, aucun ticket « Terminé » modifié, aucun commit. |
-| ALC-339 | UI / Mashup | **Pupitre Mashup & IA épuré — recette et profil en symboles, trois commandes redondantes retirées** : (1) **Rail de recette** (`src/lib/components/BeatgridView.svelte`) — les libellés `Musique A + Voix B` / `Voix A + Musique B` deviennent `A` + `music_note` + `+` + `B` + `mic` (et l'ordre inverse), sémantique complète portée par `aria-label` et `title` (jamais par le seul symbole). (2) **Rail de profil** — `Club` → icône `nightlife`, `Cinéma / OST` → icône `movie`, en icône seule avec `aria-label="Profil Club"` / `aria-label="Profil Cinéma / OST"` et `title` explicites ; boutons en `inline-flex` centrés, icône décorative (`aria-hidden`). (3) **Suppression des trois commandes redondantes** `AUTO VOIX`, `INST → VOIX`, `RELAIS → B` du tiroir Outils avancés, avec le code mort associé (`relayButtonLabel`, `autoVoxPressed`, `instVoixPressed`, `relayPressed`, `manualHandler`) : le tiroir ne garde que l'Auto-Mashup 1‑Clic, le collage de partition et les réglages IA `tune` — aucune grille `grid-cols-3` laissée vide, aucune règle CSS orpheline. (4) **Compatibilité descendante** — les méthodes de store (`launchAutoVocalSync`, `launchInstWaitManualVocal`, `triggerManualVocalNow`, `toggleVocalRelayStep`) restent en place et inchangées, et le comportement audio de l'automate Auto Voix n'est pas modifié : seul le bouton disparaît. (5) **Bouton direct** `VOIX A + INST A (COUPER B)` conservé tel quel juste sous la ligne de recette (icône `mic`, témoin émeraude). (6) **Tests** — `tests/beatgridMashupSymbols.test.ts` (5 cas lisant le markup du composant) : absence des trois libellés et de leur code, présence des `aria-label` et symboles des deux rails, bouton direct sous la recette, tiroir sans commande redondante. Portes : `npm run check` **0 erreur / 0 warning**, `node --test` **348/348**, zéro Rust, aucun ticket « Terminé » modifié, aucun commit. |
-| ALC-338 | UI / Mashup | **Bouton « VOIX A + INST A (COUPER B) » — bascule directe et verrouillée** : (1) loi pure `planDeckAVocalOverDeckAInst` (`src/lib/audio/stemMix.ts`) — A : `vocals` audible, instrumentaux A déjà choisis conservés (rétablis seulement si aucun n'est audible) ; B : voix et secondaires coupés. (2) Verrou `manualVocalLock` appliqué dans `applyStemMutes`, unique écrivain des mutes : `effectiveVocalMute` impose la voix verrouillée face à l'arrangement, à l'appel-réponse et au doublage ; override DJ posé sur `B.vocals`, retiré sur `A.vocals`. (3) Action `switchToFullDeckAVocalsCutB()` : premier clic active (rampe 90 ms, doublage et écho dédiés relâchés, arrangement non arrêté) ; second clic restitue exactement les mutes d'avant. Témoin `isDeckAVocalSoloActive` (bouton émeraude `pressed`). (4) Levée du verrou : geste manuel sur une voix (toggle/hit/solo), reset des stems, changement de piste. (5) `BeatgridView.svelte` : bouton au niveau principal du pupitre Mashup, sans hauteur ajoutée ; le tiroir Outils avancés regroupe déjà Coller Partition, réglages IA et automates. (6) Tests `tests/deckAVocalSolo.test.ts` (5 cas) ; `npm run check` 0/0 ; `node --test` 343/343 ; zéro Rust. |
-| ALC-337 | Audio / Arrangement | **Doublage alterné des refrains et séquences — Vocal A puis Vocal B** : (1) loi pure `buildSequenceVocalDoublePlan(...)` (`src/lib/audio/stemMix.ts`) repère les labels de refrains/séquences répétés de la partition (numéros d'occurrence normalisés), refuse si les stems vocaux A/B sont indisponibles, activité vocale sous seuil ou `_djStemOverride` manuel est posé ; bornes inclusives dérivées du repère suivant. (2) Attribution déterministe : **première occurrence = Vocal A**, **deuxième = Vocal B**, puis cycle A/B/A/B (`mode: 'cycle'`) ou maintien de B après la première paire (`'hold-second'`). Les fenêtres sont bornées, dédoublonnées par mesure et **sans chevauchement vocal non maîtrisé**. (3) `sequenceVocalDoubleAt` et `sequenceVocalDoubleGains` : voix assignée par mesure, lead à 1 et voix opposée exactement à **0** via `allowZero` ; tout mute manuel DJ fait retourner `null`. (4) Exécution `mixer.svelte.ts` sur `arrangementTick` depuis les repères de timeline réels : les deux platines étant pré-calées par le lancement de partition, aucun seek brutal ; les deux gains passent ensemble par `setStemComplement` (seul écrivain via `applyStemMutes`) sur rampe `SEQUENCE_SOFT_RAMP_MS` (≥ 90 ms). Le doublage dédié suspend l'automate appel-réponse générique pour éviter les écrivains concurrents. `recordDjStemCut` désarme le plan immédiatement au geste DJ ; mode exposé par `sequenceVocalDoubleMode` et `setSequenceVocalDoubleMode`. (5) **Teardown** — `SequenceTeardownState` / `sequenceTeardownReset` ajoutent `sequenceVocalDoublePlan: null` et `sequenceVocalDoubleSpeaker: null` ; `releaseSequenceModulations()` efface l'occurrence et les compléments, retour aux mutes/gains nominaux. (6) **Rouleau** (`ArrangementRoll.svelte`) — badge compact et **bouton** `DOUBLAGE VOIX A → B · N` (clic : alterner cycle/maintien B) et repères absolus sur les mesures exactes (`VOIX A` émeraude puis `VOIX B` bleu, occurrence active en laiton), dimensions bornées à 12 px, largeur comprise dans le calcul `+N`, `tabular-nums`/`whitespace-nowrap`, aucune hauteur ajoutée ni débordement. (7) **Tests** — nouveau `tests/sequenceVocalDouble.test.ts` (4 cas : A puis B, cycle et maintien B, gaps et bornes sans chevauchement, gains exclusifs et priorité DJ, refus sur données insuffisantes, reset canonique). Portes : `npm run check` **0 erreur / 0 warning**, `node --test` **338/338**, zéro Rust touché par ce ticket, aucun ticket « Terminé » modifié, aucun commit. |
-| ALC-336 | Audio / Arrangement | **Écho vocal A → B : décision automatique, sculpture spatiale et repères sur le Rouleau** : (1) **Décision métier pure** (`src/lib/audio/stemMix.ts`) — `evaluateVocalEchoOpportunity` évalue la disponibilité des stems `vocals` A/B, le respect absolu du mute manuel DJ (`_djStemOverride`), la compatibilité harmonique (même clé, relatif A↔B ou voisin ±1 quinte) et rythmique (écart de tempo normalisé ≤ 12 %), ainsi que les respirations/fins de phrase de B (≥ 1 temps) pour planifier des créneaux d'écho quantifiés (+0,5 / +1 / +2 temps) sans collision frontale continue. (2) **Sculpture spatiale & anti-collision** — `vocalEchoProfileSpec(enabled)` (spec pure `nominal → cible` : −5 dB / gain ≈ 0,5623, filtrage espace lointain HP 360 Hz / LP 3800 Hz, envoi *Shared Glue Reverb* ×1,55 ; retour exact au nominal HP 85 Hz / LP 11 500 Hz / ×1) et `vocalEchoSlotAt` refermant immédiatement si B reprend une phrase dense hors respiration ou si le DJ coupe `A.vocals`. (3) **Exécution WebAudio** (`src/lib/audio/player.ts`) — `setVocalEchoProfile` / `clearVocalEchoProfile` idempotents à rampes douces sur `stemEq['vocals']` et `glueSend` (sans modifier le `wet` partagé), + accesseurs de diagnostic. (4) **Orchestration & fin de séquence** (`src/lib/stores/mixer.svelte.ts`) — `vocalEchoPlan` / `vocalEchoActive` réactifs, `evaluateAndArmVocalEcho` au lancement OST × Vocal (`inst === 'A' && voc === 'B'`), pilote temporel dans `startOstBreathingFader` via `setStemComplement` (seul écrivain de gains, rampes 80 ms / 65 ms), coupure immédiate dans `recordDjStemCut` et libération complète dans `releaseSequenceModulations()` (`sequenceTeardownReset` enrichi de `vocalEchoPlan: null` / `vocalEchoActive: false`). (5) **Rouleau d'Arrangement** (`src/lib/components/ArrangementRoll.svelte`) — badge compact `ÉCHO VOIX A · N` dans le bandeau (hauteur bornée à 12 px border-box, largeur soustraite du calcul `+N`) et repères absolus `ÉCHO VOIX A` sur la piste A aux créneaux exacts du plan (charte Venezia 1889, zéro hauteur ajoutée, `h-screen overflow-hidden` préservé). (6) **Tests** — `tests/vocalEcho.test.ts` (3 cas : décision positive, refus automatiques conflit/tempo/stems/DJ, ouverture/fermeture/anti-collision/priorité DJ/fin de séquence). Portes : `npm run check` **0 erreur / 0 warning**, `node --test` **334/334**, JSON valides, **zéro modification Rust**, aucun ticket `Terminé` modifié, aucun commit. |
-| ALC-335 | UI / Beatgrid | **Priorité 4 (suite) : exécution audible de l'alternance `Voix A` ↔ `Voix B` (la voix A prend enfin la parole) et suppression des micro-coupures de fin de séquence** : (1) **CAUSE 1 — la voix A ne chantait jamais** : `canArmCallResponse` exigeait « les deux voix **actuellement audibles** » (`!stemMutes.vocals`). Or la recette de mashup coupe par défaut la voix de la platine instrumentale (`instA_vocB` coupe `vocals` sur A) → l'alternance ne pouvait **jamais s'armer** sur le mashup OST × vocal et seule la voix B s'entendait. Loi **révisée** : armement dès qu'une **séquence est lancée** (`arrangementScorePlaying` ou mashup non `idle`), que les deux platines portent une voix **exploitable** (stems montés) et qu'aucune voix n'a été coupée **à la main** par le DJ (`_djStemOverride`) — un mute de **preset** n'interdit plus rien (c'est ce que l'alternance doit rouvrir à son tour), le geste du DJ reste souverain et un simple enchaînement hors séquence ne déclenche aucune bascule de voix. (2) **CAUSE 2 — relais perdu après chaque respiration** : dans `callResponseStep`, une fenêtre `breath` renvoyait `speaker = w.speaker` (le chanteur **à venir**) ; à son tour de parole la condition « il tient déjà la parole » était vraie et sa voix n'était **jamais rouverte** (silence en cascade après chaque respiration). Correction : une respiration **retire la voix courante sans changer d'état**, ce qui permet au tour suivant un vrai échange avec `openVocals`. (3) **Micro-coupures de fin de séquence** — (a) loi pure `callResponseFinalHold({ plan, bar, holdMeasures })` + `CALL_RESPONSE.finalHoldMeasures = 4` : dans les dernières mesures, `callResponseStep` ne fait **plus aucun échange** (`handover:false`, `closeDeck:null`, `openVocals:false`) et le tour en cours est **tenu** ; (b) **garde d'axe** dans `tickCallResponse` : quand une platine s'arrête, `masterBarNow()` repasse sur l'autre et sa mesure **repart bas** — cette marche arrière d'axe ne produit plus de relais ; (c) loi pure `effectiveStemRampMs(requestedMs, playing, floor)` + `SEQUENCE_SOFT_RAMP_MS = 90` appliquée par `applyDeckArrangementMutes` : une bascule de partition survenant **en lecture** ne peut plus être sèche (`rampMs = 0` reste réservé au lancement, avant le premier échantillon). (4) **Sortie propre** — `_callResponseMutesBackup` mémorise les mutes de voix avant l'armement et `restoreCallResponseMutes(rampMs)` les rend par une rampe douce (≥ 100 ms → mute matériel différé, ALC-320) à la fin de séquence (`releaseSequenceModulations`) comme au désarmement manuel (`disarmCallResponse`) ; `ArrangementRoll.svelte` annonce la voix **réellement audible** (`vocalRelayState.activeSpeaker`, posé par le tick) au lieu du seul créneau théorique, expose `data-speaker` et la nomme dans son titre (mise en page inchangée). (5) **Tests** — nouveau `tests/callResponseAudio.test.ts` (5 cas) qui **rejoue la boucle exacte du store** mesure par mesure sur l'état réel des mutes : la voix A prend la parole et chante au moins un tour complet (régression « seule la voix B s'entend »), l'ordre audible passe par les deux voix, chaque respiration est suivie d'une voix rouverte, la respiration ne vole plus le tour suivant, en tenue finale aucun échange ni aucune écriture de mute dans les 4 dernières mesures et la séquence ne se termine pas sur du silence de voix ; `effectiveStemRampMs` (plancher en lecture, valeur demandée conservée à l'arrêt, non-fini sûr) ; armement (preset ≠ geste DJ, séquence requise) et état canonique de fin de séquence. `tests/vocalClarityConflict.test.ts` mis à jour pour la loi d'armement révisée. Portes : `npm run check` **0 erreur / 0 warning** ; `node --test` **331/331** (326 + 5). Zéro modification Rust. |
-| ALC-334 | UI / Beatgrid | **Priorité 4 (suite) : le Rouleau affiche l'alternance vocale `Voix A` ↔ `Voix B`** : **Cause** — le libellé de voix était **asymétrique** (`utils/rollDisplay.ts`) : `formatDeckStemsSummary` rendait `Voix B` pour la platine B (branche `s === 'vocals' && deck === 'B'`) mais un `Voix` **nu** pour la platine A. Le Rouleau ne pouvait donc jamais montrer deux côtés distincts : dès que la platine B portait la voix, toutes les sections (M9, M17, M25, M41, M49, M65…) affichaient « Voix B » et `Voix A` n'apparaissait nulle part — alors que l'alternance convenue (tours + respirations) existe bel et bien dans le plan `vocalCallResponsePlan` (ALC-329/330/331) que l'audio exécute. (1) **Libellé explicite par platine** — `voiceLabelFor(deck)` → `Voix A` / `Voix B`, appliqué à toutes les platines (fini le `Voix` nu). (2) **Lois pures d'affichage de l'alternance** (`rollDisplay.ts`) — `VOICE_TURN_LABELS` (`Voix A` / `Voix B` / `Respiration`), `voiceTurnLabelAtBar(plan, bar)` (bornes `[startBar, endBar[`, `null` hors du plan et sans plan, repli M1 sur mesure non finie) et `alternationSummary(plan, max)` (enchaînement borné pour le survol) ; les deux lisent le **même plan que l'audio** → aucune divergence affichage/lecture possible. (3) **`ArrangementRoll.svelte`** — chaque bloc de chapitre porte `turn` (lu sur sa mesure de départ) et l'affiche `M{bar} • {label} • {turn}` ; les pastilles STRUCTURE annotent leur texte (`M17 Refrain · Voix B`) avec `data-turn` et un `title` « Tour de parole : … » ; `chapterTitle` ajoute le tour et le résumé d'alternance. **Mise en page inchangée** : aucun élément ajouté, aucune hauteur nouvelle, `whitespace-nowrap` et `tabular-nums` conservés, la mesure de fit des pastilles (ALC-323) absorbe le texte un peu plus long. (4) **`mixer.svelte.ts`** — `maybeRebuildRollAlternation()` reconstruit le plan dès que les **deux** platines ont leurs stems montés (`stemsStatus === 'ready'` et chemins présents), appelé en fin de montage des stems : l'alternance devient **visible sans exiger l'armement manuel** (⇄ RELAIS A ↔ B) ; sans voix exploitable des deux côtés, aucun plan n'est construit (le Rouleau n'annonce pas une alternance impossible) ; aucun changement de comportement audio (`tickCallResponse` ne joue que si `callResponseEnabled`) ; fin de séquence : `releaseSequenceModulations()` / `sequenceTeardownReset()` remettent le plan à `null` (aucun tour fantôme). (5) **Tests** — nouveau `tests/rollVoiceTurn.test.ts` (5 cas, dont la **régression centrale** : sur un plan réel de M1 à M65, les mesures affichées contiennent à la fois `Voix A`, `Voix B` et au moins une `Respiration`, et l'ordre chanté alterne réellement) ; `tests/rollDisplay.test.ts` mis à jour pour le libellé explicite. Portes : `npm run check` **0 erreur / 0 warning** ; `node --test` **326/326** (321 + 5). Zéro modification Rust. |
-| ALC-333 | UI / Beatgrid | **Priorité 4 (suite) : lancement de partition débloqué sur une platine `(vocal only)`** : **Cause** — la boucle de préparation du lancement testait `p.hasStemsLoaded()`, qui exigeait les **quatre** stems ; une piste « (vocal only) » n'en monte qu'un (**VOIX**) et n'aura jamais `drums`/`bass`/`other` (aucune séparation, cf. ALC-332) → arrêt avec `arrangementStemsMissingMessage(B)` et trace `launch:échec -> Stems`, donc bandeau rouge « STEMS NON MONTÉS SUR LA PLATINE B ». (1) **Loi pure de disponibilité** (`utils/arrangementLaunch.ts`) — `arrangementDeckReady({ vocalOnly, stemsLoaded, playbackReady })` : une platine voix seule est prête dès qu'un de ses contenus est jouable (**stem VOIX monté OU source audio en lecture mono**) ; une platine **normale reste strictement tenue aux 4 stems** (aucun assouplissement, ALC-316 conservé) ; `arrangementStemsMissingMessage(deck, vocalOnly)` ne réclame **plus une extraction impossible** — elle nomme la nature de la piste et la seule action utile (recharger le morceau). (2) **`player.ts`** — mode « voix seule » : `setVocalOnlyStems` / `isVocalOnlyStems` / `stemsRequired()` (`['vocals']` en voix seule, les 4 stems sinon) et `hasStemsLoaded()` qui ne teste plus que les stems **attendus** par cette platine ; les écritures de stems restent **null-sûres** (`setStemGain`, `setStemVolume`, `setStemGainSmooth`, `setStemComplementHighPass` testent déjà l'existence du nœud). (3) **`mixer.svelte.ts`** — la boucle de préparation déclare le mode voix seule au `Player`, évalue la disponibilité par la **loi pure** et, pour une platine voix seule, force le **mono strict** (`setStemMode(false)`) puis `continue` : **aucun montage de stems, aucune attente de décodage, aucun « ⚠ Stems non montés », aucun `launch:échec -> Stems`** ; le contrôle final `isPlaybackReady()` reste inchangé (il vaut aussi pour le mono). (4) **Collision vocale** (`BeatgridView` + `stemMix.ts`) — `bothVocalsActive(..., { aVocalOnly, bVocalOnly })` : une platine voix seule chante sans jamais avoir `stemsStatus === 'ready'` et était comptée « sans voix » ; signature **rétro-compatible** (option absente = comportement d'origine), mutes toujours souverains. Le bandeau rouge est rendu **impossible** plutôt que masqué. (5) **Tests** — nouveau `tests/vocalOnlyLaunch.test.ts` (4 cas : disponibilité à un seul contenu jouable + platine normale toujours tenue aux 4 stems + défaut sûr sans marqueur ; message sans « relancez l'extraction » et message historique inchangé sinon ; lois de mixage FINIES sur les stems absents avec VOIX au nominal et court-circuit ALC-332 toujours actif ; collision vocale avec voix seule reconnue et mutes souverains). Portes : `npm run check` **0 erreur / 0 warning** ; `node --test` **321/321** (317 + 4). Zéro modification Rust. |
-| ALC-332 | UI / Beatgrid | **Priorité 4 (suite) : tag « (vocal only) » — court-circuit de la séparation et affichage `VOIX` seule** : (1) **Détection pure** (`src/lib/utils/trackTags.ts`) — `VOCAL_ONLY_MARKERS` (`vocal only`, `vocals only`, `only vocals`, `acapella`, `a capella`, `a cappella`, `voix seule/s`) avec normalisation **insensible à la casse, aux accents, aux parenthèses et aux crochets** ; `INSTRUMENTAL_MARKERS` (`instrumental`, `karaoke`, `playback`, `backing`, `instru`) rendent un champ **ambigu** → dans le doute la séparation est **conservée** (voie sûre : elle ne produit jamais de stems inexistants). `detectVocalOnlyTag` rend la **décision + le marqueur + le champ + le motif** (jamais un booléen nu), en cherchant titre → album → genre → commentaire → **nom de fichier**. (2) **Court-circuit** — `shouldSkipStemSeparation` (**loi pure**) appelée par `extractDeckStems` : sortie **avant** de poser `stemsStatus = 'separating'`, progression remise à 0 et motif tracé ; **aucun appel IPC `separate_stems`**, aucun état « extraction en cours », la piste reste lisible en **mono** (le fichier EST la voix). Le **pré-roulage** des deux chemins de lancement (AUTO-MASHUP et ▶ EXÉCUTER) filtre désormais ces platines : l'interface n'attend jamais 4 stems qui n'existeront pas. (3) **Affichage `VOIX` seule** — le tiroir STEMS IA de `DeckA`/`DeckB` ne rend QUE l'indication VOIX (statut « VOIX seule — aucune séparation » + bande VOIX, **sans BATT / BASSE / AUTRE**, sans bouton d'extraction ni préréglages inutiles) ; les baies A/B de `StemsMixerView` réduisent leurs bandes via la loi pure `stemKeysToDisplay` et remplacent « Extraire stems » par une chip « VOIX seule », leurs badges annonçant « VOIX seule » au lieu d'« En attente ». Charte respectée : hauteur bornée, `tabular-nums`, `whitespace-nowrap`, Material Symbols (`mic`), aucun débordement sous `h-screen overflow-hidden`. (4) **Cohérence lecteur / store** — `stemsStatus` reste `idle` (jamais `separating`), aucun `stemBuffers` à charger, lecture par le chemin mono habituel du `Player` ; les gardes de lancement continuent de ne dépendre que de `stemsStatus === 'ready'`, donc une piste voix seule ne bloque rien. (5) **Tests** — nouveau `tests/vocalOnlyTag.test.ts` (4 cas : détection sur 10 variantes et les 5 champs, aucune détection abusive sur titres normaux, **refus en cas d'ambiguïté instrumentale**, court-circuit pur, affichage VOIX seule avec non-régression des 4 bandes). Portes : `npm run check` **0 erreur / 0 warning** ; `node --test` **317/317** (313 + 4). Zéro modification Rust. |
-| ALC-331 | UI / Beatgrid | **Priorité 4 (suite) : clarté retrouvée du vocal du Deck B, instrumental secondaire coupé sur conflit franc, alternance auto-armée et fin de séquence propre** : (1) **Clarté du vocal (diagnostic)** — le lissage empilait **quatre** bandes atténuatrices (passe-bas **9,5 kHz** + air **−1,5 dB** @ 8 kHz + creux nasal **−1,5 dB** + artefacts **−1,0 dB**) : une voix **net-dégressive**, exactement le « sourd / étouffé » signalé. **Rééquilibrage** : passe-bas remonté à **11 000 Hz** (il ne retire plus que le « fizz » de séparation), bande d'**air** devenue **bosse** (+0,8 dB @ 10 kHz), creux nasal réduit (**−0,6 dB**, Q 1,6 — creuser 1,8 kHz évide le timbre), creux des artefacts adouci (**−0,5 dB** @ 5,2 kHz), **présence** portée à +1,4 dB @ 2,6 kHz. Nouveau `vocalClarityGuard(spec)` (**pur**) : le lissage est **auto-corrigeant** — si la somme des corrections attaquait la bande d'articulation, la présence est remontée **dans sa limite** jusqu'à la neutraliser. Un lissage assourdissant devient **structurellement impossible** (contrat vérifié : articulation **+0,3 dB**, air **+0,8 dB**, sur 4 vitesses). (2) **Étirement temporel & diction** — `DICTION_STRETCH` + `dictionStretchCompensationDb(playbackRate)` (**pur**) : nulle dans la zone morte (**±4 %**), puis appui de présence au prorata **plafonné** à +1,0 dB ; intégrée à `vocalPolishSpec(role, enabled, reinforced, stretchRate)` (présence totale bornée) et `Player.setVocalPolish(_, _, stretchRate)` ; le lancement OST × vocal transmet la vitesse **réelle** (`1 + pitchPercent/100`). (3) **Instrumental de la platine SECONDAIRE** — `secondaryInstrumentalPolicy({ severity, djOverrideOther })` (**pure**) : sur un **conflit franc** (≥ 3 quintes, ex. **8A vs 11B**, `ring = 3` vérifié via `mashupClashVerdict`) l'accompagnement secondaire est **COUPÉ** (preset `acapella` : l'instrumental de Radiohead ne « froisse » plus le mashup), sur une **tension** seulement creusé (`SECONDARY_OTHER_DEEPEN` ×0,7 → 0,455), sur `none` inchangé. `drums`, `bass` et `vocals` restent **intacts** (contrat de `modifiedStemGain`, vérifié par test) ; un `other` coupé **à la main** par le DJ **bloque** toute automatisation ; chaque décision est tracée. (4) **Alternance effective** — `canArmCallResponse` (**pure**) : l'alternance **s'arme toute seule** dès qu'un duo à **deux voix audibles** joue (plan comportant au moins un échange) — elle devient audible sans dépendre du bouton ⇄ RELAIS — et **jamais** si une voix est coupée (elle ne rouvre pas un stem volontairement fermé, cf. ALC-328), ni deux fois par séquence (`_callResponseAutoArmed`, refermé par un désarmement manuel). `sequenceTeardownReset()` porte désormais `callResponseEnabled: false` et `vocalCallResponsePlan: null` : la **fin de séquence propre** devient une propriété de la **loi pure** consommée par `releaseSequenceModulations()`. Le pilotage en lecture (tick par mesure, rampes 220 ms à mute différé, recalage sur les repères) et l'indicateur `vz-roll-relay` (qui lit le même objet plan) sont ceux d'ALC-330, vérifiés sans réécriture. (5) **Tests** — nouveau `tests/vocalClarityConflict.test.ts` (5 cas : garde-fou de clarté jamais assourdi sur 4 vitesses ; compensation d'étirement nulle / plafonnée / symétrique ; coupe de l'instrumental secondaire sur 8A × 11B **réel**, tension creusée, geste DJ prioritaire, drums/bass/vocals intacts ; auto-armement et ses refus ; état canonique de fin de séquence étendu et idempotent) + mise à jour de `tests/vocalCallResponse.test.ts` (la bande d'air est une bosse bornée). Portes : `npm run check` **0 erreur / 0 warning** ; `node --test` **313/313** (308 + 5). Zéro modification Rust. |
-| ALC-330 | UI / Beatgrid | **Priorité 4 (suite) : l'alternance appel-réponse exécutée EN COURS DE LECTURE, alignée sur les repères, voix du Deck B plus nette, tags ID3 complets** : **Diagnostic** — la passe ALC-329 avait construit le plan d'alternance (tours + respirations + mesures d'échange) et l'indicateur du Rouleau, mais **rien ne le consommait pendant la lecture** : le relais ne déclenchait qu'**une** bascule, et seulement quand la platine A franchissait un seuil. Le plan n'existait qu'à l'écran. (1) **Exécution effective** — `callResponseStep({ plan, bar, currentSpeaker, djCut })` (`stemMix.ts`) rend le *pas d'exécution* pur à une mesure : créneau courant, échange à appliquer, **respiration qui ne fait chanter personne**, blocage si la voix cible est sous override DJ ; `nextCallResponseEvent` donne le prochain repère. Le store branche `tickCallResponse()` sur **`syncPlayback`** : à chaque nouvelle mesure (idempotent), si la platine qui tient la parole n'est plus celle du créneau, l'échange est appliqué. L'état d'exécution (`_callResponseSpeaker`, `callResponseEnabled`) est armé par le premier **⇄ RELAIS A ↔ B**, suivi par `advancePendingTarget`, désarmé par `resetVocalRelay`/`releaseSequenceModulations`. (2) **Aucune coupure sèche** — tout échange passe par `applyStemMutes(id, 220 ms)` : rampe ≥ 100 ms donc **mute matériel différé** (cf. ALC-320), la voix qui cède descend pendant que celle qui prend la parole monte (**crossfade**) ; une **respiration** ne coupe pas la voix de l'autre platine, elle retire seulement la voix courante (accompagnement seul) avant de rouvrir au tour suivant. (3) **Alignement strict Rouleau ↔ audio** — `alignCallResponseToMarkers(plan, markers, ±`CALL_RESPONSE.markerToleranceMeasures` mesure)` recale chaque borne interne du plan sur le repère le plus proche, recoud les créneaux (partition préservée, monotonie stricte) et recalcule les mesures d'échange ; `callResponseFollowsRows` publie le verdict (`callResponseAligned`, repris dans le titre de la chip du Rouleau) ; les repères viennent des **mesures de la partition active** et des **chapitres de structure** — sans repères, le plan reste intact. (4) **Netteté du vocal du Deck B** — `VOCAL_POLISH` étendu : creux des **artefacts d'étirement/séparation HTDemucs** (−1,0 dB @ **5 200 Hz** Q 0,7) et appui de **présence** (+1,0 dB @ **2 600 Hz** Q 0,7, **plafonné** à `presenceBoostDbMax` = 1,5 : la netteté ne devient jamais une dureté) ; chaîne du stem `vocals` portée à `hp → lp → nasal → air → artefact → présence`, bandes **transparentes au repos**, posées par rampes en mode renforcé seul et **libérées avec les buffers** ; `vocalPolishBandGains()` expose les quatre gains ; réverbération toujours sous plafond (`sendWithinCeiling`). (5) **Tags ID3** — nouveau module **pur** `src/lib/utils/trackTags.ts` : `normalizeTrackTags` (titre **déduit du nom de fichier** quand le tag manque — dossier, extension, `%20`, préfixe de numéro de piste —, replis **explicites** `Artiste inconnu` / `Album non renseigné` / `Genre non renseigné` / `Année inconnue`, année validée sur **4 chiffres plausibles** (« 97 » ou « 0000 » ne s'affichent jamais), liste `missing` des champs absents, `hasCore`), `formatTagRows` (4 lignes aux libellés du tiroir, aucun champ vide) et `tagSummary` (résumé complet au **survol**, donc aucune ligne ajoutée). `DeckA.svelte`/`DeckB.svelte` affichent les valeurs normalisées avec `data-unknown` sur les champs repliés — **mise en page strictement inchangée**, `tabular-nums`/`truncate` conservés. Zéro modification Rust (l'extraction reste dans `library.rs`). (6) **Tests** — `tests/callResponseExecution.test.ts` (5 cas : échange exactement aux mesures du plan et jamais avant + idempotence du tick ; respiration qui ne fait chanter personne puis rouvre ; priorité au geste du DJ et cas dégénérés ; recalage sur les repères ±1 mesure, monotonie, absence de créneau vide, verdict, plan sans repères intact ; netteté bornée — artefacts creusés, présence plafonnée, retour exact au nominal) et `tests/trackTags.test.ts` (4 cas : tags absents, titre déduit du nom de fichier, tags partiels et année validée, lignes d'affichage et résumé). Portes : `npm run check` **0 erreur / 0 warning** ; `node --test` **308/308** (299 + 9). Zéro modification Rust. |
-| ALC-329 | UI / Beatgrid | **Priorité 4 (suite) : alternance vocale appel-réponse, renfort qualité du vocal du Deck B et alignement strict du Rouleau sur l'audio** : (1) **Plan pur d'alternance appel-réponse** (`src/lib/audio/stemMix.ts`) — `CALL_RESPONSE` (tour min **4 mesures**, respiration min **2 mesures**, rampe d'échange **220 ms**, **8 tours** max) et `planVocalCallResponse({ startBar, endBar, stanzaStarts })` : créneaux `vocal` (tour de parole) et `breath` (**respiration instrumentale**) **contigus et sans recouvrement**, chacun quantifié sur le début de strophe de la platine qui prend la parole ; un tour court jusqu'au prochain début de strophe de l'**une ou l'autre** voix (jamais deux voix qui se chevauchent) ; `handoverBars` (mesures d'échange) exposées pour l'affichage. Une platine sans strophe détectée **garde un tour** et le cas « aucune strophe » **découpe la portée en deux** : l'alternance reste réelle au lieu du repli rigide à une seule voix. (2) **Loi pure d'échange de parole** — `callResponseHandover({ from, to, targetVocalsDjCut })` : rampe d'**entrée ET de sortie** (`handoverRampMs` = **220 ms ≥ 100** → mute matériel **différé**, cf. ALC-320, sans quoi la rampe n'est jamais entendue et la voix est coupée sèche), `deferredMute`, et **blocage** si la voix cible a été coupée **à la main** par le DJ (`_djStemOverride`) — le geste du DJ prime. (3) **Renfort qualité du vocal (profil Radiohead)** — `VOCAL_POLISH` étendu (creux nasal **−1,5 dB @ 1 800 Hz** Q 1,0 + shelf d'air **−1,5 dB @ 8 kHz**, tous deux **hors du corps de la voix 100 Hz–8 kHz** ; plafond du surcroît d'envoi `reverbSendFactorMax` = **2**, « sans noyer la voix ») et `vocalPolishSpec(role, enabled, reinforced)` ; `player.ts` pose les deux bandes sur une chaîne `hp → lp → nasal → air` du stem `vocals` (**transparentes au repos**, rampes, **libérées avec les buffers**) et expose `vocalPolishReinforced()` / `vocalPolishBandGains()`. (4) **Suppression des à-coups du relais** (`mixer.svelte.ts`) — `handOverVoice(close, open, rampMs)` ferme la voix qui cède et ouvre celle qui prend la parole **par la même rampe** (crossfade, plus jamais la bascule 15 ms) ; `toggleVocalRelayStep` et `advancePendingTarget` passent par cette rampe et **abandonnent l'échange** si la voix cible a été coupée à la main. (5) **Alignement strict Rouleau ↔ audio** — `rebuildCallResponsePlan()` construit le plan depuis la structure **réellement jouée** (portée du score + débuts de strophe convertis en mesures par la grille de chaque platine) ; le store l'expose (`vocalCallResponsePlan`) et `ArrangementRoll.svelte` affiche l'indicateur `vz-roll-relay` (voix qui tient la parole + mesure du prochain échange) **en lisant ce plan** : l'affichage ne peut pas diverger de l'exécution. Chip à hauteur **bornée** (12 px border-box, cf. ALC-326) dans le cadre STRUCTURE à largeur fixe, sa largeur retirée de la place disponible (aucun rognage de pastille, aucune compression de la phrase de conduite) ; plan remis à **zéro hors séquence** (STOP / EJECT / libération). (6) **Galvanomètres vérifiés sans réécriture** (cf. ALC-326/327) — chaîne `player.read()` (analyseur **post-fader**) → `setLevels` → boucle rAF `easeGalvanometer` → `needleAngleForDb` → `transform: rotate()` continue ; échelle **−40 dBFS**, face graduée alignée sur l'aiguille et aiguille colorée par zone (`needleSweepPct` / `meterZoneForDb` réellement câblés), témoins **PEAK** (maintien daté 1,2 s) / **CLIP** (crête pleine échelle) sur la crête **réelle**, butée exacte au repos et remise à zéro par `resetLevels` des deux platines dans `releaseSequenceModulations()` : **aucun défaut trouvé**. (7) **Tests** — nouveau `tests/vocalCallResponse.test.ts` (5 cas : alternance réelle des deux voix sans recouvrement et tours ≥ minimum ; respirations instrumentales qui séparent les tours et ne mangent jamais la fin du morceau ; cas dégénérés — aucune strophe, une seule platine strophée, portée inversée, entrées `NaN`, borne de tours ; loi d'échange par rampes avec mute différé et priorité au geste du DJ ; renfort spectral borné hors du corps de la voix, envoi sous plafond et retour exact au nominal). Portes : `npm run check` **0 erreur / 0 warning** ; `node --test` **299/299**. Zéro modification Rust. |
-| ALC-328 | UI / Beatgrid | **Priorité 4 (suite) : repli vocal intelligent, lissage/enrobage du vocal de la Platine B et réactivité des galvanomètres revérifiée** : (1) **Politique pure de repli vocal** (`src/lib/audio/stemMix.ts`) — `resolveVocalFallback({ vocalAligned, breathAvailable, ownerVocalUsable })` → `aligned` (voix calée, aucune modulation) / `instrumental-breath` (**respiration instrumentale ménagée** — le chant de la platine titulaire n'est **pas** prolongé pour « combler ») / `owner-fill` (**dernier recours**, borné à `OWNER_FILL_MAX_MEASURES` = 2 mesures) ; `vocalFallbackStemPlan(plan)` en déduit les mutes de stems (`muteOwnerVocals` vrai partout sauf comblement borné, `openSecondaryVocals` seulement si la voix est calée, `instrumentalBreath`). `breathAvailable` absent = respiration supposée possible : elle est **toujours** synthétisable (ALC-320). (2) **Lissage/enrobage du vocal** — `VOCAL_POLISH` (passe-bas **doux 9 500 Hz** Q 0,5, léger surcroît d'envoi vers la réverbération partagée **×1,8**, rampe 0,08 s) et `vocalPolishSpec(role, enabled)` : `null` hors rôle `'vocal'` (une platine instrumentale n'est **jamais** lissée), cible 9 500 Hz / ×1,8 activé, retour **exact** au nominal (`STEM_VOCAL_LOWPASS_HZ` = 11 500 Hz, ×1) désactivé — en complément du dé-dureté `VOCAL_DEHARSH` d'ALC-273-3 (creux −2 dB @ 2 800 Hz), il gomme les sibilances et artefacts métalliques HTDemucs. (3) **`player.ts`** — `setVocalPolish(enabled)` rampe le passe-bas du stem `vocals` (11 500 → 9 500 Hz) et dose l'**envoi de cette platine** vers la réverbération partagée (`glueSend`, ×1,8 — jamais le `wet` du bus, à un seul écrivain), **idempotent** (une seule rampe), et **hors rôle `'vocal'` il ne touche à rien** ; plus `clearVocalPolish()`, `vocalPolishActive()`, `vocalLowPassHz()`. (4) **`mixer.svelte.ts`** — registre `_vocalPolish` + `setVocalPolish(id, on)` / `vocalPolishActive(id)` / `releaseVocalPolish()`, état public `vocalFallbackMode` ; le lissage est appliqué au lancement du mashup OST × vocal, la politique est appliquée au chemin **sans plan** (respiration préférée, `setStemPreset(inst, 'instrumental')` : on **ne prolonge pas** le chant de la titulaire), et tout est **relâché** dans `releaseSequenceModulations()` (lissage retiré, mode remis à `aligned`) — aucune modulation de séquence ne survit à la fin de lecture. (5) **Vérification des galvanomètres** (sans réécriture) — chaîne `player.read()` → `setLevels` → `easeGalvanometer` → `needleAngleForDb` continue, échelle musicale **−40 dBFS**, face graduée alignée et aiguille colorée par zone (ALC-327), témoins **PEAK** (maintien 1,2 s) / **CLIP** (crête pleine échelle) pilotés par la crête **réelle**, remise à zéro par `resetLevels` sur les deux platines. (6) **Tests** — nouveau `tests/vocalRescuePolish.test.ts` (3 cas : repli vocal — la titulaire ne sert jamais de bouche-trou, respiration préférée, comblement borné en dernier recours ; mutes de stems induits ; lissage — pose, valeurs bornées (coupe des aigus, réverbération légère), libération exacte au nominal et idempotence). Portes : `npm run check` **0 erreur / 0 warning** ; `node --test` **294/294**. Zéro modification Rust. |
-| ALC-327 | UI / Beatgrid | **Priorité 4 (suite) : diagnostic et correction de la face des galvanomètres (graduations alignées sur l'échelle réelle, zone d'aiguille enfin câblée)** : chaîne tracée de bout en bout (`player.read()` → `mixerStore.setLevels` → boucle rAF `easeGalvanometer` → `needleAngleForDb` → transform DOM) — continue et fonctionnelle, échelle musicale d'ALC-326 (`METER_REST_DB` = −40) en place. **Deux défauts réels trouvés** : (a) `meterZoneForDb` (promis par ALC-326-2 pour colorer l'aiguille et l'arc) n'était **câblé nulle part** — code mort, aucun composant ne l'importait ; (b) la face imprimée restait graduée **−20…+5** en `justify-between` alors que l'aiguille balaie **−40…+5** : butée gauche non graduée, et l'aiguille à −20 dBFS (déjà à 44 % du balayage) lisait à côté de la marque, collée au bord. **Correctifs** : `src/lib/utils/meterLevels.ts` — `GAUGE_TICK_MARKS` (−40 / −30 / −20 / −12 / −6 / 0 / +5 dB, butée incluse) et `needleSweepPct(db)` (position 0..100 % par la **même** loi linéaire que `needleAngleForDb`) ; `DeckA.svelte` / `DeckB.svelte` — graduations rendues depuis ces marques et positionnées par `needleSweepPct`, aiguille `data-zone={meterZoneForDb(displayDb)}` colorée par zone (corrige le code mort d'ALC-326-2), rotation déplacée sur un **calque interne** (le `-translate-x-1/2` était écrasé par le `transform` inline). **Vérifié sans réécriture** : borne d'attente vocale OST × Rock (**4 mesures** via `vocalActivityRatio ≥ 0,25`, plafonnée à `min(8, 4)`) et allègement `clashOtherFactor` (creusé **×0,8** sous voix active, plafonné à `OTHER_COST_MIN_FACTOR` = 0,25 en montée finale, `drums`/`bass`/`vocals` intacts, `_djStemOverride` roi) — les deux étaient déjà corrects (ALC-325/326), aucun doublon. Tests : `tests/gaugeScale.test.ts` (3 cas — graduations couvrant toute l'échelle, graduation ≡ angle pour un même niveau, signal actif vs repos sur vrais échantillons). Portes : `npm run check` 0 erreur 0 warning ; `node --test` **291/291**. Zéro modification Rust. |
-| ALC-326 | UI / Beatgrid | **Priorité 4 (suite) : réactivité réelle des VU-mètres (échelle musicale), allègement renforcé sur conflit franc et lisibilité des transitions du Rouleau** : (1) **Le vrai défaut de réactivité identifié et corrigé** (`src/lib/utils/meterLevels.ts`, `DeckA.svelte`, `DeckB.svelte`) — `METER_REST_DB` valait **−20 dBFS** et servait **à la fois** de butée gauche **et** de plancher d'affichage (`Math.max(METER_REST_DB, rmsDb)` dans les deux platines) : toute musique écoutée à niveau modéré (RMS typique **−24…−18 dBFS**) était écrasée sur −20, l'aiguille restait collée à quelques degrés de la butée et ne bougeait quasiment pas pendant la lecture. La butée gauche passe à **−40 dBFS** : l'échelle couvre une fenêtre **musicale** utile (~**1,38°/dB** sur **45 dB**, `METER_SPAN_DB` / `NEEDLE_SWING_DEG` / `NEEDLE_DEG_PER_DB`), un passage calme quitte visiblement la butée (≈ 22°) et le balayage calme → fort dépasse **15°**. `METER_LEGACY_FLOOR_DB = −20` est conservé pour mémoire ; le repos de l'aiguille est la **butée gauche exacte** (`meterRestState().angle === NEEDLE_MIN_DEG`). (2) **Lisibilité** — nouvelle loi pure `meterZoneForDb(db)` (`quiet` < −30, `nominal` −30…−9, `hot` −9…0, `clip` ≥ 0) pour colorer l'aiguille et l'arc, et garde-fou de réactivité `needleTravelDeg(dbLow, dbHigh)` (degrés réellement parcourus entre deux niveaux). (3) **Repos** — `resetLevels(id)` écrit le repos avec la **constante d'échelle** (`METER_REST_DB`) au lieu de la valeur arbitraire −20 : aiguilles réellement en butée à l'arrêt, à la pause et en fin de séquence, sans valeur figée inventée. (4) **Allègement renforcé sur conflit franc** (`src/lib/audio/stemMix.ts`) — fonction **pure** `clashOtherFactor({severity, vocalActive, sequenceProgress})` : sur un conflit franc (≥ 3 quintes hors relatif, ex. **8A vs 11B**) ou un écart de tempo marqué, le facteur de base (**0,4** conflit / **0,65** tension) est creusé de `CLASH_VOCAL_DEEPEN` (**×0,8**) quand une **vraie voix** est active (densité vocale télémesurée ≥ 0,25, même signal qu'ALC-325) et **plafonné** au plancher commun `OTHER_COST_MIN_FACTOR` (**0,25**) dès `sequenceProgress ≥ FINAL_BUILD_PROGRESS` (**0,75**) — l'empilement spectral des **montées finales** est supprimé. `drums`, `bass` et `vocals` ne sont **jamais** touchés ; `_djStemOverride` et les mutes manuels du DJ restent rois ; c'est toujours le facteur **le plus sévère** qui s'applique, jamais une somme. (5) **Application** — le facteur affiné est écrit au lancement (`setHarmonicClash`, trace `[ARR-LAUNCH] allègement … (voix active)`) puis **ré-affiné en cours de lecture** dans la boucle du fondeur de respiration (dernier quart de la séquence = montée finale) : le mix se resserre sur les builds et revient au facteur du verdict en amont, de façon **idempotente** (une seule écriture de gain, rampe douce). (6) **Lisibilité du Rouleau** (`ArrangementRoll.svelte`) — chaque pastille de STRUCTURE porte la **nature pure** de la transition qui l'amène (`chapterTransitionKind` → `open` / `fade` / `breath` / `close`, libellés documentés `CHAPTER_TRANSITION_LABELS`) et une **réglette de transition** 1 px × 8 px dessinée **en absolu** (aucune largeur ni hauteur ajoutée, aucune mesure de pastille perturbée) — ouverture (or), fondu (cuivre), respiration (sourdine), fermeture (or). (7) **Ergonomie de calage** — la chip de cohérence d'octave d'ALC-325 remonte dans la **ligne de titre d'Étape 1** (« B 163,0 → 81,5 BPM (×2) ») au lieu de s'ajouter sous les boutons : `ALIGNER TEMPO & PHASE`, `◄ -1 tps` / `+1 tps ►` restent dans le même bandeau **immédiatement accessibles**, **zéro hauteur verticale ajoutée**. (8) **Tests** — nouveau `tests/meterReactivityClash.test.ts` (4 cas : réactivité réelle — butée −40, un passage calme quitte la butée de > 18°, balayage calme → fort > 15°, sensibilité linéaire, bornes, repos en butée exacte ; zones d'échelle avec entrées corrompues et zone nominale au centre ; allègement sur conflit franc 8A vs 11B — facteur de base, creusé par la voix, **plafonné en montée finale**, tension plus douce, aucun conflit = mix nominal, bornes, drums/bass/vocals intacts, mutes du DJ rois ; transitions de chapitres — ouverture/fondu/respiration/fermeture **jamais de coupure sèche**, libellés de fondu, entrées hors bornes neutres, fin de séquence canonique inchangée) + mise à jour des tests ALC-324 dépendant de l'échelle (`tests/meterAndClash.test.ts`), désormais **relatifs à l'échelle** plutôt qu'à un plancher fixe. Validations : `npm run check` **0 erreur / 0 warning**, `node --test` **288/288**, JSON valides, **zéro modification Rust**, ALC-312 → ALC-325 intacts, `h-screen overflow-hidden` préservé, aucun commit. |
-| ALC-325 | UI / Beatgrid | **Priorité 4 (suite) : normalisation d'octave du Deck B (BPM affiché ↔ BPM joué) et cohérence OST × Rock** : (1) **Politique d'octave unifiée** (`src/lib/utils/tempo.ts`) — `normalizeOctaveBpm` (bande étroite d'ALC-211, [1,75 ; 2,25] / [0,44 ; 0,57]) **délègue** désormais à la politique √2 d'ALC-212 (`computeNormalizedTempoRatio`, candidat en source / référence en cible) : **163,0 face à 96,2 BPM** (rapport 1,694, jusqu'ici non replié par ALC-211 alors qu'ALC-212 le repliait) est ramené à **81,5** — l'affichage télémétrique et le moteur lisent enfin la même valeur, sans écart artificiel de 2× à l'écran. (2) **Nouvelle API pure** `octaveCoherence({referenceBpm, candidateBpm, warnPct})` : BPM brut, BPM **normalisé** (celui que le moteur utilise), **facteur appliqué au candidat** (0,5 = ÷2, 2 = ×2, 0,25/4 au-delà d'une octave), **rapport musical croisé lisible** (`×2`, `×1.5`, `÷2`, `÷1.5`, `×4`, `÷4`, `=`), `playbackRate` normalisé **puis borné** `[0,75 ; 1,35]`, écart natif en % et `severe` (> 25 %), plus un libellé prêt à afficher (`note`). (3) **Store** — dérivée réactive `bpmOctaveB` (A vs B, nulle si une platine n'est pas chargée) ; `alignTempoAndPhase` utilisait déjà le helper unique, les contrôles de grille `÷2` / `×2` (`octaveGrid`, ALC-142) restent inchangés. (4) **Beatgrid** — chip de cohérence d'octave dans l'**Étape 1 · Rythme**, affichée **seulement** quand une octave a été repliée (« B 163,0 → 81,5 BPM (×2) »), ambre avec « ÉCART NATIF n % » au-delà de 25 % ; `tabular-nums`, `whitespace-nowrap`, Material Symbols, laiton de la charte, **aucune hauteur ajoutée**. (5) **Intro par profil** (`stemMix.ts`) — argument `introInstrumentalMaxMeasures` + `OST_INTRO_MAX_MEASURES_ROCK = 4` : quand la platine secondaire porte une **vraie voix principale** (densité vocale télémesurée ≥ 0,25, seuil ALC-242), le profil OST × Rock plafonne l'intro purement instrumentale à **4 mesures** (~8 s à 120 BPM) au lieu de 8 — la voix entre plus tôt, le phrasé reste stable. (6) **Cohérence de l'allègement (correction d'ALC-324)** — `mashupClashVerdict` **replie l'octave avant** de mesurer l'écart de tempo : un duo simplement à l'octave (163,0 vs 96,2) comptait 69 % d'écart et allégeait le mix à tort ; il devient une **tension** (écart résiduel ≈ 18 %), tandis qu'un vrai décalage (148 vs 120, ratio 1,23) reste un **conflit** franc. (7) **Tests** — nouveau `tests/tempoOctaveDeckB.test.ts` (4 cas : politique unifiée avec identité avec la politique du moteur, bande ×1,5 repliée, multi-octaves, non-régression ALC-211 et entrées dégénérées ; verdict d'octave — BPM brut/normalisé, facteur, rapport croisé, lecture bornée cohérente sur 5 couples, écart sévère, entrées non finies ; duo à l'octave en tension et non en clash, vrai décalage et clés éloignées toujours en conflit ; plafond d'intro du profil Rock ≤ 4 mesures avec quantification en blocs et vocal ancré, plafond dégénéré inoffensif, fin de séquence non régressée) et mise à jour du test de bornes ALC-211 (`tests/tempo.test.ts`), dont les valeurs dépendent désormais de la politique unifiée. Validations : `npm run check` **0 erreur / 0 warning**, `node --test` **284/284**, JSON valides, **zéro modification Rust**, ALC-312 → ALC-324 intacts, `h-screen overflow-hidden` préservé, aucun commit. |
-| ALC-324 | UI / Beatgrid | **Priorité 4 (suite) : galvanomètres sur signal réel, allègement harmonique/tempo et fin de séquence propre** : (1) **Mesure réelle du niveau** — nouveau module **pur** `src/lib/utils/meterLevels.ts` : `readMeterSamples(samples)` accepte la voie **flottante** (`getFloatTimeDomainData`, pleine résolution) ou les **octets signés** (repli) et renvoie `{ rms, peak, clipped }` en dBFS, borné au plancher `METER_FLOOR_DB = −60` (jamais `-Infinity` ni `NaN`) ; `Player.read()` lit le tampon flottant `floatBuf` quand la plateforme le fournit — l'analyseur étant placé **après** le fader de canal, le Rack FX et le Bus Glue, la mesure est bien « post-gain / post-fader », y compris en lecture multi-stems ; `clipped` détecte la crête pleine échelle. (2) **Balistique pure partagée** — `easeMeterValue(current, target, dt, {attackMs, releaseMs})` (attaque 30 ms / relâchement 300 ms, une étape d'amortissement exponentiel, bornes d'échelle), `needleAngleForDb(db)` (butée gauche −38° au repos, échelle linéaire jusqu'à +24°, bornée des deux côtés), `nextPeakState(state, peakDb, dt)` (un pic ≥ 0 dBFS allume le témoin **et** arme un maintien de 1,2 s, relancé par tout pic suivant, niveau de maintien décroissant à 18,75 dB/s) et `meterRestState()` ; `DeckA.svelte` / `DeckB.svelte` remplacent leur balistique **inline** par ces lois (comportement identique, désormais testable hors navigateur). (3) **Témoin PEAK / CLIP** — le voyant s'allume à 0 dBFS et bascule en **« CLIP »** rouge incandescent (`.vz-jewel-lamp[data-clip='true']`, pulsation 620 ms, charte respectée) quand la crête vraie atteint la pleine échelle ; `setLevels(id, rms, peak, clipped)` remonte `clippedA` / `clippedB` et `isClipping` est déduit de la **crête réelle** (plus d'estimation sur le niveau moyen). (4) **Retour en butée gauche** — à l'arrêt ou en pause la cible de l'aiguille redevient `METER_REST_DB` (fondu amorti 300 ms) et le témoin retombe au repos ; `releaseSequenceModulations()` appelle `resetLevels('A')` et `resetLevels('B')` : aucune aiguille ni voyant figé après une fin de partition ou un arrêt net. (5) **Allègement harmonique / spectral** — `mashupClashVerdict({camelotA, camelotB, bpmA, bpmB, effectiveBpmA, effectiveBpmB})` : écart **harmonique** via `relationFrom`/`isDissonant` d'ALC-143 (≥ 3 quintes hors relatif = conflit, +2 quintes = tension) et écart de **tempo symétrique** (×1,2333 et ÷1,2333 valent le même écart, normalisation d'octave d'ALC-212 : > 20 % = conflit, > 12 % = tension) ; facteurs `HARMONIC_CLASH_FACTOR = 0,4`, `HARMONIC_TENSION_FACTOR = 0,65`, conflit double au plancher `OTHER_COST_MIN_FACTOR = 0,25`. (6) **Application** — les deux registres d'allègement (fenêtre critique d'ALC-321 et écart harmonique/tempo d'ALC-324) sont combinés par `combineOtherFactors(...)` : c'est le **plus fort** qui s'applique, jamais la somme ; `applyStemMutes` reste le **seul écrivain des gains** ; `setHarmonicClash(id, factor)` (idempotent, rampe douce) est appelé au lancement du mashup d'après les clés et les tempos **effectifs**, avec une trace `[ARR-LAUNCH] allègement …` ; `drums`, `bass` et `vocals` ne sont jamais touchés, `_djStemOverride` et les mutes manuels du DJ restent rois, et le registre est remis à 1 en fin de séquence. (7) **Tests** — nouveau `tests/meterAndClash.test.ts` (4 cas : mesure — pleine échelle ≈ −3 dBFS RMS / 0 dBFS crête + saturation, voie octets équivalente à la voie flottante, silence au plancher, conversions bornées ; balistique — attaque ≈ 43 % de l'écart en une trame, relâchement amorti, bornes jamais franchies, retour en butée gauche, angle borné et croissant ; témoin PEAK — allumage à 0 dBFS, maintien 1,2 s puis extinction, relance par un nouveau pic, repos éteint, entrées corrompues sans exception ; allègement — clés voisines/relatives inchangées, ≥ 3 quintes et +2 quintes allégées, écart de tempo symétrique, conflit double au plancher, combinaison « plus fort gagne », drums/bass/voix intacts, mutes du DJ préservés). Validations : `npm run check` **0 erreur / 0 warning**, `node --test` **280/280**, JSON valides, **zéro modification Rust**, ALC-312 → ALC-323 intacts, `h-screen overflow-hidden` préservé, aucun commit. |
-| ALC-323 | UI / Beatgrid | **Priorité 4 : cohérence des chapitres du Rouleau et fin de séquence propre** : (1) **Chapitres normalisés** (`src/lib/audio/stemMix.ts`) — `normalizeArrangementChapters(chapters, {measureSec, minMeasures, firstDownbeatSeconds})` : tri chronologique, fusion des **doublons stricts**, suppression des **micro-chapitres** (< `ARRANGEMENT_CHAPTER_MIN_MEASURES` = 1 mesure), suppression des chapitres **entièrement contenus dans un chapitre de même nature** (doublon parasite), **libellé toujours re-dérivé** du libellé canonique (`ARRANGEMENT_CHAPTER_LABELS`), bornes en mesures recalculées ; les chapitres ne sont **jamais découpés** (une respiration est *nichée* par nature dans la section chantée, un Final peut chevaucher la fin d'un refrain). `buildArrangementChapters` renvoie désormais sa liste **normalisée** (un seul endroit porte l'ordre et l'unicité) ; entrées `null` / `[]` / bornes `NaN` ou inversées → ignorées, jamais d'exception. (2) **Rouleau** (`ArrangementRoll.svelte`) — les chapitres de la partition IA sont **dédoublonnés par mesure** avant le calcul des bornes : une timeline bavarde avec deux entrées sur la même mesure produisait `endBar = bar − 1` (durée négative = bloc aberrant, deux blocs superposés) ; filtre final `endBar >= bar`. La ligne **STRUCTURE** est bornée à **6 repères** choisis par importance (Intro, Entrée Voix, Respiration Instru, Refrain, Final — le Final restant toujours visible) avec un compteur **`+N`** discret (`tabular-nums`, bordure pointillée) — elle ne peut plus comprimer la phrase de conduite ni faire déborder le Rouleau (`h-screen overflow-hidden` préservé, **aucune hauteur ajoutée**). (3) **Fin de séquence propre** (`mixer.svelte.ts`) — nouvelle méthode **unique** `releaseSequenceModulations()` : arrête le ducking OST, le découpage de phrases et le fondeur de respiration (qui relâche ducking contextuel, compléments et overrides DJ), remet `_lastBreathIn`, `contextualDuckActive`, `contextualDuckWindows`, `_stemModifiers`, `_djStemOverride` et `ostChapters` à l'état de fin de séquence, restaure le **dosage nominal** de la réverbération partagée et relâche le Vocal Pocket sur les deux platines. Appelée par `stopDeck(id)` dès qu'aucune platine ne joue plus (**arrêt net = fin de séquence**) **et** par `stopArrangementScore()` : plus aucun `other` adouci, aucun complément ouvert, aucune réverbération écourtée, aucune structure affichée. (4) **Source unique** — l'état canonique est la fonction **pure** `sequenceTeardownReset({reverbWet})` (tout relâché, réverbération au nominal, plancher jamais 0) : le store l'applique, les tests la vérifient. (5) **Tests** — nouveau `tests/sequenceTeardown.test.ts` (2 cas : chapitres — ordre croissant, doublons stricts/parasites éliminés, micro-chapitres supprimés, respiration nichée **conservée**, bornes jamais inversées, entrées `NaN` ignorées, plan réel inchangé et idempotent, ≤ 6 repères de structure ; fin de séquence — état canonique complet, mix nominal retrouvé pour chaque stem après nettoyage, mutes de preset respectés, réverbération restaurée, idempotence). Validations : `npm run check` **0 erreur / 0 warning**, `node --test` **273/273**, JSON valides, **zéro modification Rust**, ALC-312 → ALC-322 intacts, `h-screen overflow-hidden` préservé, aucun commit. |
-| ALC-322 | UI / Beatgrid | **Priorité 3 (suite) : jeu croisé des stems A/B, compléments de respiration et réverbération adaptative** : (1) **Loi générale de gain** (`src/lib/audio/stemMix.ts`) — `modifiedStemGain(stem, muted, volume, mod, {djOverride})` remplace/généralise la loi d'ALC-321 (`contextualStemGain` y délègue) ; `StemGainModifier { factor?, openGain? }` : le `factor` (0,01…1) ne s'applique **qu'au stem `other`** — drums/bass/voix gardent leur gain, le conflit de ducking est spectral et non rythmique — et `openGain` **force** le gain d'un stem pendant une fenêtre même s'il est muet par un **preset** (acapella → `other` muet, riff prêté). (2) **Le DJ prime** — `djOverride` neutralise toute ouverture forcée : un stem que l'utilisateur vient de couper n'est **jamais** rouvert par l'automate (`toggleStemMute` marque l'override et relâche le complément en cours). (3) **Jeu croisé des platines** — `computeRespirationComplements(respirationWindows)` : pendant chaque respiration instrumentale la platine **vocale** prête son stem `other` au gain `RESPIRATION_COMPLEMENT_GAIN = 0,35` puis le referme à la sortie ; respirations < `RESPIRATION_COMPLEMENT_MIN_SECONDS` (2 s) écartées, bornes/gains bornés, `respirationComplementAt(complements, t)` pour l'instant actif — la voix se tait, un élément mélodique prend le relais, la voix revient (aucun trou instrumental sec). (4) **Store** (`mixer.svelte.ts`) — `_stemModifiers` (par platine et par stem) + `_djStemOverride` remplacent le simple facteur d'ALC-321 ; `applyStemMutes` applique la loi générale (toujours **un seul écrivain de gains**) ; `setStemComplement(id, stem, gain|null, rampMs)` **idempotent** (ouverture et fermeture) ; `releaseContextualDuck()` libère facteurs, compléments, overrides DJ et la liste des respirations ; la boucle du fondeur de respiration ouvre/ferme le complément vocal via `respirationComplementAt`. (5) **Shared Glue Reverb adaptative** (`player.ts`) — `reverbWetForTrack({baseWet, midCongestionScore, vocalActivityRatio})` réduit le `wet` proportionnellement à l'encombrement médium et à la densité vocale (`GLUE_REVERB_DENSITY_TRIM = 0,4`), avec **plancher** `min(base, GLUE_REVERB_MIN_WET)` (jamais d'asséchement ni d'augmentation d'un dosage volontairement sec) et **plafond** `GLUE_REVERB_WET_CEILING` (0,3, miroir de `GLUE_REVERB_MAX_WET`) ; appliqué aux deux platines au lancement du mashup (trace `reverb wet`) et **restauré** au nominal dans `stopOstBreathingFader` ; nouveau lecteur `Player.glueReverbWet()` — attention `this.wetGain` est le nœud wet du **RACK FX**, la lecture passe par `bus.wet` du bus partagé. (6) **Tests** — nouveau `tests/crossDeckStems.test.ts` (4 cas : compléments de respiration et loi croisée avec DJ prioritaire ; ducking contextuel — activation sous voix, retour nominal, drums/bass/voix préservés, mutes manuels respectés, facteur borné ; dosage de reverb monotone avec plancher/plafond et jamais d'augmentation ; `Player` avec `AudioContext` mocké — `getStemMediaState()` cohérent à chaque ouverture/fermeture (aucun stem audible ne reste muet, fondu long vs extinction nette), dosage `wet` appliqué/borné/restauré). Validations : `npm run check` **0 erreur / 0 warning**, `node --test` **270/270**, JSON valides, **zéro modification Rust**, ALC-312 → ALC-321 intacts, `h-screen overflow-hidden` préservé, aucun commit. |
-| ALC-321 | UI / Beatgrid | **Priorité 3 : fluidité des transitions, ducking contextuel sur modulations et équilibre vocal/instrumental** : (1) **Fenêtres critiques pures** (`src/lib/audio/stemMix.ts`) — `computeContextualDuckWindows` : **modulation** = clé locale du segment **dissonante** avec la clé principale (via `relationFrom`/`isDissonant` d'ALC-143, écart ≥ 3 quintes hors relatif — aucune formule dupliquée) et/ou **densité** = `rmsMid` ≥ `CONTEXTUAL_DUCK_MID_RATIO` (1,35) × la **médiane** robuste du morceau ; fenêtres contiguës **fusionnées**, fenêtres < `CONTEXTUAL_DUCK_MIN_SECONDS` (1 s) écartées, aucun segment ⇒ aucune fenêtre. (2) **Gain contextuel** — `contextualOtherGain(fenêtre, voixActive)` : voix inactive ⇒ 1, sinon `CONTEXTUAL_DUCK_TARGET_GAIN = 0,30` borné `[0,01 ; 1]` (**jamais une coupure**) ; `contextualDuckWindowAt(windows, t)` ; `CONTEXTUAL_DUCK_RAMP_MS = 120` (plage 90–140 ms). (3) **Loi de gain pure** — `contextualStemGain(stem, muted, volume, duckGain)` = `(mute ? 0 : volume) × facteur`, facteur appliqué **au seul stem `other`** : drums/bass gardent leur groove, un stem coupé par le DJ reste coupé net. (4) **Store** (`mixer.svelte.ts`) — `contextualDuckWindows` / `contextualDuckActive` + registre `_contextualDuckGain` par platine ; `applyStemMutes` intègre le facteur via la loi pure (un seul écrivain de gains) ; `setContextualDuck(id, gain, rampMs)` **idempotent** ; `releaseContextualDuck()` appelé par `stopOstBreathingFader` (le mix ne reste jamais adouci). (5) **Application en lecture** — la boucle de `startOstBreathingFader(..., duckWindows)` n'applique le ducking que si la voix est **réellement audible** (gate ENTRÉE VOIX ouvert **et** `vocals` non muté) ; hors fenêtre ou voix coupée → retour nominal en 120 ms. (6) **Vocal Pocket combiné** (`player.ts`) — `vocalPocketDepthDb(duck)` : −3,5 dB nominal → **−2 dB** sous ducking (deux atténuations empilées dans les mêmes médiums creuseraient le mix) ; `setVocalPocket(active, depthDb)` borne la profondeur `[−6 ; −0,5]` dB et **ne reprogramme rien** si état et profondeur sont inchangés (boucle 60 fps) ; `VOCAL_POCKET_DB = VOCAL_POCKET_DB_BASE` (source unique module pur) ; pocket active en lecture **mashup** en plus de la partition IA, lecture simple d'une piste intacte. (7) **Cohérence média** — `setStemVolume`/`setStemGainSmooth` appellent toujours `syncStemMediaState` : stem **adouci mais audible jamais muet**, extinction fondue retenant le mute pendant la rampe, extinction nette (`rampMs 0`) muette immédiatement (non-régression ALC-249-1/ALC-320). (8) **Tests** — nouveau `tests/contextualDuck.test.ts` (2 cas : fenêtre modulante `3B` vs `8A` + pic médium, retour nominal dès l'arrêt de la fenêtre/voix, loi drums/bass intacte, fusion, fenêtres courtes, entrées dégénérées ; `Player` avec `AudioContext` mocké : ducking doux de `other` sans toucher vocals/drums/bass, `getStemMediaState()` cohérent, profondeurs −3,5/−2 dB et bornes, idempotence, transitions de chapitres). Validations : `npm run check` **0 erreur / 0 warning**, `node --test` **266/266** (somme par fichier = total), JSON valides, **zéro modification Rust**, ALC-312 → ALC-320 intacts, `h-screen overflow-hidden` préservé, aucun commit. |
-| ALC-320 | UI / Beatgrid | **Priorité 2 : entrée vocale plus précoce et respiration structurelle de la partition** : (1) **Plafond d'entrée en MESURES** (`src/lib/audio/stemMix.ts`) — `OST_ENTRY_MAX_MEASURES = 8` : l'entrée de la voix est bornée à 8 mesures après le downbeat percussif de A (~16 s à 120 BPM) via `kOstMeasures`/`kOstBlocks` ; ALC-253-2 appliquait `min(8, …)` à un compteur de **blocs de 4 mesures** (8 blocs = **32 mesures ≈ 64 s**), cause directe des attentes de 30–45 s sur l'intro ; quantification conservée sur les blocs de 4 mesures (≤ 2 blocs) et plan enrichi de `entryDelayMeasures`. (2) **Première phrase chantée significative** — `extractVocalStanzas` (phrase ≥ `VOCAL_PHRASE_MIN_SECONDS = 1.2` s ou une demi-mesure) prime sur le repère d'enveloppe quand elle démarre plus tôt : l'intro **non chantée** du stem vocal est sautée au lieu d'être rejouée par-dessus l'OST ; `vocalPhraseSeconds` exposé, repli sur le repère fourni si aucune phrase n'est détectable. (3) **Chapitres musicaux lisibles** — nouveau `buildArrangementChapters` + `ARRANGEMENT_CHAPTER_LABELS` (`ArrangementChapter` : `id`, `kind`, `label`, bornes en secondes **et** en mesures ancrées sur le downbeat, `instrumental`), tri chronologique, bruit de quantification < ½ mesure écarté. (4) **Respiration instrumentale garantie** — fenêtres détectées reprises telles quelles (jamais dupliquées) ; chant > `VOCAL_CONTINUOUS_MAX_MEASURES = 32` mesures sans respiration → fenêtre de `RESPIRATION_MIN_MEASURES = 4` mesures synthétisée au milieu du bloc chanté (quantifiée aux mesures, aucune sur chant court) ; la **même** fonction `effectiveRespirationWindows` (pure, source unique) alimente la partition **et** le fondeur de gain — `ContinuousOstMashupPlan.respirationWindows` est passé à `startOstBreathingFader` (des fenêtres seulement détectées laissaient la respiration garantie **affichée mais jamais jouée**) et `chorusEndSeconds` est transmis à l'identique des deux appels. **Fondu réel** — `setStemVolume(..., 0, rampMs ≥ 100)` (respiration 180 ms) n'est plus court-circuité par le mute immédiat de l'`<audio>` : échéance `stemMuteNotBefore` + mute appliqué par le ticker 200 ms quand la rampe est retombée, rampes < 100 ms (gate 60, anti-clic de seek 15/30, saut de pont 40 suivi d'un seek) gardant le mute instantané ; réouverture après respiration à 180 ms (première ouverture d'ENTRÉE VOIX seule à 60 ms). (5) **Store & Rouleau** — `ostChapters = $state<ArrangementChapter[]>([])` alimenté dans `launchAutoVocalSyncOst` et remis à zéro avec le plan (4 sites) ; `ArrangementRoll.svelte` affiche une ligne **STRUCTURE** (chips `M<bar> <libellé>`, `data-kind` coloré or/émeraude/bleu/laiton/gris, infobulle = bornes de mesures + secondes + « voix coupée », `tabular-nums`/`whitespace-nowrap`, masquée sous `lg`, aucune hauteur ajoutée). (6) **Aucune coupure sèche** — la structure est une *lecture* du plan : fondeur de respiration (fondu 180 ms out/in, gate 60 ms) et rampes douces de stems d'ALC-312 (`setStemGainSmooth`, 90 ms) restent les seuls chemins de gain (ni seek ni re-coupe). (7) **Tests** — nouveau `tests/vocalEntryRespiration.test.ts` (4 cas : plafond 8 mesures + quantification en blocs + cas immédiat ; phrase précoce vs repère tardif de 40 s + repli ; chapitres lisibles + respiration garantie sur chant long + aucune sur chant court + fenêtres détectées reprises sans doublon ; respiration garantie **présente dans `respirationWindows`** — bornes 92 s → 100 s à 120 BPM — et affichée une seule fois), `tests/stemsStop.test.ts` (+1 : `<audio>` `!muted` pendant le fondu 180 ms, mute instantané conservé à 30 ms) et test ALC-253-4 corrigé (assertion « ≤ 8 mesures » qui valait en réalité 32 mesures → plafond en mesures + `entryDelayMeasures`). Validations : `npm run check` **0 erreur / 0 warning**, `node --test` **266/266**, JSON valides, `cargo check` inchangé (**zéro modification Rust**), ALC-312 → ALC-319 intacts, `h-screen overflow-hidden` préservé, aucun commit. |
-| ALC-319 | UI / Beatgrid | **Priorité 1 : finalisation câblage stems.rs, cohérence BPM/Downbeat et non-régression** : (1) **Câblage vérifié** — `src-tauri/src/stems.rs::ensure_stems_meta` monte `audio::analyze_stems_telemetry`, qui mesure le tempo par `bpm_from_stems(&drums, &bass)` et le downbeat par `first_downbeat_seconds_f(&drums, sr)` ; `run_separation` et `stems_meta_for_source` propagent la référence BPM ; aucun appel manquant. (2) **Cohérence du cache** — nouveau helper **pur** `stems_meta_bpm_is_coherent(cached, reference_bpm)` : tolérance élargie à **±12 %** de la référence **et de ses octaves binaires (×2 / ÷2)** (un cache au double ou à la moitié est la même grille à l'octave près → plus de recalcul inutile) ; les rapports **non binaires** restent refusés (×1,25 = « 163,4 vs 130,3 » cache v1, ×0,80, ×1,33, ×4/3), ainsi qu'un bpm absent / nul / `NaN`. (3) **Cache v2 durci** — le downbeat doit être **présent ET strictement positif** : quatre chemins explicites (cohérent + downbeat OK → lecture seule ; cohérent + downbeat manquant/nul → purge + recalcul complet ; bpm biaisé + downbeat OK → écrasement léger du seul `bpm`, ALC-243-2 conservé ; bpm biaisé **et** downbeat manquant/nul → **recalcul complet**, alors qu'avant le `bpm` était corrigé en laissant le downbeat absent). (4) **Décision TypeScript unique** — `resolveStemsTelemetryBpm(telemetryBpm, knownBpm) -> { bpm, recompute }` (`src/lib/audio/stemMix.ts`, **pure**) porte désormais la règle de `applyStemsTelemetry` (le store l'appelle, plus de garde inline dupliquée) : un cache biaisé ~1,25 / ~0,80 n'est **jamais** appliqué — il déclenche au plus une purge + recalcul dont le résultat repasse par la même règle ; les octaves binaires (±8 %) s'appliquent telles quelles. (5) **Source du downbeat vérifiée** — `firstDownbeatSeconds` vient uniquement de la télémétrie stems (`analyze_track` ne le fournit pas) ; ses trois consommateurs (Aligner Tempo & Phase, `◄ -1 tps` / `+1 tps ►`, `launchArrangementScore`) passent par `firstBeatSecOf` / `alignPhaseOnDownbeat`. (6) **Non-régression** — 2 tests Rust (`tests_alc319_meta` : cohérence du cache avec octaves acceptées et ratios non binaires refusés, entrées dégénérées ; `ensure_stems_meta` sur cache **empoisonné** 150,0 BPM pour un morceau à 120,0 et sans downbeat → réécrit dans la fenêtre 68–148 avec `first_downbeat_seconds` ≈ 0,080 s malgré 80 ms de silence d'encodage, **idempotent** au second passage — octets identiques —, recalcul forcé si le downbeat est remis à 0,0) et 3 tests Node (`tests/stemsTelemetryChain.test.ts` : cache biaisé rejeté et jamais appliqué puis tempo recalculé appliqué, octaves binaires sans recalcul, absence de référence non bloquante ; chaîne réelle `applyStemsTelemetry` → `alignTempoAndPhase` → `nudgeDeckBPhaseBeats` avec deux downbeats distincts 0,080 s / 0,320 s, Temps 1 de B sur un temps entier de sa grille, nudge ±1 temps au tempo **validé**, phase conservée, bornage `[0 ; durée]`). Validations : `cargo check` **0 erreur / 0 warning**, `cargo test --lib -- --test-threads=1` **149/149**, `npm run check` **0 erreur / 0 warning**, `node --test` **258/258**, JSON valides, ALC-303 → ALC-318 intacts, `h-screen overflow-hidden` préservé, aucun commit. |
-| ALC-318 | UI / Beatgrid | **Rhythm & DSP : BPM anti-harmoniques, ancrage downbeat réel et Beat Nudge ±1 temps** : (1) `src-tauri/src/audio.rs` — `autocorr_overlap(s, lag)` (**normalisation par `N − lag`**, version interpolée `interp_autocorr_overlap`) ; `metric_score(onset, bpm, hop_s)` = TPS + rééchantillonnages métriques **×0,5** et **×0,33** − harmoniques **×2** / **×1,5**, prior gaussien recentré **108–112 BPM** (centre 110, σ 22), fenêtre **68–148 BPM** (`FUNDAMENTAL_LO_BPM`/`HI`) ; `resolve_metric_octave(bpm, score)` **conservateur** (candidat dans la fenêtre inchangé ; repli des seuls candidats hors fenêtre : ÷2, ×2/3, ÷3 au-dessus, ×2, ×1,5, ×3 en dessous) appliqué en dernier étage d'`analyze_bpm` ; `bpm_from_stems(drums, bass)` (**calibration sur le bas du spectre**, kick < 120 Hz + ligne de basse) utilisé par la télémétrie `stems_meta.json` (garde `refine_drums_bpm` ±10 % conservée) ; `first_downbeat_seconds_f` = **premier transitoire percussif significatif** (trame ≥ 1,5 × seuil, sinon paire consécutive) **affiné à 5 ms** → downbeat réel après 80 ms de silence d'encodage (0,080 s et non 0,500 s). (2) `src/lib/utils/arrangementPhase.ts` — `alignPhaseOnDownbeat({positionA, firstBeatA, firstBeatB, beatSecB})` (origine = **downbeat réel** de chaque platine, `beats = round((posA − firstBeatA)/beatSecB)`) et `nudgePhaseSeconds(position, beats, beatSec, duration)` (pur, borné `[0, durée]`). (3) `src/lib/stores/mixer.svelte.ts` — `alignTempoAndPhase()` ancre B sur le downbeat réel avec `seek()` du Player B (branche hors Auto-Mashup) ; nouveau `nudgeDeckBPhaseBeats(beats)` (tempo maître en partition, sinon tempo effectif de B ; seek échantillon-près, transport conservé, trace `[ARR-LAUNCH]`). (4) `src/lib/components/BeatgridView.svelte` — deux touches compactes **`◄ -1 tps`** / **`+1 tps ►`** dans l'**Étape 1 · Rythme** (désactivées si la Platine B n'est pas chargée, `reason` associée). (5) **8 tests Rust** — repli ×2 (83,5 depuis 167), repli ×1,5 (113,0 depuis 169,5), repli vers le haut (40 → 80), candidat dans la fenêtre inchangé + entrées dégénérées (`NaN`, `0`, score nul), refus hors fenêtre, invariant `autocorr_overlap` (valeur indépendante du lag), fumée `bpm_of_mono` bornée, downbeat après 80 ms de silence, calibration par stems bornée/non-NaN — et **1 test Node** (`tests/arrangementPhase.test.ts`) : origine = downbeat réel (jamais 0,000 s), alignement sur la grille de B à moins d'un demi-temps, nudge ±1 temps exact et borné conservant la phase, entrées dégénérées. Validations : `cargo check` **0 erreur / 0 warning**, `cargo test --lib -- --test-threads=1` **145/145**, `npm run check` **0 erreur / 0 warning**, `node --test` **254/254**, JSON valides, ALC-303 → ALC-317 intacts, `h-screen overflow-hidden` préservé, aucun commit. |
-| ALC-317 | UI / Beatgrid | **Beatgrid & Audio : traçage du clic Écouter la partition et déblocage du déclenchement** : (1) Nouveau module pur `src/lib/utils/arrangementTrace.ts` — `ARRANGEMENT_TRACE_LIMIT = 12`, préfixes `[ARR-LAUNCH]` / `[ARR-LAUNCH-ERR]`, `ARRANGEMENT_TRACE_STEPS`, `arrangementTraceStamp` (`hh:mm:ss.mmm`), `arrangementTraceLine(step, detail)` (une ligne, 300 car. max), `pushArrangementTrace(current, line, limit)` (plus récente en tête, sans doublon), `arrangementTraceSummary` (infobulle), `arrangementTraceErrorLine`, `arrangementTraceLog(line, isError)` (jamais bloquant). (2) `src/lib/stores/mixer.svelte.ts` — anneau réactif `arrangementTrace` + `traceArrangement(step, detail, isError)` (anneau **et** console) ; trace posée **dans le handler du bouton** (un anneau vide après un clic = le DOM n'a pas déclenché le handler), à l'entrée de `toggleArrangementPlayback()` (partition/`starting`/`playing`), à l'annulation, à l'entrée de `launchArrangementScore()` (partitions, platines, statuts de stems), sur **les 11 points de sortie** renseignant `arrangementError`, puis `launch:lecture` et `launch:OK` ; `registerPlayer` branche la trace moteur via `wirePlayerTrace` (les platines créent leur `Player` dans `DeckA/DeckB.svelte` — sans ce branchement les traces restaient en console, donc invisibles en Tauri). (3) `src/lib/audio/player.ts` — canal `onTrace` + `trace()` : `play()` trace le chemin choisi (STEMS / mono / abandon sur génération annulée), journalise le refus « mode stems actif mais aucun stem décodé » **avant** de lever et l'échec de `audio.play()` ; `playStems()` trace entrée (offset, buffers n/4, verrou), abandon, refus « aucun stem démarré » et succès (stems démarrés, offset, rate). (4) `src/lib/components/BeatgridView.svelte` — le handler de `▶ Écouter la partition` / `Arrêter` / `Démarrage…` appelle `traceArrangement` avant `toggleArrangementPlayback()` ; le bandeau unifié affiche la dernière trace (chip `data-testid="arrangement-trace"`, tronquée, infobulle = anneau complet) à côté du chip d'erreur `role="alert"`. (5) Test ajouté à `tests/arrangementLaunchGuards.test.ts` (**2 cas** au total) : toutes les étapes de `ARRANGEMENT_TRACE_STEPS` produisent une ligne horodatée d'une seule ligne, anneau borné à 12 sans doublon, échec de `play()` → motif nommé + trace `[ARR-LAUNCH-ERR]` en tête + `starting`/`playing` libérés, annulation tracée, `arrangementTraceLog` sans exception. Validations : `npm run check` **0 erreur / 0 warning**, `node --test` **253/253**, JSON valides, ALC-303 → ALC-316 intacts, `h-screen overflow-hidden` préservé, **zéro modification Rust**, aucun commit. |
-| ALC-316 | UI / Beatgrid | **Beatgrid & Audio : élimination des retours silencieux au lancement de la partition** : (1) `src/lib/stores/mixer.svelte.ts` — **tout le corps** de `launchArrangementScore` passe sous `try/catch/finally` (les pré-conditions, `stopArrangementScore()`, la pose du jeton `_arrLaunchGen` et `taskProgressStore.startTask()` vivaient **avant** le `try` : une exception y produisait un rejet non capturé, sans message ni démarrage) ; `startingArrangement` posé en première instruction et relâché par le `finally` ; boutons/états inchangés. (2) Stems des **deux** platines montés/re-montés (`ensureStemsLoaded`, `disposeStems` si partiels) **avant** le verdict `isPlaybackReady()`, avec un motif **nommé par platine** (`arrangementStemsMissingMessage`, `arrangementEngineMissingMessage`) et une **annulation elle-même nommée** (`ARRANGEMENT_LAUNCH_CANCELLED`) : plus aucun `return` muet. (3) `src/lib/utils/arrangementLaunch.ts` — `ARRANGEMENT_LAUNCH_CANCELLED`, `arrangementStemsMissingMessage(deck)`, `arrangementEngineMissingMessage(deck)`, `sanitizeArrangementPosition(v)` (`NaN`/`Infinity`/négatif/type inattendu → `0`). (4) Offsets de départ assainis (A et B) avec `console.warn` si l'assainissement a modifié la valeur (tempos très éloignés, 107.3 vs 165.0 BPM normalisé). (5) `src/lib/audio/player.ts` — `playStems()` **lève** « aucun stem démarré (deck X) — buffers absents ou indécodables » au lieu de laisser `stemPlaying = false` (la position retombait alors sur l'élément `<audio>` immobile : compteurs et Rouleau figés à `00:00` sans erreur) ; l'entrée différée de B (`entryBar`) surveille son `play()` (`.catch` → `arrangementError` + arrêt) au lieu d'un rejet non capturé. (6) `src/lib/components/BeatgridView.svelte` — `arrangementError` affiché dans le **bandeau d'action unifié** au-dessus du Rouleau (chip rouge `role="alert"`, `title` complet, `data-testid="banner-arrangement-error"`), en plus du chip du pupitre : le message ne peut plus être caché par l'onglet actif. (7) Nouveau `tests/arrangementLaunchGuards.test.ts` (**1 cas**, `Player` avec `AudioContext` mocké) : mode stems actif sans buffer → `play()` rejette ; `playStems()` sans buffer → rejette avec le nom de la platine ; motifs nommés ; contrat de sortie `arrangementLaunchSettled` toujours relâché ; pré-conditions produisant toujours un message ; `sanitizeArrangementPosition` (`NaN`, ±`Infinity`, négatif, chaîne, `undefined` → 0 ; position valide inchangée). Validations : `npm run check` **0 erreur / 0 warning**, `node --test` **252/252**, JSON valides, ALC-303 → ALC-315 intacts, `h-screen overflow-hidden` préservé, **zéro modification Rust**, aucun commit. |
-| ALC-315 | UI / Beatgrid | **Beatgrid & Audio : déblocage état EN COURS sur Écouter la partition et promotion en bouton Hero** : (1) `src/lib/stores/mixer.svelte.ts` — nouveau champ réactif `startingArrangement`, posé au démarrage et **toujours relâché** par le `finally` de `launchArrangementScore` via le contrat pur `arrangementLaunchSettled(playing)` (`starting: false` en succès **comme** en échec) ; jeton privé `_arrLaunchGen` (incrémenté au démarrage **et** par `stopArrangementScore`) vérifié après chaque `await` (annulation entre-temps = sortie immédiate) ; `withTimeout(..., 'montage des stems de la platine X' | 'reprise des AudioContext (A et B)', 8000)` sur les deux préparations lentes ; contrôle `Player.isPlaybackReady()` (« Platine X sans source audio ») ; messages repointés sur `▶ Écouter la partition` ; nouveau `toggleArrangementPlayback()` (clic pendant `startingArrangement` **ou** `arrangementScorePlaying` → `stopArrangementScore()`, jamais ignoré). (2) `src/lib/utils/arrangementLaunch.ts` — `ARRANGEMENT_PREPARE_TIMEOUT_MS = 8000`, `arrangementPrepareTimeout(label, ms)` (« Préparation trop longue (8 s) : … »), `withTimeout(promise, label, ms)` (course promesse/garde-fou, timer toujours nettoyé), `arrangementLaunchSettled(playing)`, `ArrangementPlaybackState`, `arrangementClickAction({starting, playing}) → 'start' | 'cancel'`, `arrangementPlaybackLabel({starting, playing, hasScore})`. (3) `src/lib/audio/player.ts` — `isPlaybackReady(): boolean` (source alimentée + contexte non clos). (4) `src/lib/components/BeatgridView.svelte` — Étape 3 en deux colonnes : `✦ Re-générer IA` (`tier` secondaire dès qu'une partition existe, Hero sinon, chrono de génération conservé) et `▶ Écouter la partition` promu **`tier="hero"`** basculant en `Arrêter la partition` (pulsation, `aria-pressed`) et en `Démarrage…` (cliquable pour annuler) ; le bandeau `vz-arr-banner` **perd son gros bouton de lecture** (titre, badge source, section, compteur `M<n> / M<axe>`, 5 étoiles, `Sauver`, `✕` conservés) ; `arrLaunching` (Fil de Laiton) remplacé par l'état du store. (5) `src/lib/components/VzKey.svelte` — nouveau prop `title` (une touche en chargement reste cliquable et doit porter son infobulle d'annulation). (6) **2 tests ajoutés** à `tests/arrangementLaunch.test.ts` (4 au total) : (a) libération garantie de `startingArrangement`/`arrangementScorePlaying` (contrat `arrangementLaunchSettled` sur succès et échec, clic = annulation dans les 4 combinaisons d'état, libellés alignés sur l'état réel, garde-fou : passage normal sous le seuil puis rejet nommé à 20 ms) ; (b) octave BPM au démarrage (165.0 vs 107.3 → `effectiveSourceBpm` 82.5, ratio 1.3006, `clamped` faux, aucun `playedRatio` hors `[0.75 ; 1.35]` sur 5 paires de tempos, pitch toujours fini, écart natif 35 % signalé sans bloquer). Validations : `npm run check` **0 erreur / 0 warning**, `node --test` **251/251**, JSON valides, ALC-303 / ALC-304 / ALC-306 / ALC-307 / ALC-308 / ALC-309 / ALC-310 / ALC-311 / ALC-312 / ALC-313 / ALC-314 intacts, `h-screen overflow-hidden` et `tabular-nums`/`whitespace-nowrap` préservés, **zéro modification Rust**, aucun commit. |
-| ALC-314 | UI / Beatgrid | **UX Beatgrid : parcours mashup guidé en 3 étapes, tiroir outils avancés et Rouleau de Partition simplifié** : (1) `src/lib/components/BeatgridView.svelte` — les deux rangées denses `01 · Préparer & Lancer` / `02 · Mashup & Chef IA` deviennent un **parcours guidé** : *Étape 1 · Rythme* (`Aligner Tempo & Phase`, `▶ Lancer A + B`), *Étape 2 · Recette* (sélecteur en français clair `Musique A + Voix B` / `Voix A + Musique B` + style `Club` / `Cinéma / OST`, pastille `recommandée`/`choix manuel` avec `title` = motif HTDemucs), *Étape 3 · Mashup IA* (unique bouton doré Hero **`✦ Créer le Mashup IA`**, glyphe `progress_activity` + chrono pendant la génération). (2) Tiroir **`⚙ Outils avancés`** fermé par défaut (`arrAdvOpen`, `aria-expanded`/`aria-controls`, animation `vz-advanced-in` 160 ms, `max-height: 118px` + `overflow-y: auto`, fermeture par **Échap** via `<svelte:window onkeydown={onWindowKeydown}>`) regroupant Auto Voix, Inst → Voix, Relais vocal, Auto-Mashup 1‑Clic (pipeline complet, désormais **secondaire** — un seul Hero respecté), Annuler/Sauvegarder Duo, Coller Partition (zone JSON comprise) et la configuration prompt & modèle IA. (3) **Bandeau d'action unifié** (`vz-arr-banner`, 30 px) au-dessus du Rouleau, fusion de l'ex barre d'état Chef IA et de l'en-tête du Rouleau : titre, badge source unique (`DEEPSEEK V4.1` / `MODE HORS-LIGNE` + `repli : …`), section courante, compteur `M<n> / M<axe>` (`data-testid="roll-counter"`), bouton `▶ Écouter la partition` ↔ `Arrêter` pulsant (`vz-arr-pulse`, `aria-pressed`) avec état `En cours…` adossé à `taskProgressStore.activeTasks`, 5 étoiles de notation, `Sauver`, effacement `✕` ; le Rouleau ne duplique plus ni badge ni compteur. (4) `src/lib/components/ArrangementRoll.svelte` — nouveaux dérivés `lineA`/`lineB` par chapitre (**plus aucun sigle** `V`/`B`/`Bs`/`I`), rendu en deux lignes de rôle (émeraude A / bleu B, `vz-roll-line`), infobulle réutilisant ces lignes, sous-en-tête **permanent** `vz-roll-now` (`Maintenant : … • À M<n> : …`) sans survol, suppression de l'en-tête dupliqué et des pastilles (`vz-roll-pills`/`vz-pill`/`vz-ramp`) ; `min-h-[150px]` conservé (rubans ≥ 110 px, Crossfader Master sans défilement), `h-screen overflow-hidden` préservé. (5) Nouveau module pur `src/lib/utils/rollDisplay.ts` — `STEM_LABELS`, `formatDeckStemsSummary(stems, {deck, filter, emptyLabel})`, `formatRollCommentary`, `beatSecOf`, `deckBarsOf`, `axisBarsForScore` (échelle partagée, `hasScore`) ; le Beatgrid l'utilise pour son compteur (`measureIndexForTime` importé de `$lib/utils/beatgrid`) afin qu'un **seul** `M<n> / M<axe>` soit affiché. (6) Nouveau `tests/rollDisplay.test.ts` (**3 cas**) : libellés humains (`['drums','bass','other']` → `Batterie + Basse + Instru`, `['vocals']` → `Voix`, `Voix B`, `Instru seule`, `Instru filtrée (LPF)`, `Silence`, stem inconnu ignoré) ; phrase de conduite (transition, dernière section, libellé manquant) ; échelle/compteur (panoramique sans partition, bornage par la plus courte platine, entrées dégénérées, tempo/octave de grille). Validations : `npm run check` **0 erreur / 0 warning**, `node --test` **249/249**, JSON valides, ALC-303 / ALC-304 / ALC-306 / ALC-307 / ALC-308 / ALC-309 / ALC-310 / ALC-311 / ALC-312 / ALC-313 intacts, **zéro modification Rust**, aucun commit. |
-| ALC-313 | UI / Beatgrid | **Beatgrid & Audio : démarrage garanti de `▶ EXÉCUTER`, normalisation octave BPM et remontée d'erreurs** : (1) `src/lib/stores/mixer.svelte.ts` — **pré-conditions** par le module pur `arrangementLaunchPrecheck` (`src/lib/utils/arrangementLaunch.ts`, motif exact « Chargez les deux platines A et B avant d'exécuter la partition. ») puis **arrêt propre** avec `arrangementError` ; après `prepareDeckPlayback`, contrôle des **buffers réellement montés** (`Player.hasStemsLoaded()`, sinon `setStemMode(false)` + `disposeStems()` + `ensureStemsLoaded(id)`, arrêt expliqué s'il manque encore un buffer) ; **reprise explicite** des deux `AudioContext` via `Player.resumeContext()` avec verdict (`running` exigé, sinon message « AudioContext B non repris (suspended) — recliquez sur ▶ EXÉCUTER ») ; **tempo borné** via `computeBoundedTempoRatio` (pitch posé sur `playedRatio`, `console.warn` si bornage, `arrangementWarning` publié) ; corps encadré d'un `try/catch/finally` : `arrangementLaunchFailure` (motif d'origine conservé, sinon `ARRANGEMENT_LAUNCH_GENERIC_ERROR`) + `stopArrangementScore()` (annulation rAF, Vocal Pocket relâché, filtres en bypass, `arrangementScorePlaying = false`), le `finally` refermant la tâche « executer-partition » ; nouveau champ réactif `arrangementWarning`. (2) `src/lib/audio/player.ts` — `resumeContext(): Promise<AudioContextState>` (public, reprise dans le geste + état réel) et `hasStemsLoaded(): boolean` (les 4 buffers présents). (3) `src/lib/utils/tempo.ts` — `TEMPO_NATIVE_WARN_PCT = 25`, `BoundedTempoRatio`, `computeBoundedTempoRatio(source, target, warnPct)` : normalisation d'octave (×2/÷2) puis `normalizePlaybackRate` (borne `[0.75 ; 1.35]`), `playedRatio`, `clamped`, `nativeDeltaPct` (référence = tempo le plus rapide) et `warning` (« Écart de tempo natif 35.2 % (165 → 107 BPM) : calage par octave, lecture à 1.297× »). (4) `src/lib/components/BeatgridView.svelte` — bouton primaire **bascule unique** `EXÉCUTER` → `EN COURS…` (`progress_activity` en rotation, `disabled` + `aria-busy`, état dérivé de `taskProgressStore.activeTasks`) → `ARRÊTER` pulsant (`aria-pressed`, `.vz-arr-pulse` + `@keyframes`, coupée par `prefers-reduced-motion`), bouton arrêt redondant supprimé ; `arrangementError` en bandeau rouge `role="alert"` (icône + `title`) et `arrangementWarning` en bandeau ambre non bloquant, tous deux refermables. (5) Nouveau `tests/arrangementLaunch.test.ts` (**2 cas**) : octave + bornage (165 vs 107 → 82.5 BPM / 1.297× / écart natif 35.2 % + avertissement ; 128 vs 126 sans avertissement ; 155 vs 230 → bornage dur 0.75 avec `clamped` ; BPM nul/NaN → ratio fini et borné) ; capture d'échec (3 combinaisons de pré-conditions, motif conservé pour une `Error`/chaîne non vide, repli générique sinon, `arrangementScorePlaying = false` + `cancelRaf` pour tout échec). Validations : `npm run check` **0 erreur / 0 warning**, `node --test` **246/246**, JSON valides, ALC-303 / ALC-304 / ALC-306 / ALC-307 / ALC-308 / ALC-309 / ALC-310 / ALC-311 / ALC-312 intacts, `h-screen overflow-hidden` préservé, **zéro modification Rust**, aucun commit. |
-| ALC-312 | UI / Beatgrid | **Audio : Shared Glue Reverb, Vocal Pocket dynamique et transitions douces de stems** : (1) `src/lib/audio/player.ts` — `synthesizeGlueImpulse(ctx, seconds)` : réponse impulsionnelle **stéréo synthétisée en mémoire** (1.4 s, bruit décorrélé par canal sous décroissance `pow(1 − i/len, 2.2)`, LCG déterministe, fondu d'attaque 15 ms) ; `sharedGlueReverb(ctx)` : bus **unique par contexte** (`WeakMap`, `hasGlueReverb`) `entrée → Convolver → wet → entrée du Bus Glue Master` (donc soudé par le compresseur master d'ALC-311), dosage `GLUE_REVERB_DEFAULT_WET` **0.10** (plafond `GLUE_REVERB_MAX_WET` 0.3) ; `releaseGlueReverb(ctx)` débranche et oublie le bus ; repli **inactif** si `createConvolver` absent (mocks/ancien moteur) — la lecture n'est jamais bloquée. (2) **Vocal Pocket** — `BiquadFilterNode` `peaking` (`VOCAL_POCKET_FREQ` 2000 Hz, `VOCAL_POCKET_Q` 1.2, 0 dB au repos, `VOCAL_POCKET_DB` −3.5) inséré dans la chaîne du stem `other` entre son peaking d'EQ et l'EQ de canal ; `setVocalPocket(active)` avec rampe `setTargetAtTime` 50 ms ; exposés `vocalPocketActive`, `vocalPocketGainDb()`, `hasVocalPocket()` ; send par platine (`GLUE_REVERB_SEND_LEVEL` 0.35) branché au **premier `playStems` réel** (jamais au constructeur) et débranché par `detachGlueReverb()` dans `dispose()` ; `setGlueReverbWet(wet)` borné 0..0.3. (3) **Transitions douces** — `setStemGainSmooth(name, gain, rampMs = STEM_TRANSITION_RAMP_MS = 90)` par `cancelScheduledValues` + `setTargetAtTime`, le chemin **net** `setStemGain` restant réservé au premier échantillon du lancement, à `stop()` et à `pause()`. (4) `src/lib/stores/mixer.svelte.ts` — `applyStemMutes(id, rampMs = 15)` (net si `rampMs === 0`), `applyDeckArrangementMutes(id, stems, rampMs)`, `applyArrangementStems(state, rampMs)` ; `arrangementTick` passe `STEM_TRANSITION_RAMP_MS`, le lancement reste net ; nouveau `refreshVocalPocket()` (appelé par tout `applyStemMutes`) : pocket actif si `arrangementScorePlaying` **et** une voix non mutée sur A ou B — la lecture simple d'une piste n'est jamais altérée ; `stopArrangementScore()` relâche le pocket. (5) Nouveau `tests/glueReverb.test.ts` (**5 cas**) : IR stéréo déterministe (longueur, fondu, queue décroissante, canaux décorrélés), bus unique + chaînage + idempotence, nettoyage (`releaseGlueReverb` ×2), contexte sans `createConvolver` → inactif sans exception, Vocal Pocket (0 / −3.5 dB, relâche, filtre permanent) + rampe de stem 90 ms + send branché au premier play et débranché proprement. Validations : `npm run check` **0 erreur / 0 warning**, `node --test` **244/244**, JSON valides, ALC-303 / ALC-304 / ALC-306 / ALC-307 / ALC-308 / ALC-309 / ALC-310 / ALC-311 intacts, **zéro modification Rust**, aucun commit. |
-| ALC-311 | UI / Beatgrid | **Chef IA & Audio : alignement des pics d'énergie, tissage hybride `B.other` / Drum Swap et Bus Glue Master** : (1) `src-tauri/src/chef_llm.rs` — `first_vocal_bar(map)` (première mesure `vocals ≥ 25`, `VOCAL_ACTIVITY_THRESHOLD`) et `peak_bar(map)` (premier pic d'énergie majeur : moyenne `drums/bass/other ≥ 70`, `PEAK_ENERGY_THRESHOLD` ; priorité bloc fort **et chanté**, sinon bloc fort, sinon bloc le plus énergique, `0` si carte vide/muette), helper `instrumental_energy` ; `build_chef_prompt` injecte `firstVocalBarB`, `peakBarA`, `peakBarB` avec la consigne d'alignement (`peakBarB` sur `peakBarA` via `sourceStartBar`, `entryBar <= 17`). (2) `SYSTEM_PROMPT` **statique** (prompt caching) : **règle 8** accroche rapide et refrains alignés, **règle 9** tissage hybride (`B.other` + `filterB: hpf 280 Hz / 2 temps` si `harmonicAlert == "compatible"`), **règle 10** Drum Swap (`deckA: ["bass","other"]` + `deckB: ["drums","vocals","other"]`, HPF 250 Hz hors swap, **jamais** `drums` ni `bass` simultanés) ; directive « cinq champs calculés ». (3) **2 tests Rust** — `structural_markers_report_first_vocal_and_peaks`, `chef_prompt_injects_structural_markers_and_system_rules`. (4) `src/lib/utils/arrangementPhase.ts` + `src/lib/stores/mixer.svelte.ts` — `sourceStartBar` et `entryBar` **réellement appliqués** : `barB(s) = sourceStartBar + (s − 1)`, `startB = max(startBar, entryBar)`, `delayBSec` exposé et **entrée différée** de la platine B (`setTransport('B','paused')` + timer `_arrBEntryTimer` annulé par `stopArrangementScore`). (5) `src/lib/audio/player.ts` — `masterGlueBus(ctx)` : `DynamicsCompressorNode` (seuil −14, genou 12, ratio 2.0, attaque 0.015, relâchement 0.15) entre `analyser` et `ctx.destination`, **une fois par contexte** (`hasMasterGlue`), repli transparent si `createDynamicsCompressor` absent ou en échec ; *note d'architecture* : un `AudioContext` par platine (`STOP` = `suspend`), donc Bus Glue sur la sortie master de chacune, pas de bus de sommation unique (signalé, non simulé). (6) Tests Node — 3 cas d'offset dans `tests/arrangementPhase.test.ts` (`sourceStartBar > 1`, `entryBar > 1`, les deux combinés, avec `phaseDeltaSeconds == delayBSec` à tempo égal et grilles superposables), réécriture du cas « octaves de tempo » (alignement par multiples entiers de mesures) et nouveau `tests/masterGlue.test.ts` (compresseur unique + réglages exacts + chaînage + idempotence, contexte sans compresseur, compresseur défaillant). Validations : `cargo check` **0 erreur / 0 warning**, `cargo test --lib` **136/136**, `npm run check` **0 erreur / 0 warning**, `node --test` **239/239**, JSON valides, ALC-301 / ALC-303 / ALC-304 / ALC-306 / ALC-307 / ALC-308 / ALC-309 / ALC-310 intacts, `h-screen overflow-hidden` préservé, aucun commit. |
-| ALC-310 | UI / Beatgrid | **Chef IA OpenRouter : correction réponse sans contenu (extraction tolérante + retry sans `response_format`/`reasoning`)** : (1) `src-tauri/src/chef_llm.rs` — le payload `chef_request_body` porte `"reasoning": {"enabled": false}` (`CHEF_REASONING_ENABLED`, `max_tokens` 6000 conservé) au lieu de `effort: low` : le couple `response_format: json_object` + raisonnement actif faisait revenir un `200 OK` avec `content` **vide ou nul** ; nouveau `chef_request_body_plain` (PUR : `model`, `messages`, `temperature`, `max_tokens: 6000`, **sans** `response_format` ni `reasoning`) pour la relance. (2) Extraction **tolérante** — `extract_openrouter_text` : chaîne non vide, **tableau de blocs** `[{"type":"text","text":…}]` (concaténation des `text`), puis secours `message.reasoning` / `message.reasoning_content` via `json_object_with_timeline` (essaie chaque `{` jusqu'au dernier `}`, n'accepte qu'un objet portant **`timeline`** — brouillon sans partition ignoré) ; `extract_completion` conservé en alias (l'Oracle Créatif en profite). (3) **Relance unique** après un `200` sans contenu, puis diagnostic `eprintln!("[chef_llm] relance sans contenu exploitable — finish_reason=…, modèle=…, clés message=[…]")` via `message_keys_of_first_choice` (clés triées) et erreur `Réponse sans contenu exploitable (finish_reason=…)` portée par `fallbackReason` (`short_fallback_reason` : `finish_reason=length` → « Réponse tronquée (`max_tokens` atteint) », même libellé que le chemin nominal d'ALC-306) ; `log_truncation_once` signale aussi un contenu < 40 caractères avec les compteurs `usage`. (4) **3 tests Rust** — `extract_openrouter_text_handles_string_blocks_and_reasoning` (chaîne, blocs, `content: null` + JSON en `reasoning_content`, `content: ""` → `None`, brouillon sans `timeline`, JSON absent), `message_keys_and_fallback_reason_cover_the_empty_content_case`, `plain_body_drops_response_format_and_reasoning` ; le test du corps de requête (ALC-308) attend désormais `reasoning.enabled = false`. Validations : `cargo check` **0 erreur / 0 warning**, `cargo test --lib` **134/134**, JSON valides, ALC-301 / ALC-303 / ALC-304 / ALC-306 / ALC-307 / ALC-308 / ALC-309 intacts, aucun commit. |
-| ALC-309 | UI / Beatgrid | **Chef IA : normalisation automatique de `version='1.0'` et champs métadonnées sur la sortie DeepSeek V4.1** : (1) `src-tauri/src/chef_llm.rs` — `normalize_metadata(&mut Value, default_title)`, appelée dans `finalize_openrouter_payload` **avant** `validate_arrangement_value` : `version` forcé à `"1.0"` quand il est **absent**, `null`, vide, **numérique** (`1` / `1.0`) ou réduit à la chaîne `"1"` (une version explicitement différente, `"2.0"`, reste laissée à la validation donc refusée) ; `title` absent, nul ou vide remplacé par `default_score_title(a, b)` ; `action: "STEMS"` posé sur chaque repère de `timeline` qui n'en porte pas. (2) `default_score_title(a, b)` — `Mashup <clé A> × <clé B>` si les deux tonalités Camelot sont connues, sinon `Mashup <bpm A> × <bpm B> BPM` ; `compose_score` passe ce titre à `finalize_openrouter_payload(&raw, &default_score_title(a, b))` (signature élargie, appels de test mis à jour). (3) **1 test Rust** — `metadata_are_normalized_when_deepseek_omits_version` : sortie `{"archetype":"club-vocal","timeline":[…]}` **sans `version`** normalisée et **acceptée** (source `openrouter`, aucun repli), variantes `1.0`/`1`/`"1"` (version normalisée, titre fourni conservé), `null` + titre vide, titre absent, `"2.0"` toujours refusée, dérivation du titre par défaut. Côté frontend, `parseAndValidateArrangementScore` (`src/lib/audio/stemMix.ts`) exige `typeof version === 'string'` : la garantie est désormais Rust, **aucune modification TypeScript**. Validations : `cargo check` **0 erreur / 0 warning**, `cargo test --lib` **131/131**, JSON valides, ALC-301 / ALC-303 / ALC-304 / ALC-306 / ALC-307 / ALC-308 intacts, aucun commit. |
-| ALC-308 | UI / Beatgrid | **Chef IA OpenRouter : plafonnement `reasoning effort=low` et `max_tokens=6000` contre la troncature DeepSeek V4.1** : (1) `src-tauri/src/chef_llm.rs` — `chef_request_body` (fonction pure) porte désormais `"reasoning": {"effort": "low"}` (constante `CHEF_REASONING_EFFORT`) **et** `"max_tokens": 6000` (`CHEF_MAX_TOKENS` relevé de 3000) : le seul relèvement du plafond ne suffisait pas, une part du budget partant en raisonnement interne (`reasoning_tokens`) avant l'écriture du JSON sur les Extended Mix de 200+ mesures ; `temperature` (`CHEF_TEMPERATURE` = 0.3), `response_format: json_object` et le `SYSTEM_PROMPT` statique (prompt caching) sont inchangés. (2) Diagnostic — `completion_usage_summary(body)` (pure) compose `usage prompt=… completion=… reasoning=…` (`?` pour un compteur absent, chaîne vide sans `usage` ou hors JSON) et `generate_with_openrouter` le journalise via `eprintln!("[chef_llm] réponse tronquée (finish_reason=length) — …")` ; `fallbackReason` conserve le motif court « Réponse tronquée (`max_tokens` atteint) » pour l'interface. (3) Tests — `chef_request_body_carries_max_tokens_and_system_prompt` mis à jour (`max_tokens` 6000 + `reasoning.effort` low + constantes) et nouveau `completion_usage_summary_reports_truncation_counters` (compteurs réels, `?`, corps illisible). Validations : `cargo check` **0 erreur / 0 warning**, `cargo test --lib` **130/130**, JSON valides, ALC-301 / ALC-303 / ALC-304 / ALC-306 / ALC-307 intacts, aucun commit. |
-| ALC-307 | UI / Beatgrid | **Chef IA & Rouleau : blindage JSON DeepSeek V4.1 (response_format + strip think + serde default) et répartition complète du Rouleau** : (1) `src-tauri/src/chef_llm.rs` — `response_format: {"type":"json_object"}` **vérifié déjà présent** dans le corps de requête (`chef_request_body`) ; nouveau `strip_think_blocks` (balises composées à l'exécution) qui retire les blocs de raisonnement `think` (mono-ligne, multi-lignes, plusieurs blocs, bloc ouvert non refermé dont tout le reste est jeté) **avant** `extract_json_object`, qui isole ensuite la sous-chaîne du **premier `{` au dernier `}`** ; `normalize_timeline_bars` accepte un `bar` **entier ou flottant arrondi** (minimum 1) — le modèle renvoie parfois `1.0`, que `as_i64()` rejetait ; filtres `null` / chaîne vide ramenés à `{"type":"none"}` ; le score est manipulé en `serde_json::Value` sur tout le flux (aucune structure typée, donc `#[serde(default)]` sans objet — vérifié par grep). (2) `validate_arrangement_value(&Value) -> Result<(), String>` remplace le booléen muet : chaque refus porte sa **raison exacte** (version ≠ 1.0, `title` manquant, `timeline` absente/vide, filtres racine hors bornes, `bar` < 1 ou non entier, arc non croissant, stems inconnus) avec l'index du repère ; `finalize_openrouter_payload` renvoie `Result<Value, String>` et `compose_score` compose `fallbackReason = "JSON invalide (<detail>) : <120 caractères nettoyés>"` (+ `eprintln!("[chef_llm] sortie OpenRouter refusée ({detail}) — extrait : {extrait}")`), le motif de troncature `finish_reason == "length"` restant prioritaire. (3) Repli hors-ligne proportionnel — `target_mashup_bars(a, b)` (plus longue carte énergétique du duo, plancher 64) + `generic_arc_bars(span)` répartissent l'arc **7 chapitres** (intro, couplet 1, refrain 1, break, couplet 2, climax, outro, bornes multiples de 4 mesures) sur toute la portée au lieu de `M1..M41` ; `deckB.entryBar` suit le couplet 1 réel de l'arc ; les 8 arcs spécialisés restent inchangés. (4) `src/lib/components/ArrangementRoll.svelte` — `axisBars` borne l'axe horizontal en mode partition à `Math.max(lastBar + 16, Math.min(barsA, barsB))` plafonné à `maxBars` (`axis` = panoramique complète avant génération) ; `playX`, `frame`, `graduations`, `pct` et le compteur `M<n> / M<axe>` suivent cette échelle. **4 tests Rust** ajoutés (blocs `think`, tolérance `bar` flottant / champs absents / filtres nuls, détail exact des refus, répartition de l'arc sur 128 mesures). Validations : `cargo check` **0 erreur / 0 warning**, `cargo test --lib` **129/129**, `npm run check` **0 erreur / 0 warning**, `node --test` **233/233**, JSON valides, ALC-301 / ALC-303 / ALC-304 / ALC-306 intacts, aucun commit. |
-| ALC-306 | UI / Beatgrid | **Progression locale GÉNÉRER IA / Rouleau & hausse `max_tokens` anti-troncature JSON** : (1) `BeatgridView.svelte` — état `isGeneratingArrangement` + chrono (`genStartedAt`/`genNowMs`, `setInterval` d'1 s nettoyé en `finally` et au démontage) et libellé `GÉNÉRATION IA… mm:ss` par `formatElapsed` ; `VzKey.svelte` — prop **opt-in** `sweep` (indéterminé, défaut `false`), barre 3 px en **balayage CSS** (`@keyframes vz-progress-beam`, faisceau 35 %), **lueur 8 px**, rotation d'icône via `data-spin`, `prefers-reduced-motion` respecté ; (2) `ArrangementRoll.svelte` — prop `isGenerating`, bandeau `#120d0a`/80 + `blur(1px)` avec `ORCHESTRATION DEEPSEEK V4.1 EN COURS…` et balayage doré horizontal ; (3) `chef_llm.rs` — **aucun `max_tokens` n'était envoyé** (vérifié) : `CHEF_MAX_TOKENS: u32 = 3000` dans le corps de requête extrait en fonction pure `chef_request_body`, `generate_with_openrouter` renvoie `(contenu, finish_reason)`, `completion_finish_reason` + `fallbackReason = "Réponse tronquée (max_tokens atteint)"` sur `finish_reason == "length"`, `SYSTEM_PROMPT` statique complété (6–12 chapitres, `label` ≤ 40 caractères) ; **2 tests Rust** ajoutés. Validations : `cargo check` **0 erreur / 0 warning**, `cargo test --lib` **125/125**, `npm run check` **0 erreur / 0 warning**, `node --test` **233/233**, JSON valides, ALC-301 / ALC-303 / ALC-304 intacts. |
-| ALC-304 | UI / Système | **Barre de progression globale (Fil de Laiton) : audit, visibilité garantie et couverture GÉNÉRER IA / EXÉCUTER** : (1) audit du store existant — mutateurs qui **réassignent** `this.tasks`, `$derived` corrects (`activeTasks` / `primaryTask` / `count`), `syncMirror` en `untrack`, + **1 test d'immutabilité** (référence neuve à chaque appel, liste d'origine intacte) ; (2) `+page.svelte` — en-tête `relative z-40 overflow-visible`, `<GlobalTaskBar />` monté **juste après le bloc MOTEUR AUDIO** ; (3) `GlobalTaskBar.svelte` — Fil de Laiton **pleine largeur** (`height: 3px`, `bottom: 0`, `z-index: 40`) avec **lueur dorée 8 px** et liseré laiton, **faisceau indéterminé de 35 %** (`@keyframes`, 1,5 s), remplissage coloré par accent (or / émeraude Deck A / bleu Deck B), cartouche `h-7 px-2.5 text-xs tabular-nums whitespace-nowrap` à bordure laiton `#edbf7a/60` et fond `#201a17`, icône `progress_activity`, `42%` ou `00:0n` (1 tick/s), pastille `+{n}` avec `title` complet, monté seulement s'il y a une tâche ; (4) couverture des **6 opérations longues** — `chef-ia` (GÉNÉRER IA), `executer-partition` (Calage & Lancement, `try / finally`), `stems-A/B` (% réel par miroir), `mir-A/B`, `oracle-ia`, `import-dossier` (+ `export-stems-A/B`). Validations : `npm run check` **0 erreur / 0 warning**, `node --test` **233/233**, JSON valides, ALC-301 et ALC-303 intacts, zéro modification Rust. |
-| ALC-303 | UI / Beatgrid | **Chef IA & Rouleau : calage Temps 1, couverture complète de la partition, garde-fou harmonique et surbrillance active** : (1) **`utils/arrangementPhase.ts`** (module PUR testé) — `firstBeatSecOf(deck)` (ancrage `gridOffsetMs` prioritaire, sinon `firstDownbeatSeconds`, sinon 0, jamais NaN/négatif), `alignArrangementLaunch` (`posA = firstBeatA + (startBar−1)·barSecA`, `posB = firstBeatB + (startBar−1)·barSecA` → le **Temps 1 de B tombe exactement sur le Temps 1 de A** après le `play()` simultané, les deux platines lisant la même mesure du score), `phaseDeltaSeconds` (écart avec l'ancien placement sur le bar source de B), `nextBeatOneInstant`, `scoreBarAtPosition` ; `mixer.svelte.ts` — `launchArrangementScore` délègue ces positions au module pur, `_arrDownbeatA` restant la référence du bar 1 pour la boucle de suivi ; **4 tests** `tests/arrangementPhase.test.ts`. (2) **`src-tauri/src/chef_llm.rs`** — `parse_camelot`, `harmonic_alert` (compatible : même clé, ±1 quinte avec bouclage `12 ↔ 1`, relatif `A ↔ B` ; clash_risk : 2 quintes sans relatif ; clé illisible → compatible) et `total_bars_of` (dernière mesure des cartes énergétiques A/B) sont **nommés dans le payload user** (`totalBars=N`, `harmonicAlert="…"`) ; le `SYSTEM_PROMPT` statique gagne la **règle 6** (couverture ≥ 80 % de `totalBars`, break sur creux `vocals < 30`, outro dans les 8–16 dernières mesures) et la **règle 7** (anti-clash : `deckA: [drums, bass]` ou `filterA` lpf 850 Hz / 2 temps sous `B.vocals`) ; **3 tests Rust**. (3) **`ArrangementRoll.svelte`** — chapitre actif : bordure `#edbf7a` + fond doré translucide + lueur (`z-index: 2`) ; **bande graduée** `.vz-roll-ruler` (`M1`, `M32`, `M64`… pas de 32 / 16 / 8 selon `totalBars`) ; **infobulle complète** `M<start>–M<end> • <label> | A: … | B: … | Filtres : …` (`chapterTitle`). Validations : `cargo check` **0 erreur / 0 warning**, `cargo test --lib` **123/123**, `npm run check` **0 erreur / 0 warning**, `node --test` **232/232**, JSON valides, `h-screen overflow-hidden` préservé. |
-| ALC-301 | UI / Système | **Barre de progression globale — « Fil de Laiton » pour le suivi temps réel des tâches longues** : (1) **`utils/taskProgress.ts`** (module PUR testé sous `node --test`) — `TaskProgressEntry { id, label, progress 0..100 | null, accent gold|deckA|deckB, startedAt }`, `startTask` (id unique : relancer remplace et rafraîchit l'horodatage), `updateTask`, `endTask`, `clampProgress` (borne 0..100, arrondi, toute valeur non finie → `null`), `activeTasks` (plus récente d'abord, départage déterministe à horodatage égal), `primaryTask` (la plus récente DÉTERMINÉE, sinon la plus récente), `mirrorTask` (pont depuis un état réactif : démarre une fois, suit la progression sans remettre le compteur à zéro, retire quand la condition retombe), `formatElapsed` (`mm:ss`), `formatPercent`, `parallelExtraCount`, `tasksTitle`. (2) **`stores/taskProgress.svelte.ts`** — store Svelte 5 (`$state` + `$derived`) déléguant TOUTES ses mutations au module pur, `syncMirror` lisant la liste **hors suivi** (`untrack`, aucune boucle de réactivité). (3) **`components/GlobalTaskBar.svelte`** monté dans l'en-tête de `+page.svelte` — **Fil de Laiton** de 3 px en `position:absolute; bottom:0` (`opacity:0` au repos, zéro décalage de mise en page) rempli à `{progress}%` selon l'accent (or/émeraude/bleu) ou balayage lumineux CSS `@keyframes` (aucun `requestAnimationFrame`) si indéterminé ; **cartouche compact** `h-7` `tabular-nums` `whitespace-nowrap` (icône `progress_activity` en rotation douce, libellé court, `42%` ou compteur `00:07` à 1 tick/s seulement si indéterminé, pastille `+{n}` avec `title` listant toutes les tâches) monté uniquement s'il y a une tâche. (4) **Branchements protégés par `try / finally`** — Analyse MIR et Extraction Stems HTDemucs par **miroir** de `deck.isAnalyzing` / `deck.stemsStatus` + `deck.stemsProgress` (le % réel reste visible tiroir replié, aucun contrat de store modifié) ; Chef d'Orchestre IA (`chef-ia`, or, indéterminé) dans `BeatgridView.svelte` ; Oracle Créatif IA (`oracle-ia`) dans `LibraryView.svelte` ; Import de dossier (`import-dossier`, indéterminé : la commande IPC ne remonte pas de `i / total`) ; Export WAV des stems (`export-stems-A/B`) dans `StemsMixerView.svelte`. `prefers-reduced-motion` fige balayage et rotations. Validations : `npm run check` **0 erreur / 0 warning**, `node --test` **228/228** (11 tests `taskProgress`), JSON `tasks.json`/`journals.json` valides, zéro modification Rust, `h-screen overflow-hidden` préservé. |
-| ALC-300 | UI / Beatgrid | **Rouleau de Partition panoramique IA & réorganisation du flux central (Camelot → Librairie → Beatgrid)** : (1) `src/lib/utils/viewNav.ts` — les crans **02 et 03 du Barillet Horloger** sont inversés pour l'ordre chronologique (**01 CAMELOT · 02 LIBRAIRIE · 03 BEATGRID · 04 STEMS IA · 05 RACK FX · 06 MIX LIVE**), `index` de `beatgrid`/`library` échangés ; `nextCenterModule`/`prevCenterModule`/`moduleStepDelta` suivent le tableau (aucune navigation interne n'utilise d'index numérique codé en dur — tout passe par l'identifiant de vue), raccourcis **F1–F6** réalignés (`HorologicalBarrelNav.svelte` : F2 = LIBRAIRIE, F3 = BEATGRID), `tests/barrelNav.test.ts` mis à jour sur le nouvel ordre. (2) `BeatgridView.svelte` — micro-correctif du bloc **RECETTE** : rail `.vz-recipe-rail` (boutons `flex: 1 1 0; min-width: 0; padding: 0 3px; font-size: 8.5px` + ellipse), colonne `flex-[1.15]`, gap de la ligne ramené à `1.5` — les deux boutons ne sont plus rognés à droite. (3) **`ArrangementRoll.svelte`** (nouveau) — panneau matériel Venezia (`flex-1 min-h-[150px]`, cuve `#120d0a`, bordure laiton `#4f4539`, micro-graduations dorées haut/bas) : en-tête 1 ligne (titre gravé, badge source `DEEPSEEK V4.1` or / `HORS-LIGNE` ambre avec `title` = `fallbackReason`, badge `✦ archétype`, `creativeConcept` 12,5 px `#d6c8b8` sur 2 lignes max + `title`, compteur `M<n> / M<total>`, sinon sous-titre « Carte énergétique par blocs de 8 mesures • Cliquez sur GÉNÉRER IA pour orchestrer ») ; corps panoramique à **deux pistes superposées** (A émeraude haut, B bleu électrique bas) — **avant génération** blocs de 8 mesures `computeBarEnergyMap` translucides proportionnels à l'énergie, filet ambré sur les zones vocales et **cadre doré** de la fenêtre zoomée du Beatgrid ; **après génération** un bloc par chapitre de `score.timeline` (`bar` → prochain `bar`) avec libellé `M<n> • <nom>`, pilules stems compactes `V/B/Bs/I` par platine et pastille de rampe `HPF`/`LPF` programmée ; **tête de lecture dorée** en temps réel et **clic (ou ←/→/Entrée, focus local) → seek** sur la mesure via `mixerStore.seek` + `getPlayer().seek()` (mêmes appels que « Retour Calage » et les hot cues) ; monté sous le pupitre en `flex-1` et ligne archétype/concept retirée du pupitre (fin du doublon). Validations : `npm run check` **0 erreur / 0 warning**, `node --test` **217/217**, JSON `tasks.json`/`journals.json` valides, zéro modification Rust et zéro modification de logique audio, `h-screen overflow-hidden` préservé. |
-| ALC-292 | Backend / Fix | **Déblocage pipeline multi-sources Radar Web (User-Agent, fallback genres, calibrage score neutre & cache v2)** : client HTTP `reqwest::blocking` explicite — User-Agent `AlcheMixII/1.0 (https://github.com/alchemixII)` + timeout 6 s (dépendance ajoutée dans `Cargo.toml`, déjà présente dans `Cargo.lock`) pour éviter les rejets silencieux des APIs ; **exécution garantie des 4 sources** sans qu'un échec ou une liste vide n'interrompe les suivantes, `sources_queried` systématique + diagnostic détaillé par source (`Deezer : N titres exploitables • ReccoBeats : N enrichis • Audius : N titres • iTunes : N titres`) ; Deezer : **repli automatique par genres DJ** (new wave, synthpop, funk, indie dance, house) si < 10 previews ; iTunes Search toujours en repli (`entity=song&limit=15`) ; cache mémoire préfixé **`v2:`** (invalidation immédiate des anciens résultats vides). **Correction du piège mathématique à ~61 %** : harmonie neutre clé inconnue 65→**72/100**, tempo neutre `bpm == 0` 60→**68/100**, seuil d'admission 65→**60** ; candidats à `preview_url` valide conservés triés par score décroissant (clés/BPM confirmés en tête 80–98 %). Test `no_metadata_candidate_with_preview_is_admitted` (68,8/100 admise et remontée dans `WebRadarResponse`). Validations : `cargo check` 0 warning, `cargo test --lib` **98/98**, `npm run check` 0/0, `node --test` 182/182. |
-| ALC-291 | Backend / UI | **Radar Web multi-sources sans clé API & alignement barre d'outils Librairie** : `web_radar.rs` — `WebRadarCandidate` + `source` & `key_estimated`, réponse **structurée** `WebRadarResponse { candidates, status ok/empty/network_error, diagnostic, sources_queried }` (fini le faux « catalogue local déjà bien fourni ») ; pipeline **4 sources** avec timeout ≈ 5 s : **Deezer** (recherche ciblée + élargie si < 8 titres exploitables, `/track/{id}` BPM réel + ISRC), **ReccoBeats** (`audio-features` par ISRC → tempo + `(key, mode)` → Camelot), **Audius** (search `bpm_min/bpm_max` ±6 % + octaves ×2/÷2 et genre, `musical_key` → Camelot, stream URL) et **iTunes Search** (repli < 4 candidats, `primaryGenreName` + `previewUrl` 30 s) ; scoring calibré — seuil **65 %**, top **8**, dédup (titre, artiste) normalisés, harmonie **neutre 65/100** si clé inconnue (`camelot_key "—"`, `key_estimated true`), tempo neutre 60/100 si BPM 0. `client.ts` — `source`/`keyEstimated` + `WebRadarResponse` ; `mixer.svelte.ts` — `webRadar.status`/`diagnostic`/`sourcesQueried` (cache & auto < 80 % intacts) ; `LibraryView.svelte` — purge `PURGER ANCIENS / PURGER « Source »` remontée dans la rangée d'action, panneau RADAR avec **diagnostic réel** + badge provenance (`DEEZER • RECCOBEATS` / `AUDIUS` / `ITUNES`), clé (ou « — », `~` si estimée), BPM (ou « — »). Validations : `cargo check` 0 warning, `cargo test --lib` **97/97**, `npm run check` 0/0, `node --test` 182/182, `h-screen overflow-hidden` préservé. |
-| ALC-290 | Backend / UI | **Suivi des dossiers sources, badge NOUVEAU, tri `RÉCENTS` automatique et purge groupée protégée dans la Librairie** : `library.rs` — colonne SQLite `source_folder` (**migration idempotente** sans casser `library.db`), `LibraryTrack.source_folder`, `library_import_folder(folder_path, replace_existing?)` (nom du dossier extrait via `Path::file_name()`, `added_at` rafraîchi au ré-import = nouvelle vague, `replace_existing = Some(true)` pré-purge les pistes **hors** `validated_duos`) et commande **`library_purge_tracks(mode older_than_latest/by_source, source_folder)`** excluant **toujours** les ★ duos (+ test unitaire `source_folder_import_tracking_and_protected_purge`). `client.ts` — `sourceFolder`, `importFolder(folderPath, replaceExisting)`, `purgeLibraryTracks` ; `mixer.svelte.ts` — tri `'recent'` (`RÉCENTS`, `addedAt` décroissant puis `id`) + **auto-bascule** `RÉCENTS` ⇄ `AFFINITÉ` selon les platines A/B (DJ libre ensuite via `setLibrarySort`) ; `LibraryView.svelte` — badge laiton **`NOUVEAU`**, nom du dossier source sous l'artiste (tronqué + `VzTip`), sélecteur **`SOURCE : TOUTES ▾`** (compteurs, cumulable), mini-menu import **`Ajouter au catalogue` / `Nouvelle source (remplacer anciens)`** (sous-mention « Conserve les ★ Duos »), purge **`PURGER ANCIENS` / `PURGER « Source »`** (`VzKey` ghost + confirmation inline 2 temps 4 s + `Escape`, toast de bilan). Validations : `cargo check` 0 warning, `cargo test --lib` 94/94, `npm run check` 0/0, `node --test` 182/182, `h-screen overflow-hidden` préservé. |
-| ALC-289 | IA / Mashup | **Nouvel archétype `poprock80s-funk80s-movie-duet` (analyse audio — *Ray Parker Jr. — Ghostbusters* × *Huey Lewis & The News — The Power of Love*, 120,0 BPM / clé `5A`) — 12ᵉ et dernière spécialité cible intégrée au cerveau de l'IA Chef d'Orchestre** : règle embarquée (`default_mashup_rules.json`, revision 1) — conditions Funk/Funk-Pop/Dance-Pop 80s (`drumsEnergy ≥ 0,78`, `vocal ≥ 0,25`, 114–122 BPM) × Pop-Rock/Arena Rock/Soundtrack 80s (`vocal ≥ 0,35`, 114–124 BPM), Camelot ≤ 1 quinte ou relatif `A <-> B` ; DSP **Vocal Pocket** (`duckTarget "A.other"`, `duckFreqHz 1900`, **−3,0 dB**, Q 1,2, `hpfHz 115`, `blockBars 8`) ; **Duet en Appel-Réponse & Solo Instrumental Croisé** : intro groove + hook shout `M1`, couplet 1 Pop-Rock isolé `M9`, break hooks vocaux A `M25`, couplet 2 & refrains appel-réponse `M33` (32 mes), **solo guitare `B.other` × groove Funk `M65`**, bridge & climax duel final `M81`, outro funk-pop en fondu `M105`. Partition d'amorçage + paire d'entraînement (deckA 115,5 BPM / `5A` vocal 0,62 drums 0,89 ; deckB 119,0 BPM / `5A` vocal 0,76 drums 0,84). `chef_llm.rs` : `detect_specialty` (placée après l'OST et avant freestyle80/indiepop/disco70/megamix pour le conflit Funk-Pop × Pop-Rock), `deck_roles` → `rhythmic-bed`/`vocal-lead`, `entry_bar = 9`, `build_deterministic_score` timeline exacte **7 cues** ; test `alc289_bootstrap_poprock80s_funk80s_movie_duet_validates`. `library.rs` compteurs **13 règles / 15 partitions** (socle natif complet). Fiche `.clinerules/15`. Validations : `cargo check` 0 warning, `cargo test --lib` 93/93, `npm run check` 0/0, `node --test` 182/182. |
-| ALC-288 | IA / Mashup | **Nouvel archétype `hiphop90s-funk80s-call-response` (analyse audio — *Will Smith — Men in Black* × *Ray Parker Jr. — Ghostbusters*, 108,0 BPM / clé `4A`) intégré au cerveau de l'IA Chef d'Orchestre** : règle embarquée (`default_mashup_rules.json`, revision 1) — conditions Hip-Hop/Rap/Funk-Rap 90s (`drumsEnergy ≥ 0,75`, `vocal ≥ 0,35`, 96–114 BPM) × Funk/Pop/Dance-Pop 80s d'accroche (`vocal ≥ 0,30`), Camelot ≤ 1 quinte ou relatif `A <-> B` ; DSP **Vocal Pocket** (`duckTarget "A.other"`, `duckFreqHz 2000`, **−3,0 dB**, Q 1,2, `hpfHz 115`, `blockBars 8`) ; **Appel-Réponse & Couplets Rap** : installation groove `M1`, **refrain croisé appel-réponse B + A `M9`** (16 mes), **couplets rap de la Platine A seuls `M25`** (40 mes, vocal B coupé), pont vocal croisé `M65`, break chorégraphique `M73`, refrain croisé & coda duel final `M81`. Partition d'amorçage + paire d'entraînement (deckA 108,0 BPM / `4A` vocal 0,68 drums 0,90 ; deckB 115,5 BPM / `4A` vocal 0,78 drums 0,84). `chef_llm.rs` : `detect_specialty` (placée avant `genre-flip` pour le conflit Hip-Hop × Pop/Funk), `deck_roles` → `rhythmic-bed`/`vocal-lead`, `entry_bar = 9`, `build_deterministic_score` timeline exacte **6 cues** ; test `alc288_bootstrap_hiphop90s_funk80s_call_response_validates`. `library.rs` compteurs 12 règles / 14 partitions. Fiche `.clinerules/14`. Validations : `cargo check` 0 warning, `cargo test --lib` 92/92, `npm run check` 0/0, `node --test` 182/182. |
-| ALC-287 | IA / Mashup | **Nouvel archétype `megamix-poprock-vocal-relay` (analyse audio — *Hanson — MMMBop* × *Lady Gaga — Alejandro*, 105,0 BPM / clés `11B` / `11A`) intégré au cerveau de l'IA Chef d'Orchestre** : règle embarquée (`default_mashup_rules.json`, revision 1) — conditions Pop-Rock/Teen-Pop/Funk-Pop (`drumsEnergy ≥ 0,75`, 100–112 BPM) × Pop/Electropop/Rock (`vocal ≥ 0,30`), Camelot ≤ 1 quinte ou relatif `A <-> B` ; DSP **Vocal Pocket** (`duckTarget "A.other"`, `duckFreqHz 2050`, **−3,0 dB**, Q 1,2, `hpfHz 115`, `blockBars 8`) ; **Relais Vocaux & Appel-Réponse** : intro atmosphérique `M1` (monologue B), installation groove `M9`, relais vocal 1 sur platine A `M17` (hooks/chops), pré-refrain & refrain 1 B `M25`, relais vocal 2 & pont A `M41`, **break rythmique/scratch chop sans chant `M71`**, **climax megamix appel-réponse deux voix `M87`**, outro groove `M103`. Partition d'amorçage + paire d'entraînement (deckA 105,0 BPM / `11B` vocal 0,42 drums 0,88 ; deckB 99,0 BPM / `11A` vocal 0,76 drums 0,82). `chef_llm.rs` : `detect_specialty` (placée avant `pop-rock` pour le conflit Pop-Rock × Pop), `deck_roles` → `rhythmic-bed`/`vocal-lead`, `entry_bar = 1`, `build_deterministic_score` timeline exacte **8 cues** ; test `alc287_bootstrap_megamix_poprock_vocal_relay_validates`. `library.rs` compteurs 11 règles / 13 partitions. Fiche `.clinerules/13`. Validations : `cargo check` 0 warning, `cargo test --lib` 91/91, `npm run check` 0/0, `node --test` 182/182. |
-| ALC-286 | IA / Mashup | **Nouvel archétype `disco70s-vocal-counterpoint` (analyse audio — *Alain Souchon — Carrément méchant* × *Gloria Gaynor — I Will Survive* & *Bee Gees — You Should Be Dancing*, 117,0 BPM / clé `8A`) intégré au cerveau de l'IA Chef d'Orchestre** : règle embarquée (`default_mashup_rules.json`, revision 1) — conditions Disco/Symphonic Disco/Funk 70s (`drumsEnergy ≥ 0,75`, 114–120 BPM) × Chanson/Pop/Pop-Rock (`vocal ≥ 0,25`), Camelot ≤ 1 quinte ou relatif `A <-> B` ; DSP **Vocal Pocket** (`duckTarget "A.other"`, `duckFreqHz 1950`, **−3,0 dB**, Q 1,2, `hpfHz 115`, `blockBars 8`) ; **Solo Cuivres & Climax Contrapuntique** : intro 8 mes `M1–M8`, couplets & refrains narratifs `M9–M48`, **solo cuivres & cordes 8 mes sans voix `M49`**, reprise `M57`, **pont vocal hook en contrepoint sur la platine Disco `M65`** (`deckA` + `vocals`), **climax deux voix 24 mes `M73`**, outro disco en fondu `M97`. Partition d'amorçage + paire d'entraînement (deckA 117,0 BPM / `8A` vocal 0,28 drums 0,89 ; deckB 117,0 BPM / `8A` vocal 0,82 drums 0,74). `chef_llm.rs` : `detect_specialty` (placée après indiepop, avant funk80s), `deck_roles` → `rhythmic-bed`/`vocal-lead`, `entry_bar = 9`, `build_deterministic_score` timeline exacte (hooks vocaux deckA) ; test `alc286_bootstrap_disco70s_vocal_counterpoint_validates`. `library.rs` compteurs 10 règles / 12 partitions. Fiche `.clinerules/12`. Validations : `cargo check` 0 warning, `cargo test --lib` 90/90, `npm run check` 0/0, `node --test` 182/182. |
-| ALC-285 | IA / Mashup | **Nouvel archétype `indiepop-nudisco-retime` (analyse audio — *Harry Styles — As It Was* × *Nu-Disco / Funk-Pop Orchestral*, 120,0 BPM / clé `11A`) intégré au cerveau de l'IA Chef d'Orchestre** : règle embarquée (`default_mashup_rules.json`, revision 1) — conditions Nu-Disco/Funk-Pop/Disco-House (`vocal < 0,12`, `drumsEnergy ≥ 0,70`, 116–124 BPM) × Pop/Synth-Pop/Indie-Pop (`vocal ≥ 0,25`, tempos rapides 160–180 ou demi-temps 80–90 **recalés Key Lock** `vocalBpmFold`), Camelot ≤ 1 quinte ou relatif `A <-> B` ; DSP **Vocal Pocket** (`duckTarget "A.other"`, `duckFreqHz 1900`, **−3,0 dB**, Q 1,2, `hpfHz 115`, `blockBars 8`) ; **Retime 120 BPM** : intro courte 4 mes `M1–M4`, couplet groove léger `M5`, refrain 1 cordes disco `M19`, **solo thème cordes & cuivres 8 mes sans voix `M28`**, couplet 2 / refrain 2 `M36`, pont narratif & climax `M59`, outro guitare claire 8 mes `M85`. Partition d'amorçage + paire d'entraînement (deckA 120,0 BPM / `11A` vocal 0,03 drums 0,86 ; deckB 173,9 BPM / `11A` vocal 0,79 drums 0,82). `chef_llm.rs` : `detect_specialty` (prioritaire sur funk80s pour le conflit Funk-Pop × Nu-Disco), `deck_roles` → `rhythmic-bed`/`vocal-lead`, `entry_bar = 5`, `build_deterministic_score` timeline exacte ; test `alc285_bootstrap_indiepop_nudisco_retime_validates`. `library.rs` compteurs 9 règles / 11 partitions. Fiche `.clinerules/11`. Validations : `cargo check` 0 warning, `cargo test --lib` 89/89, `npm run check` 0/0, `node --test` 182/182. |
-| ALC-284 | IA / Mashup | **Nouvel archétype `freestyle80s-progressive-house` (analyse audio — *Shannon — Let the Music Play* × *Progressive House / Festival House*, 128,0 BPM / clé `6A`) intégré au cerveau de l'IA Chef d'Orchestre** : règle embarquée (`default_mashup_rules.json`, revision 1) — conditions Progressive House/Festival House/Big Room/Trance (`vocal < 0,12`, `drumsEnergy ≥ 0,78`, 124–132 BPM) × Freestyle/Post-Disco/Dance-Pop/80s (`vocal ≥ 0,25`), Camelot ≤ 1 quinte/relatif ; DSP **Vocal Pocket** (`duckTarget "A.other"`, `duckFreqHz 2000`, −3,5 dB, Q 1,2, `hpfHz 115`, `blockBars 8`) ; **Breakdown Verse / Drop Chorus** : intro & thème 24 mes → breakdown `other` seul (couplets **M25** et **M79**) → drops pleins (refrains **M47** et **M97**) → solos lead sans voix (**M63** et **M113**) → climax + outro DJ. Partition d'amorçage + paire d'entraînement (deckA 128,0 BPM / `6A` vocal 0,02 drums 0,94 ; deckB 114,8 BPM / `6A` vocal 0,81 drums 0,83). `chef_llm.rs` : `detect_specialty` (prioritaire sur funk80s pour le conflit house×disco), `deck_roles` → `rhythmic-bed`/`vocal-lead`, `entry_bar = 25`, `build_deterministic_score` timeline exacte ; test `alc284_bootstrap_freestyle80s_progressive_house_validates`. `library.rs` compteurs 8 règles / 10 partitions. Fiche `.clinerules/10`. Validations : `cargo check` 0 warning, `cargo test --lib` 88/88, `npm run check` 0/0, `node --test` 182/182. |
-| ALC-283 | IA / Mashup | **Deux archétypes validés par analyse audio intégrés au cerveau de l'IA Chef d'Orchestre** : (1) **`genre-flip-rock-hiphop`** (*Europe — The Final Countdown* × *Boom-Bap*, **118,0 BPM / clé `11A`**) — règle embarquée (conditions Hip-Hop/Rap × Rock/Pop/Synth-Rock/Arena Rock : vocal < 0,12 + drumsEnergy ≥ 0,70 côté socle, vocal ≥ 0,25 côté voix, 85–130 BPM, Camelot ≤ 1 quinte/relatif ; DSP Vocal Pocket 115 Hz / `duckFreqHz 2000` / −3,5 dB / Q 1,2 / `blockBars 8`), partition de référence `entryBar = 9`, climax **M47** (réintroduction du `other` vocal), outro beat seul **M68** ; (2) **`funk80s-electro-house`** (*Ray Parker Jr. — Ghostbusters* × *Electro-House/Nu-Disco*, **125,0 BPM / clé `5A`**) — conditions Electro-House × Funk/Disco/80s (drumsEnergy ≥ 0,75, 118–132 BPM), DSP `duckFreqHz 2100`, partition `entryBar = 17`, **break harmonique `other` seul M17–M24**, Drop 1 M25, Pont M41, **Drop 2 Climax M57 (32 mes)**, outro électro M89. `chef_llm.rs` : `detect_specialty` (+`deck_roles` → `rhythmic-bed`/`vocal-lead`, `entry_bar` 9/17), `build_deterministic_score` timelines exactes (M47 pour le genre-flip ; M17–M24 pour le funk80s), test `alc283_bootstrap_archetypes_validate_arrangement_json`. `stemMix.ts` : `isElectroHouseGenreHint`/`isFunk80sGenreHint`, routeurs `genre-flip-rock-hiphop` (2 000 Hz) et `funk80s-electro-house` (2 100 Hz) ; `recommendMashupRecipe` ; store Vocal Pocket dynamique. **7 règles `mashup_rules` et 9 partitions d'amorçage** embarquées. Validations : `npm run check` 0/0, `node --test` 182/182, `cargo test --lib` 87/87. |
-| ALC-280 | Outils / Doc | **Refonte éditoriale « Chef de Projet » + correction géométrique des 5 schémas du manuel Word** : `scripts/generate_doc_diagrams.py` corrigé — 01 IPC (2 bandes de flèches strictement dans les interstices, `invoke() (camelCase)` / `JSON · Binaire (snake_case)` libellés), 02 console (tiroirs MÉTADONNÉES intégrés dans les colonnes, titre Deck B compact, crossfader centré pleine largeur), 03 Roue Camelot (24 cases, halos SAME CASE 8A / relatif 8B, flèche courbe ±1 quinte, légendes dans le moyeu), 04 WebAudio (8 maillons + sortie, flèches bord à bord), 05 timeline (axe M1–M49 calibré au pixel, blocs M1-8/M9-24/M25-32/M33-40/M41-48) ; `scripts/compile-spec-docx.mjs` refondu en **5 chapitres** (1 Vision & Invariants, 2 Architecture Système + schéma 01 (schémas ASCII supprimés), 3 Parcours DJ 3.1→3.5 avec schémas 02/03/05, 4 Technique 4.1→4.4 avec schéma 04 + contrats IPC en tableaux Word, 5 QA/Packaging/Roadmap + tableau versions) ; **zéro bruit** (ALC-XXX, compteurs, markdown purgé — backticks=0/pipes=0) ; **sommaire paginé réel** via champ `TOC \o "1-2"` + `updateFields` (cause « p not expected » isolée : `TableOfContents` docx-js rejeté par le schéma → remplacé par `SimpleField`) ; tableaux `tblHeader`/`cantSplit` (69), encadrés ✦ autonomes dédupliqués. Validation : `validate.py` **« All validations PASSED! » EXIT=0** (639 paragraphes, 5 images), PDF reporté (soffice absent). |
-| ALC-282 | Audio / Mashup | **Règle métier GENRE-FLIP — Hymnes Rock/Pop × Beat Hip-Hop/Boom-Bap** : `stemMix.ts` — `isHipHopGenreHint` (hip/hop/rap/boom bap/trap/drill/rnb/r&b), spécialité `genre-flip` dans `resolveMashupSpecialty` (creux 2 kHz) et `recommendMashupRecipe` (piste Hip-Hop → SOCLE drums+bass+other, piste Rock/Pop → voix vocals seul) ; **`computeGenreFlipPlan`** (pur) — tempo maître sur la pulsation binaire du groove (Key Lock `preservesPitch`, octaves 1:1/2:1/1:2), entrée vocale au **temps 1 de la M9** (8 mesures d'intro beat seul, ancrée au downbeat `drums.wav`), climax **M47** (réouverture `other` vocal), outro **M55..M63** (4 à 8 mesures beat seul), **Vocal Pocket** (passe-haut 115 Hz vocals + creux −3,5 dB @ 2 000 Hz Q 1,2 sur `other` rythmique pendant le chant) ; `mixer.svelte.ts` — `runFullAutoMashup` branche la spécialité (alignement octave), **`startGenreFlipMashup`** automate 60 fps (pré-cue M9, fade autres M47, sortie voix + relâchement creux à M55, stop propre) ; IA Chef d'Orchestre — `chef_llm.rs` (`detect_specialty`, `deck_roles` sensibles au genre, `entry_bar = 9`), règle SQLite `genre-flip` + partition bootstrap (M1/M9/M17/M47/M55) ; `.clinerules/08-regle-genre-flip.md` (4 invariants). Tests : `tests/genreFlip.test.ts` (12), `node --test` 180/180, `cargo test --lib` 100 % verts. |
-| ALC-281 | Outils / Doc | **Migration du manuel vers PDF haute définition (Markdown → HTML/CSS → Playwright) & purge des artefacts `.docx`** : `docs/MANUEL_ALCHEMIX_II.md` — « Dossier Chef de Projet » éditorial (5 chapitres : 1 Vision & 3 invariants ; 2 Architecture Système ; 3 Specs Fonctionnelles 3.1→3.5 ; 4 Architecture Technique & contrats IPC en un tableau ; 5 QA/Packaging/Roadmap — zéro ID ALC-XXX, zéro doublon, 5 schémas) compilé en `docs/exports/AlcheMix_II_Documentation.pdf` par **`scripts/build-manual-pdf.mjs`** (Node ESM, `playwright` et `pdfjs-dist` en devDeps) : mini-convertisseur Markdown (titres/tableaux GFM/encadrés ✦/listes/images data-URI), charte *Venezia 1889* (`@page margin 0`, fond `#17120f`, or `#edbf7a`, laiton `#4f4539`, pile Space Grotesk/Inter/JetBrains Mono), **sommaire paginé réel** en double passe (PDF probe + marqueurs invisibles `PG:n` relus via pdfjs → entrées ancrées sur la pagination réelle, chapitres h2 complétés par leur 1re sous-section), pieds « Page X / Y » natifs Playwright, `break-inside: avoid` sur tableaux/encadrés/figures + `break-after: avoid` sur titres → **13 pages A4, 5 schémas 300 DPI intégrés**. Schéma 01 re-corrigé géométriquement (flèche retour `JSON / Binaire (snake_case)` déplacée **sous** la boîte PONT IPC, texte interne 100 % dégagé). **Purge complète du `.docx`** : `.agents/skills/docx/` (validate.py, XSD OOXML) supprimé, `scripts/compile-spec-docx.mjs` et `scripts/build_documentation_docx.py` supprimés, devDep `docx` retirée, tous les `.docx` de `docs/exports/` effacés (0 restant). Gouvernance : `.clinerules/03` documente la régénération `python scripts/generate_doc_diagrams.py && node scripts/build-manual-pdf.mjs`, `docs/SPECIFICATIONS.md` reste l'unique source de vérité. `npm run check` 0/0. |
-| ALC-270 | IA / Architecture | **IA Chef d'Orchestre embarquée (llama-cpp-2 + LoRA), base SQLite règles/partitions & option d'installation utilisateur (~1,9 Go)** : `library.rs` — tables **`mashup_rules`** (`id/name/specialty/conditions_json/dsp_params_json/enabled/updated_at`, pré-peuplées depuis `.clinerules/04-07` : `ost-vocal`, `ost-crossover`, `ost-medley`, `pop-rock`) et **`arrangement_scores`** (`id/title/track_a_id/track_b_id/specialty/master_bpm/camelot_a/camelot_b/score_json/rating/is_template/created_at`) en `CREATE TABLE IF NOT EXISTS` + migrations idempotentes ; commandes **`list_mashup_rules` / `upsert_mashup_rule` / `save_arrangement_score` / `list_arrangement_scores` / `find_similar_arrangement_scores` (proximité spécialité + BPM) / `export_training_dataset_jsonl`** (JSONL `{messages:[system,user,assistant]}`, `rating >= 4`). **`chef_llm.rs`** — lifecycle : `get_chef_llm_status` (`optInState` unset/installed/declined + modelInstalled/loraInstalled/modelSizeBytes), `set_chef_llm_opt_in`, `install_chef_llm_model` (téléchargement streaming `ureq` `Channel<f32>` 0..1, écriture atomique `.part→.gguf` dans `%LOCALAPPDATA%\AlcheMixII\models\`), `uninstall_chef_llm_model` ; **`generate_chef_arrangement_score(deck_a_meta, deck_b_meta)`** — détection de spécialité, règles `mashup_rules` actives + **2 partitions les plus proches** (apprentissage contextuel immédiat), génération JSON valide `MashupArrangementScore` (déterministe en build léger, adaptateur **llama-cpp-2 + LoRA** `alchemix-chef-lora.gguf` derrière la feature optionnelle `chef-llm`). **NSIS** — `nsis/installer.nsh` (page optionnelle décochée par défaut « IA Chef d'Orchestre ~1,9 Go » + `NSISdl` + écriture `ai_module_prefs.json`), `tauri.conf.json` `installerHooks`. **UI** — `ChefAiInstallModal.svelte` (au 1er lancement si `unset` : INSTALLER ~1,9 Go HORS-LIGNE avec progression / CONTINUER SANS L'IA), Beatgrid (`auto_awesome` GÉNÉRER IA, `bookmark_add` SAUVER + note 1..5, `content_paste`), Librairie (`dataset` EXPORT LORA .jsonl). `npm run check` 0/0, `node --test` **155/155**, `cargo check` 0/warning, `cargo test --lib -- --test-threads=1` **77/77**. |
-| ALC-269 | Audio / Orchestration | **Mode Chef d'Orchestre — partitions d'arrangement JSON (`MashupArrangementScore`)** : schéma `ArrangementTimelineCue`/`MashupArrangementScore` (`version '1.0'`, `title`, `masterBpm?`, `crossfader 0..1`, `deckA/B` role+startBar/entryBar/sourceStartBar, `eq` duckTarget/duckFreqHz/duckGainDb/duckQ/hpfHz, `timeline`) ; **`parseAndValidateArrangementScore`** (`stemMix.ts`) retire les balises Markdown \`\`\`json/\`\`\` au collage, valide version / timeline ≥ 1 / `bar ≥ 1` / stems connus (`vocals/drums/bass/other`), trie par mesure et retourne `{ok,score}|{ok:false,error}` ; **`resolveArrangementStateAtBar`** — repère actif (`bar <= currentBar`), stems A/B, crossfader cible, prochain repère. **Exécution 60 fps** (`mixer.svelte.ts`) : état `activeArrangementScore`/`arrangementScorePlaying`/`arrangementCurrentCueLabel`/`arrangementError` ; `importArrangementScoreText` // `launchArrangementScore` (stems prêts, tempo maître octave-normalisée `effectiveBpmA===effectiveBpmB` preservesPitch, rôles EQ/ducking + HPF, positions départ quantifiées sur `firstDownbeatSeconds`, démarrage simultané `Promise.all` sans play()/re-seek différé, boucle rAF → `currentBar` → fades `setTargetAtTime` + `syncStemMediaState`)/`stopArrangementScore`/`clearArrangementScore` ; toute intervention DJ (mutes/gains/solo/crossfader) stoppe l'automatisation. **UI Beatgrid** : bouton `content_paste` COLLER PARTITION (+ repli champ texte si WebView2), cartouche horlogère dorée (titre + repère actif + EXÉCUTER/ARRÊTER/close), répères dorés `M{bar} • {label}` aux mesures de la timeline sur les waveforms. `npm run check` 0/0, `node --test` **155/155**, `cargo check` 0/warning, `cargo test --lib -- --test-threads=1` **74/74**. |
-| ALC-267 | Règle métier / OST | **Medley & Alternance Thématique OST ↔ OST** : formalisé dans `.clinerules/07-regle-medley-transitions-ost.md` + `docs/agents/dj-mashup-architect.md` (distinction superposition continue vs alternance thématique) ; **`computeOstMedleyPlan(deckA, deckB)`** (`stemMix.ts`) génère une timeline quantifiée par blocs de **8 mesures sur le downbeat `drums.wav`** — intro minimaliste sans batterie, **exposition Question-Réponse** alternant `other A` ↔ `other B` (drums+bass verrouillés sur la Platine Socle), **breakdown pivot** de 8 mesures sans `drums`, **climax contrapuntique** ouvrant les deux `other` avec **LPF 950 Hz / HPF 1050 Hz** (`player.setStemBandFilter`) ; pilotage dans `mixer.svelte.ts` (`applyOstMedleyPlan` / `startOstMedley`, Key Lock `1.0x`, `syncStemMediaState`). Test : alternance exclusive + breakdown sans drums + band split 950/1050. `npm run check` 0/0, `node --test` 150/150, `cargo test --lib` 74/74. |
-| ALC-266 | Règle métier / OST | **Troisième pilier Pop vs Rock / Rock vs Pop + routeur unifié des trois spécialités** : formalisé dans `.clinerules/06-regle-mashup-pop-rock.md` (sens auto Voix Pop + Riff Rock / Voix Rock + Prod Pop ; **Guitar Pocket EQ** `−4,0 dB @ 2200 Hz` si instrumental Rock vs `−3,5 dB @ 1250 Hz` si instrumental Pop ; beatmatch continu Key Lock sur `drums.wav` ; tolérance relative majeure/mineur sur *power chords* ; phrasé 8/16 mesures avec respiration sur solo) ; **`resolveMashupSpecialty(deckA, deckB)`** (`stemMix.ts`) unifie l'arbre de décision `ost-crossover` (1500 Hz) → `ost-vocal` (1800 Hz) → `pop-rock` (2200/1250 Hz) → `standard`, branché dans `runFullAutoMashup` via `player.setStemMidNotch` sans altérer les modes OST existants. Tests (3) : orientation Pop+Rock sens A/B + fréquence adaptée + non-régression OST. `npm run check` 0/0, `node --test` 149/149, `cargo test --lib` 74/74. |
-| ALC-265 | Règle métier / OST | **Règle métier Crossover OST × OST (Double Instrumental / Cinéma)** : formalisée dans `.clinerules/04-regle-crossover-ost-ost.md` + `docs/agents/dj-mashup-architect.md` ; implémentée — `recommendMashupRecipe` retourne **`mode='crossover'`** quand les deux platines sont quasi-instrumentales (`vocalActivityRatio < 0.12`) et au moins une est de genre OST/Cinéma, avec **désignation Platine Rythmique / Platine Thème** par la plus forte `drumsRms` ; **répartition complémentaire des stems** (Rythmique = `drums + bass + other` via preset `instrumental` ; Thème = `other` seul via le nouveau preset `theme`) ; **creux médium `−3 dB @ 1500 Hz` (`Q=1.0`)** sur le `other` rythmique (`player.setStemMidNotch`) ; `runFullAutoMashup` gère le crossover (pitch A/B `1.0x` Key Lock, aucun re-seek vocal). Tests (4) : recette + routage complémentaire + jamais de `VOIX SEULE` + non-régression vocale. `npm run check` 0/0, `node --test` 146/146, `cargo test --lib` 74/74. |
-| ALC-264 | Règle métier / OST | **Règle métier Mashup OST + Vocal & protection des thèmes lyriques/cuivrés** : formalisation des **6 invariants** dans `.clinerules/04-regle-mashup-ost-vocal.md` (Camelot Δ ∈ {0, ±1} / relatif, beatmatch continu Key Lock sans re-seek, temps 1 réel `drums.wav` + intro 4–8 mesures + climax orchestral, dialogue question-réponse `THÈME OST SOLO` / `vocalBridgeSkips` sur frontières 8/16 mesures fondu 40–60 ms, creux médium dyn. `1 800 Hz` borné `[-3, 0] dB`, auto-profil `'ost-cinema'` par genre) + référence `docs/agents/dj-mashup-architect.md` ; audit de `computeContinuousOstMashupPlan` (`src/lib/audio/stemMix.ts`) et ajout d'un bloc d'invariants ; nouveau test — **pic lyrique soprano (`ostStems.vocals`) + nappe cuivres (`ostStems.other`) → fenêtre `THÈME OST SOLO` ≥ 8 mesures** alignée au downbeat avec `ostPlaybackRate = 1` / zéro re-seek. `npm run check` 0/0, `node --test` 142/142, `cargo test --lib` 74/74. |
-| ALC-263 | UI / UX | **Micro-ajustement Roue de Camelot** : suppression de la **plaque d'intervalle posée sur l'arc doré A→B** (l'arc reste pur et épuré, l'information est déjà lisible dans le moyeu central) ; **singulier/pluriel `QUINTE`/`QUINTES`** dans le moyeu (`QUINTE` si `|delta| ≤ 1`, ex. `-1 QUINTE`, `+1 QUINTE`, `0 QUINTE`, sinon `QUINTES`). `npm run check` 0/0, `node --test tests/` 141/141. |
-| ALC-262 | UI / UX | **Améliorations UI/UX** : plaque d'intervalle de la Roue de Camelot rendue **strictement horizontale** sur un rayon dégagé (jamais de chevauchement des clés, texte `tabular-nums` ébène/laiton) et **delta de quintes signé** (sens horaire `+N` / antihoraire `−N`, ex. `11B → 9B = −2`) affiché identiquement sur la plaque, le moyeu central et le bandeau supérieur ; **tri de la Librairie étendu à 4 critères** (Affinité par défaut, Titre `localeCompare`, Clé Camelot logique `1A,1B,2A,2B…12A,12B`, Tempo numérique) avec bascule `▲/▼` et en-têtes de colonnes cliquables synchronisés avec le sélecteur `TRI : …` (source de vérité unique) ; **nom de l'artiste** dynamique sur l'étiquette supérieure des cassettes (fallback `SERENISSIMA` si platine vide) ; **cadran horloger système `HH:MM:SS`** (style Venezia 1889, JetBrains Mono `#edbf7a`) dans l'en-tête, actualisé chaque seconde avec nettoyage `clearInterval`. `npm run check` 0/0, `node --test tests/` 141/141. |
-| ALC-261 | UI / UX | **Correctif d'alignement & finitions (Venezia 1889)** : cadres des 4 touches Stems recentres (**36 px**, micro-LED `4×4 px` absolue haut-droite, icône + libellé centrés) ; **grille unifiée de la Librarie** (`LibraryView`) — `.vz-lib-grid` strict `32px 1fr 96px 48px 82px 212px` (+ `68px` affinité en tête via `.has-ref`), alignements genre gauche / clé centre / tempo droite / actions droite, `scrollbar-gutter: stable` + même décalage droit (26 px) sur l'en-tête ; **suppression du vide mort** (racine `h-full flex flex-col min-h-0`, liste `flex:1 1 0%`, carte `MEILLEURE ASSOCIATION` ancrée au-dessus du Crossfader) + retrait du badge compteur redondant ; **marges graduations sliders** (`padding-inline: 6 px`) et **pastilles du carrousel** bronze `#4f4539` / or `#edbf7a`. `npm run check` 0/0, `node --test tests/` 141/141. |
-| ALC-260 | UI / UX | **Passe de raffinement des sliders (Venezia 1889)** : le **Volume canal** de Deck A & B est **centré sur 0.0 dB exactement à 50 %** du rail (moitié gauche −24 dB → coupure stricte gain = 0, moitié droite boost jusqu'à +6 dB sans écrêtage, init au centre via le défaut `volumeDb 0.0`, double-clic ou clic `0 dB` pour recentrer, readout `−∞ dB` / `0.0 dB` / `+6.0 dB`, cohérent avec `Player.setOutputGain`). **Rampe de 13 micro-LEDs dynamiques** (nouveau composant `VzSliderRail.svelte`) sur les 5 sliders (LOW EQ, HIGH EQ, Volume, Pitch, Crossfader) : les LED s'allument progressivement depuis le centre Or `#edbf7a` vers la position du curseur, en émeraude `#10b981` (Deck A) / bleu électrique `#00A3FF` (Deck B), crossfader émeraude → bleu, zone de boost (> 0 dB) du volume en Or, LED inactives bronze `#241d17`, lueur intensifiée au glissement (80 ms, `prefers-reduced-motion`). **Repères gradués lisibles** (micro-étiquettes 9 px `tabular-nums`, zéro lumineux 7 px) : LOW/HIGH EQ −6 / 0 dB / +6 ; VOLUME −INF / −12 / 0 dB / +3 / +6 ; PITCH −8 % / −4 % / 0 % / +4 % / +8 % ; CROSSFADER A / 75-25 / 50-50 / 25-75 / B. **Suppression du chevauchement** de la façade du tiroir Métadonnées : pastilles BPM/CLÉ affichées uniquement tiroir ouvert, badge `MP3 • 44.1 kHz` uniquement fermé, titre `truncate min-w-0`, chips/badge `shrink-0`. `npm run check` 0/0, `node --test tests/` 141/141. |
-| ALC-258 | Audio / DSP | **Audit & correctif DSP — précision BPM & Clé Camelot** : peigne normalisé par battement théorique confirmé (ALC-160) + **pénalité stricte des ratios non-binaires** — après raffinement du pic par fenêtre, bascule vers le tempo binaire-cohérent si un voisin ×4/3, ×3/2, ×5/4, ×3/4, ×4/5 ressort (densité > 0,88 × base ; `comb_density_raw` non récursif, une passe/fenêtre, coût inchangé) → un 4/4 House 121–123 BPM ne décroche plus sur 91,1 (3/4) / 133,9 (3/2) / 110,3 (5/4) ; `estimate_tuning` borné strictement à ±35 cents (clamp ±20 cents) contre le glissement 8A→3A ; commande Tauri **`library_reanalyze_analysis`** ré-analysant BPM/Clé des pistes `library.db` **dont `user_edited = 0`** (jamais les corrections manuelles ALC-232). Tests synthétiques 4/4 purs à **123 / 121 / 91 BPM** à ≤ ±1,0 (dérive < 4 %), octave 3/4 121 vs 91, bornage tuning. `cargo check` 0/0, `cargo test --lib -- --test-threads=1` **74/74**. |
-| ALC-228 | Audio / Mashup | **🎛 Pilote Automatique de Mashup (AUTO-MASHUP STUDIO, 1 clic)** : `mixer.svelte.ts` — état **`autoMashupPipelineState { running, stepLabel, stepIndex, totalSteps:5, readyToSaveDuo }`** + **`runFullAutoMashup(mode='instA_vocB'|'vocA_instB', recordWav)`** (5 étapes : 1 alignement tempo B→A octave via `computeNormalizedTempoRatio` ; 2 extraction/chargement stems A+B `extractDeckStems` Promise.all avec abandon si erreur ; 3 recette `setStemPreset` (A INST + B ACAPELLA ou inverse) + crossfader **0.50** ; 4 `launchAutoVocalSync` (+ `startMashupRecording` si `recordWav`) ; 5 `running=false, readyToSaveDuo=true`) + **`cancelFullAutoMashup()`** + `saveCurrentAutoMashupDuo()`. `BeatgridView.svelte` — touche dorée **`🎛 AUTO-MASHUP 1-CLIC`** + sélecteur `A:INST+B:VOIX` / `A:VOIX+B:INST` + barre **`ÉTAPE {i}/5 • {label}`** + `✕ ANNULER` + **`★ Sauvegarder Duo`**. `whitespace-nowrap`, `tabular-nums`, `h-screen overflow-hidden`, Venezia 1889. Tests : tempo B aligné, A INST/B ACAPELLA, crossfader 0.5, readyToSaveDuo. `npm run check` 0/0, `node --test tests/` 111/111, `cargo check` 0, `cargo test --lib` 64/64. |
-| ALC-227 | Audio / Mix | **Relais vocal BIDIRECTIONNEL `⇄ RELAIS A ↔ B` (quantifié à la strophe suivante)** : `stemMix.ts` — **`extractVocalStanzas`** (seuil adaptatif `max(0.08, pic×0.25)`, MIN_RUN 3) + **`findNextStanzaStartAfter`** (1ʳᵉ strophe > `current+0.5`, quantifiée au downbeat, repli cycle 8 mesures) + **`findFirstVocalStanzaStart`** ; `mixer.svelte.ts` — **`vocalRelayState { activeSpeaker, pendingTarget, triggerAtSeconds }`** + **`toggleVocalRelayStep()`** (coupe immédiate de la voix active, B ACAPELLA si → B, `trigger=findNextStanzaStartAfter(A)` ; re-clic = **force maintenant**) + **`advancePendingTarget()`** (ouvre la voix cible en phase, `activeSpeaker`) ; **auto** dans `syncPlayback` ; reset STOP/EJECT (remplace l'ancien A→B fixe). `BeatgridView.svelte` / `StemsMixerView.svelte` — bouton dynamique **`⇄ RELAIS A ↔ B`** (→ B si Voix A active, → A sinon) + lors de l'attente bouton pulsant **`⏳ VOIX {X} À {formatTime(trigger)}`** + infobulle « re-cliquer force maintenant ». `whitespace-nowrap`, `tabular-nums`, `h-screen overflow-hidden`, Venezia 1889. Tests : strophes / `findNextStanzaStartAfter` + **cycle 4 temps** A→B→A. `npm run check` 0/0, `node --test tests/` 109/109, `cargo check` 0, `cargo test --lib` 64/64. |
-| ALC-226 | Audio / Mix | **⚡ AUTO VOIX renforcé + Timer global + Enregistrement WAV mashup** : `stemMix.ts` — **`detectFirstVocalEntrySeconds` adaptatif** (`max(0.08, pic×0.25)`, ≥3 bins, **repli garanti à la 8ᵉ mesure**) ; `mixer.svelte.ts` — **auto-préparation** dans `launchAutoVocalSync` (si A et B MIXTE → A INST, B ACAPELLA, crossfader 50/50) avant calcul ; rAF garantit `seek`+`setTransport`+`play` ; **`globalMixElapsedSeconds`** (chrono `formatMixClock` MM:SS/HH:MM:SS, `ensureMixClock` dès qu'une platine joue, reset) ; **`mashupRecorder`** (`startMashupRecording`/`stopAndSaveMashupRecording`) capture PCM stéréo sur le bus Master (`Player.startWavCapture`/`stopWavCapture`, ScriptProcessor) → **WAV 16-bit stéréo horodaté `AlcheMix_Mashup_YYYY-MM-DD_HH-mm-ss.wav`** (`wavEncoder.ts`), sauvegarde Blob download fallback + `lastMashupRecordingName`. `BeatgridView.svelte` — badge **`⏱ MIX MM:SS`** (+↺ reset) et bouton **`● REC MASHUP` / `■ STOP & SAUVER`**. `h-screen overflow-hidden`, `tabular-nums`, `whitespace-nowrap`, Venezia 1889. Tests : seuil adaptatif (voix douce 0.16 détectée) + repli 8ᵉ mesure, `formatMixClock`, `mashupWavFilename`, en-tête WAV. `npm run check` 0/0, `node --test tests/` 106/106, `cargo check` 0, `cargo test --lib` 64/64. |
-| ALC-225 | UI / Beatgrid | **Ergonomie + `swapDecks()` (inverser platines A↔B)** : `mixer.svelte.ts` — **`swapDecks()`** (pause players, échange **intégral** `deckA↔deckB` via helper pur **`swapDeckState`** (`deckSwap.ts`, toutes propriétés sauf `id`), swap des `deckSegmentsA/B`, reset Oracle/relais, puis `prepareDeckPlayback` recharge chaque player (mono ou stems) avec pitch/position, EQ/volume ré-appliqués réactivement). `BeatgridView.svelte` — bouton doré **`⇄ INVERSER A ↔ B`** (bandeau central, infobulle) ; rubans A/B passés à **160px**, télémétrie **64px** (badge « X BPM » / clé agrandi et contrasté) ; bas réorganisé : **grille 2 colonnes** (Hot Cues + Loop A émeraude | Hot Cues + Loop B bleu, `h-7`, `text-xs`) + **pupitre 2 rangées** (`h-9`) : rangée 1 `⇄ Aligner Tempo & Phase | ↺ Retour Calage | ↺ Reset Stems`, rangée 2 `▶ Lancer A+B | ⚡ Auto Voix | 🎛 Inst→Voix | ⇄ Relais A→B | ⏸ Pause`. `h-screen overflow-hidden`, `tabular-nums`, `whitespace-nowrap`, Venezia 1889. Tests (2) : `swapDeckState` échange fidèle (titre/BPM/clé/stems/position/EQ) + involutif. `npm run check` 0/0, `node --test tests/` 103/103, `cargo check` 0, `cargo test --lib` 64/64. |
-| ALC-224 | UI / Beatgrid | **2 espaces télémétriques TEMPO/CLÉ sous les waveforms (atelier 02)** : `mixer.svelte.ts` — **`beatgridTelemetryMode = $state<'tempo'|'key'>('tempo')`** + `setBeatgridTelemetryMode/toggle` ; module pur **`beatgridTelemetry.ts`** — **`getEffectiveSegmentBpm`** (normalisation d'octave `0.75·global ≤ b ≤ 1.35·global` via ×2/÷2 puis `× playbackRate`) et **`getActiveKeyPointAtTime`** (clé Camelot locale + rang vertical `(num-1)/11` au fil de `elapsedSeconds`). `BeatgridView.svelte` — commutateur segmenté **`📈 TEMPO / 🎵 CLÉ`** (barre d'outils, `whitespace-nowrap`) ; **2 bandes ~48px** sous les rubans (A émeraude `#10b981`, B bleu `#3b82f6`), même aiguille dorée, 60 fps via `elapsedSeconds`/zoom (réutilise `deckSegmentsA/B` + `getEffectiveSegmentBpm`/`getActiveKeyPointAtTime`). Mode TEMPO : courbe BPM effectif centrée sur le BPM moyen de référence, badge `X BPM`, halo ⚠ si dérive > 0,5 BPM. Mode CLÉ : paliers + badge clé, liseré cuivré `⚠ Δ` si les clés A/B sont dissonantes à l'instant (`keyConflictReal`, >1 quinte). Opacité adaptée à `isPlaying`/crossfader (`bandDim`). `h-screen overflow-hidden`, `tabular-nums`, Venezia 1889. Tests (2) : octave+pitch BPM, suivi des modulations de clé. `npm run check` 0/0, `node --test tests/` 101/101, `cargo check` 0, `cargo test --lib` 64/64. |
-| ALC-223 | Audio / Mix | **Mode `⇄ RELAIS VOCAL A → B`** : `stemMix.ts` — **`detectFirstVocalPhraseEndSeconds`** (fin de la 1ʳᵉ phrase vocale de A : bloc ≥ 0,18 sur ≥ 4 bins puis pause ≥ 3 bins, quantifié sur le **beat suivant**). `mixer.svelte.ts` — état **`vocalRelayState {active, handoffDone, targetHandoffSeconds}`** + **`startVocalRelayAtoB()`** (A preset `all`, B preset **acapella** pré-cue sur son entrée vocale en pause, crossfader **50/50**, tempo B aligné sur A, **A en lecture**) + **`triggerVocalRelayHandoffNow()`** (**VOIX A OFF** + lancement en phase de la **voix seule de B**) ; déclenchement **auto** dans `syncPlayback` dès que A atteint `targetHandoffSeconds`, **reset** sur STOP/EJECT. UI (`BeatgridView` + `StemsMixerView`) : bouton **`⇄ RELAIS VOCAL A→B`** (stems prêts) + compte à rebours **`RELAIS AUTO À <t>`** + bouton doré **`🎤 PASSER LE RELAIS À B MAINTENANT`** + confirmation. `h-screen overflow-hidden`, `whitespace-nowrap`, `tabular-nums`, Venezia 1889. Tests (2) : A all / B acapella + fin de phrase A quantifiée + bascule (`vocalTriggerDue`). `npm run check` 0/0, `node --test tests/` 99/99, `cargo check` 0, `cargo test --lib` 64/64. |
-| ALC-222 | Audio / Mix | **4 corrections du mashup test (Coldplay A + Chumbawamba B)** : **`MASTER CLOCK SYNC`** — `bpmDelta` désormais calculé sur les **BPM effectifs** normalisés à l'octave (`effectiveBpmDelta` dans `tempo.ts`) ; affichage **`TEMPOS ALIGNÉS ✓`** dès que `isBpmLocked` (`|Δ| <= 0.15`, `+page.svelte`) ; Oracle (`MixerCenter`) → *« Cadence synchronisée à <effA> BPM (Pitch B appliqué) »* quand `oracleApplyState.applied`. **Beatgrid** (`BeatgridView`) — en-tête séparé en 2 zones (`flex justify-between`, boutons `shrink-0`, légende droite `truncate`, aucune légende ne chevauche `Platine A`) + **tête de lecture 60 fps** (`requestAnimationFrame` dès que `anyPlaying`, départ immédiat à t=0). **Anti-collision vocale** — boutons rapides **`COUPER VOIX A/B`** dans un bandeau quand les deux voix sont actives en lecture (`bothVocalsActive`) ; **AUTO VOIX** mute la voix de B pendant les phrases chantées de A et la rétablit en instrumental (`autoVocalMuteDecision` + `detectActiveVocalZoneAt`). Tests (4) : `effectiveBpmDelta` octave + aligné ≤0,15, `bothVocalsActive`, `autoVocalMuteDecision`. `npm run check` 0/0, `node --test tests/` 97/97, `cargo check` 0, `cargo test --lib` 64/64. |
-| ALC-221 | UI / Oracle | **Bouton `⚡ APPLIQUER LES CONSEILS` (vue 01 · CAMELOT, Oracle Acoustique)** : `mixer.svelte.ts` — état réactif **`oracleApplyState { applied, summary, snapshot: {pitchB, lowEqA, lowEqB, autoMixBars} }`** ; **`applyOracleAdvice()`** (deux platines chargées, sinon no-op) : **pitch B** calé sur le tempo effectif de A via **`computeNormalizedTempoRatio`** (normalisation octave ×2/÷2) + synchro de phase (`elapsedSeconds`) si en lecture ; **basses LOW EQ 120 Hz** : si harmoniquement **compatible** (`rel` majeur/mineur ou `ring ≤ 1`) → Deck B **−12 dB**, Deck A **0 dB** et Auto-Mix **16 MES** ; sinon (**`ring ≥ 2`**) → Deck B **−18 dB** et Auto-Mix **8 MES** (transition courte) ; sauvegarde du `snapshot` + résumé lisible `Pitch B <x>% • Low EQ B <y> dB • <N> Mes` ; **`revertOracleAdvice()`** restaure **exactement** le snapshot (`applied=false`) ; reset `applied=false` sur `loadTrackFromPath`/`eject`. `MixerCenter.svelte` — bouton doré **`⚡ APPLIQUER`** (droite de l'en-tête, visible si 2 platines) + **`✓ RÉGLAGES APPLIQUÉS`** (infobulle=`summary`) + **`↺ ANNULER`**, `whitespace-nowrap`, `h-screen overflow-hidden`, Venezia 1889. Module pur **`oracleAdvice.ts`** (`computeOracleAdvice`/`oracleAdviceSummary`/`oracleRevertValues`/`captureOracleSnapshot`). Tests (7) : pitch B normalisé octave, LOW EQ −12/−18 + 8/16 MES selon compatibilité Camelot, revert exact. `npm run check` 0/0, `node --test tests/` 93/93, `cargo check` 0, `cargo test --lib` 64/64. |
-| ALC-220 | Audio / Stems | **VOCALS muet sur les 2 platines — cause racine prouvée par mesure** : le passe-haut DC-blocker de `cleanVocalsSamples` (ALC-218) n'était **pas normalisé** — `y = a·y + (1−a)·(x − xPrev)` donne un gain de passe-bande ≈ `2(1−a)/(1+a)` ≈ 0,022 (**−33 dB**) à 85 Hz/48 kHz, écrasant tout le spectre (mesuré ratio **0,010**, −40 dB, identique gate ON/OFF et quasi-bypass) → le stem `vocals` était perçu **muet** alors que `drums`/`bass`/`other` (qui ne passent pas par ce traitement) restaient audibles, sur **les deux** platines. **Correctif** : passe-haut reformulé **`y = a·(y + x − xPrev)`** (gain passe-bande unitaire ; mesuré ratio **0,924**, −0,7 dB) ; grâce ALC-185 assoupli dans `stems.rs` (`GATE_GAIN` 0,125 → **0,25 = −12 dB max**, `GATE_RATIO` 0,12 → 0,10, seuil conservateur — jamais proche de 0) ; diagnostic `[STEMS-DEBUG]` en `playStems` (`vocalsConnected` + `vocalsGain` + `dryGain`/`wetGain`). Tests : non-régression du niveau **absolu** (200 Hz préservé > 0,6) + test DC recalibré au régime établi. `npm run check` 0/0, `node --test tests/` 86/86, `cargo check` 0, `cargo test --lib` 64/64. |
-| ALC-219 | Audio / Stems | **Unicité des sources stems & retours UI Reset/Alignement (débogué par `systematic-debugging`)** : cause racine du « instrumental en double » **prouvée** — `player.ts` `playStems()` réécrivait `stemNodes = []` puis créait les 4 `AudioBufferSourceNode` **sans jamais `stop()`/`disconnect()` les précédentes** (restées branchées) : un re-déclenchement (AUTO VOIX / AUTO-MIX / ré-entrée `$effect`) empilait une 2e lecture. **Correctif** : `playStems()` appelle désormais **`pauseStems()`** (stop + disconnect) **avant** toute reconstruction → une seule génération active par platine. Vérifié : aucun GainNode stem ni nœud Rack FX connecté en double (`disposeStems` déconnecte, `_fxBuilt` une fois). Retours UI (BeatgridView, `whitespace-nowrap`) : **badge temporaire `✓ STEMS RÉINITIALISÉS`** après `resetDeckStems('BOTH')`, **`✓ TEMPO & PHASE ALIGNÉS`** après `alignTempoAndPhase`, **readout vocal A→B** en mode AUTO VOIX (`Entrée Voix A → Départ Voix B`, badge `⚡ ALIGNÉ`). Constantes pures **`STEMS_RESET_MESSAGE`**/**`TEMPO_PHASE_MESSAGE`** dans `stemMix.ts`. Tests (85/85) : `stemsStop` — re-play coupe la 1re génération (unicité) ; reset stems ; `computeAutoVocalPlan` expose entryA/entryB/vocalStartSeconds. `npm run check` 0/0, `node --test tests/` 85/85, `cargo check` 0, `cargo test --lib` 64/64. |
-| ALC-218 | Audio / FX | **Suppression du dédoublement vocal & propreté stem `vocals`** : `fxRack.ts` — **`fxComplementaryBalance`** (balance stricte `dryGain = 1 - mix`, `wetGain = mix`, `dry + wet === 1` — remplace l'equal-power `sqrt` qui laissait le signal direct transiter à 100 % en parallèle du traité) + **`FX_ECHO_MIN_SECONDS = 0.11`** + **`fxEchoDelayClipped`** (écho inactif ~0.001 s, actif `>= 110 ms` — supprime le slapback court qui imitait une « deuxième voix ») ; `player.ts` — `applyFxRack` consomme ces helpers ; `src/lib/utils/vocalClean.ts` — **`cleanVocalsSamples`** pur : HP < 90 Hz (coupe sub/réverb + DC), de-ess en cascade 3 pôles > ~7 kHz (sibilantes/fuites aiguës adoucies) + gate doux des silences, appliqué sur le buffer `vocals` dans `loadStems` sans dénaturer le timbre. Tests : `fxComplementaryBalance` (dry+wet===1), `fxEchoDelayClipped` (>= 0.110) , `cleanVocalsSamples` (longueur, HP supprime DC, de-ess 12 kHz vs 200 Hz, gate des silences). `npm run check` 0/0, `node --test tests/` 82/82, `cargo check` 0, `cargo test --lib` 64/64. |
-| ALC-217 | Audio / FX | **Audit câblage DSP Rack FX & renforcement de l'efficacité audible des 3 slots** : `player.ts` — nettoyage de la chaîne wet (suppression des chemins multiples `echoWet`/`delayToReturn` qui atténuaient l'effet ; chaîne unique `fxIn → filtre → shaper → flanger → délai écho dampené → fxReturn` + boucle de feedback + **send parallèle vers la réverb**) ; `fxReverbGain` porté à **0.8** (réverb audible une fois dosée) ; `mixer.svelte.ts` — `syncFxToPlayers` **respecte désormais le routage A/B/MASTER** (bypass sur la platine non ciblée) et `setFxSlot` **auto-active** le slot à la moindre retouche (jamais de curseur « mort ») ; `FxRackView.svelte` — **badge `ACTIF`/`INACTIF`** lisible (émeraude/bleu/or) sur chaque slot ; `fxRack.ts` — helper pur **`autoActivatesOnAdjust`**. Tests : auto-activation + propagation/états des 3 slots. `npm run check` 0/0, `node --test tests/` 76/76, `cargo check` 0, `cargo test --lib` 64/64. |
-| ALC-216 | UI / UX | **Refonte tactile des boutons & sliders du 05 · RACK FX (rack analogique/numérique, Venezia 1889, `h-screen overflow-hidden`)** : `FxRackView.svelte` — `<style>` stylisant `input[type=range].fx-range` (rail encastré sombre `#0a0706/#1a140f`, **capuchon laiton** `#6b5a3c→#120d0a`, ombres `inset` + crête, `tabular-nums whitespace-nowrap`) ; **boutons `−`/`+` d'ajustement fin** (`.fx-minus/.fx-plus`, mécaniques, enfoncement au clic) ajoutés sur le **Dry/Wet des 3 slots** + **jauge de niveau graduée 8 segments** (or `#edbf7a`, bleu `#3b82f6`) matérialisant l'intensité d'effet ; boutons de rack (activation des slots, sélecteurs de mode, `🔒 GARDER LA TRAÎNÉE`, REC/STOP/`ENVOYER VERS PAD LIVE`) conservant relief au clic + micro-LED témoin. Crossfader/Auto-Mix intacts en bas. `npm run check` 0/0, `node --test tests/` 74/74, `cargo check` 0, `cargo test --lib` 64/64. |
-| ALC-215 | UI / UX | **Ergonomie débutant « Texte + Symboles » & haute lisibilité du module 05 · RACK FX** : `FxRackView.svelte` — typographie montée à **12–13 px** (`font-mono tabular-nums`, `whitespace-nowrap`) sur tous intitulés/valeurs/badges/boutons ; bouton **`↺ RÉINITIALISER FX`** en tête (nouvelle action store **`resetFxRack()`** → `defaultFxRackState()` + `syncFxToPlayers`, bypass des 3 slots **sans toucher stems/lecture**) ; associations **symbole + libellé débutant** : SLOT 01 `↘/↗ FILTRE • GRAVES / AIGUS` (LPF `↘ Graves`, BPF `∧ Centre`, HPF `↗ Aigus` ; Coupure Hz / Résonance Q / Dosage), SLOT 02 `🔥 CHALEUR & VAGUE` (LAMPE CHAUDE `🔥` / FLANGER `〰` ; Chaleur/Drive, Vague/Modulation, Dry/Wet), SLOT 03 `((•)) ÉCHO & RÉVERB • TRAÎNÉE` (1/4 1/2 3/4 1 T, `🏛️ Salle`, Traînée, Filtre Traînée, `🔒 GARDER LA TRAÎNÉE`, Dry/Wet) ; banc .WAV clarifié (`● REC STEM + FX (.WAV)`, `■ STOP & SAUVER`, `⚡ ENVOYER VERS PAD LIVE`) ; `h-screen overflow-hidden`, Crossfader/Auto-Mix intacts. Nouveaux exports purs `SLOT1_MODE_UI`/`SLOT2_MODE_UI`. `npm run check` 0/0, `node --test tests/` 74/74, `cargo check` 0, `cargo test --lib` 64/64. |
-| ALC-214 | Audio / Stems | **Reset stems un clic & alignement exact du départ vocal B sur l'entrée vocale A** : `stemMix.ts` — helpers purs **`freshStemMutes()`** (vocals/drums/bass/other → false) et **`unitStemGains()`** (→ 1.0) ; `mixer.svelte.ts` — **`resetDeckStems('A'|'B'|'BOTH')`** (mutes à false, gains à 1.0, preset TOUT, `applyStemMutes` → moteur, **sans relancer l'extraction ONNX**) et `resetAllStemMutes()` y délègue ; `BeatgridView.svelte` — bouton compact **`↺ Reset Stems`** (Venezia 1889, `whitespace-nowrap`). Renforcement Auto-Voix : `launchAutoVocalSync` aligne le **pitch du vocal sur l'instrumentale** (octave normalisée `computeNormalizedTempoRatio`) avant `play()` ; `entryA`/`entryB` détectés, `entryB` quantifié sur le beat, B pré-positionné à `vocalStartSeconds=entryB` puis déclenché dès que A franchit `entryA` (immédiat si déjà dépassé). Tests : `freshStemMutes`/`unitStemGains`/`effectiveStemGain`/`stemActive` + `computeAutoVocalPlan` (quantification/trigger). `npm run check` 0/0, `node --test tests/` 72/72, `cargo check` 0, `cargo test --lib` 64/64. |
-| ALC-213 | Audio / FX | **Module 05 · RACK FX — DSP stems, Filtre, Saturation/Flanger, Écho/Reverb & Export `.WAV`** : `src/lib/audio/fxRack.ts` (module pur) — types, `defaultFxRackState`, `fxDelaySeconds(division, bpm)` (1/4=1, 1/2=2, 3/4=3, 1 T=2/3 beat, clamp BPM 40–220), `fxEqualPower` (dry/wet à puissance égale), `clampLivePadIndex`/`fxRecordingFileName`. `src/lib/audio/player.ts` — sous-graphe Rack FX **lazy** (`ensureFxGraph`, inséré dry/wet entre `outGain` et `analyser`, lecture standard intacte tant qu'aucun slot actif) : Slot 01 `BiquadFilter` LPF/BPF/HPF (cutoff 40–16 k, Q 0.2–12, dry/wet), Slot 02 `WaveShaper` tanh (lampe chaude, drive) + ligne courte modulée par LFO `OscillatorNode` (flanger, modulation), Slot 03 `DelayNode` sync BPM + feedback + `dampen` + `tailHold` + réverbération stéréo synthétique `Convolver` (impulsion de bruit exponentiel) ; `applyFxRack(fx, bpm)` ; `startFxRecording`/`stopFxRecording` (MediaRecorder sur `MediaStreamAudioDestinationNode`) → blob URL. `mixer.svelte.ts` — état `fxRack` (`$state`), cible `deck` A/B/MASTER + `stemTarget`, 3 slots, enregistreur (`isRecordingFx`, `fxRecordingDurationSec`, `lastRecordedFxBlobUrl/Name`), `syncFxToPlayers`, `sendLastFxRecordingToLivePad`. `FxRackView.svelte` (Venezia 1889, `h-screen overflow-hidden`, Crossfader intact) : matrice d'assignation DSP, 3 tranches, banc `.WAV` (RECORD/DURÉE/VU L-R/STOP/VERS PAD LIVE). Tests : état, subdivision BPM, dry/wet, export/pad. `npm run check` 0/0, `node --test tests/` 71/71, `cargo check` 0, `cargo test --lib` 64/64. |
-| ALC-212 | Audio / Mashup | **Élimination définitive du ralentissement vocal — normalisation d'octave BPM centralisée & garde-fou playbackRate** : audit → le chemin fautif était `Player.setPlaybackRate` qui appliquait `rate = 1 + pitchPercent/100` **sans garde-fou** (un ratio `~0.52` de `86.3/166.1` était appliqué tel quel → vocal ralenti et pitché vers le bas). Helper unique **`computeNormalizedTempoRatio(sourceBpm, targetBpm)`** (`src/lib/utils/tempo.ts`) : ajuste `effectiveSourceBpm` par `×2/÷2` tant que `target/eff > √2` ou `< 1/√2` (Julia 166.1 vs Crying 86.3 → `effectiveSourceBpm = 83.05`, `ratio = 1.0391`), utilisé par `alignTempoAndPhase()`, l'**Auto-Mix** (pitch glide) et les autres chemins. **Garde-fou dur** **`normalizePlaybackRate(rate)`** dans `Player.setPlaybackRate` : un ratio `~0.5`/`~2.0` est normalisé `×2/÷2` puis borné à **`[0.75 ; 1.35]`** ; `AudioContext.sampleRate` forcé à **48 kHz** (re-échantillonnage stems auto sans division de vitesse) et `preservesPitch` (+ `webkit`/`moz`) ré-affirmé. Tests = preuve Julia/Crying (ratio 1.039 jamais 0.519) + rejet `normalizePlaybackRate(0.52) ≈ 1.04`. `npm run check` 0/0, `node --test tests/` 67/67, `cargo check` 0, `cargo test --lib` 64/64. |
-| ALC-211 | Audio / Mashup | **Normalisation d'octave BPM (double/demi-tempo) & time-stretch vocal** : helper pur **`normalizeOctaveBpm(referenceBpm, candidateBpm)`** (`src/lib/utils/tempo.ts`) — si `ratio = bpm/ref ∈ [1.75 ; 2.25]` → renvoie `bpm/2`, si `∈ [0.44 ; 0.57]` → `bpm×2`, sinon inchangé ; appliqué dans `mixer.svelte.ts` à **`alignTempoAndPhase()`** (le `playbackRate` de B est posé sur le tempo **normalisé**) et au **pitch glide AUTO-MIX** (`targetPitch`) — sur *Julia* (166.1 BPM) face à *Crying in the Rain* (86.3 BPM), B est normalisé à `83.05` → `playbackRate = 86.3 / 83.05 = 1.039` (**+3,9 %**, au lieu de `0.519` = **−48 %**). **`preservesPitch = true`** confirmé sur le lecteur (`player.ts` l.104 + `setPlaybackRate`) : la clé Camelot `9A` et le timbre vocal restent justes sur les petits écarts (±6 %, cas +3,9 %). Tests Node `normalizeOctaveBpm` (ratio 2, 0.5, hors intervalle, bornes, cas Julia/Crying). `npm run check` 0/0, `node --test tests/` 64/64, `cargo check` 0, `cargo test --lib` 64/64. |
-| ALC-210 | UI / UX | **Restauration de la hauteur pleine colonne & cinématique cylindrique 3D du Tambour (bug vidéo `height:0`)** : `+page.svelte` — grille 3 colonnes passée en **`items-stretch h-full min-h-0`** (wrappers `col-span-3/6` en `h-full min-h-0`) ; `MixerCenter.svelte` — racine **`h-full flex flex-col justify-between min-h-0`**, scène **`relative flex-1 min-h-0 w-full overflow-hidden`** ; le wrapper du `{#key centerView}` en `absolute inset-0 flex flex-col min-h-0 overflow-hidden` avec **`in:fly/out:fly`** (`x = ±340`, `duration 360`, `opacity 0.15`, `easing: cubicOut`) — la chaîne `h-screen > h-full > flex-1` redonne une **hauteur positive** : plus de `height:0` ni de Crossfader remonté sur fond noir. `HorologicalBarrelNav.svelte` — **2 Médaillons de Boussole Horlogère** (`w-11 h-11 rounded-lg` laiton sculpté `#33271e/#1f1813/#120d0a`, bordure `#7c6649`, chanfrein) avec **index de boussole vénitienne SVG massif** (pointe diamantée or `#edbf7a` + empennage ciselé + anneau central) orienté L/R et **tournant de ±20° à l'impulsion** ; tambour : **ombres courbes profondes** L/R `from-[#090604] via-transparent to-[#090604]`, vernier doré haut/bas, 4 rivets d'angle, guichet verre saphir double filet or ; **titre du guichet glissant** via `{#key centerView}` + `in:fly/out:fly` synchronisé avec la colonne. `npm run check` 0/0, `node --test tests/` 58/58, `cargo check` 0, `cargo test --lib` 64/64. |
-| ALC-209 | UI / UX | **Correction cinématique horizontale sans débordement & sculpture horlogère du Tambour (bug vidéo)** : `MixerCenter.svelte` — la scène centrale passe en `relative flex-1 min-h-0 w-full overflow-hidden` ; le wrapper enfant du bloc `{#key centerView}` est en **`absolute inset-0 flex flex-col min-h-0 overflow-hidden`** ; transition **horizontale pure `in:fly / out:fly`** (`x = ±320`, `duration 340`, `opacity 0.2`, `easing: cubicOut`) — les deux calques (entrant/sortant) en `absolute inset-0` glissent **côte à côte** dans le cadre `overflow-hidden` et ne peuvent **jamais s'empiler verticalement ni déborder sous le Crossfader Master** (zéro débordement en vidéo). `HorologicalBarrelNav.svelte` — chevrons `◀ / ▶` supprimés (remplacer par **2 poussoirs mécaniques de chronographe** laiton oxydé `#2b221c → #120d0a` bordure `#6b5a45` contenant un **SVG d'aiguille vénitienne** : tige dorée `#edbf7a`, anneau contrepoids ajouré, pointe fer-de-lance) ; tambour : **échelle vernier gravée** haut/bas qui défile (±5 px au cran), **4 micro-rivets laiton** aux coins du boîtier, **guichet actif sculpté** (fond velours `#16100c`, double filet or `#edbf7a`, reflet saphir, 1 ligne `whitespace-nowrap`), **6 pierres d'horlogerie** rubis/or serties avec surbrillance or vive sur l'actif. `npm run check` 0/0, `node --test tests/` 58/58, `cargo check` 0, `cargo test --lib` 64/64. |
-| ALC-208 | Méthodologie | **Intégration ciblée des 4 skills Design Engineering (`jakubkrehel/skills`) dans `.agents/skills/` + déclaration dans `.clinerules/03-ui-ux-et-depot.md`** : clone temporaire supprimé après copie ; installation de **`better-motion`** (animations UI **60 fps** `cubic-bezier(0.22,1,0.36,1)` sans désynchronisation d'état), **`better-ui`** (contrôles tactiles — alignement optique, rayons laiton/ébène, zones de clic, états survol/actif), **`better-typography`** (Anti-Wrap `whitespace-nowrap`, `tabular-nums` BPM/fréquences/durées/dB, contraste sur fond sombre) et **`build-design`** (maquettes Stitch → Svelte 5, en binôme avec `stitch-to-svelte`) ; les 4 `SKILL.md` vérifiés ; section **`## Compétences Design Engineering (.agents/skills/)`** ajoutée dans `.clinerules/03` avec **clause de priorité stricte** (`.stitch/DESIGN.md` *Venezia 1889* + `h-screen overflow-hidden` prioritaires en cas de divergence stylistique). |
-| ALC-207 | UI / UX | **Sublimation Luxe Horloger & Dynamique (Skills + Tambour, Platines, Console)** : intègre la grille **« Luxe Horloger & Dynamique Instrumentale »** dans `.agents/skills/unslop/SKILL.md` (section `## Standard Luxe Horloger & Dynamique (AlcheMix II)`, 6 règles : matériaux nobles ébène/laiton/cuves, reflets spéculaires & verre saphir + micro-vis, lisibilité Anti-Wrap une seule ligne + `JetBrains Mono tabular-nums`, affordance directionnelle & double codage, physique `cubic-bezier(0.22,1,0.36,1)` sans reflow, réactivité lumineuse au signal audio) et centralise les tokens dans **`.stitch/DESIGN.md`** (créé — palette Venezia 1889, typographies, 3 couches matière, courbes & durées, halos LED, curseurs laiton). Passe appliquée : **Tambour** (`reflet courbe verre saphir + vignette latérale profonde + graduation gravée sur la bordure supérieure` ; guichet actif `min-w-240px` texte `#ffddb0` une ligne + **double lunette laiton poli** + rivets d'angle + micro-LED respirante ; molettes biseautées avec **moletage animé à l'impulsion** + `active:scale-95` ; **halo doré progressif** sous le rivet actif) ; **Platines DeckA/DeckB** (faders Volume/Pitch en **curseur laiton rainuré** avec **trait central émeraude `#10b981`** (A) / **bleu `#00A3FF`** (B) + ombres réalistes ; **halo dynamique en lecture** sur le bandeau + reflet verre saphir ; boutons **PLAY mécanisés** `inset 0 1px 0 rgba(255,221,176,0.12)` + `duration-200`) ; **Console MixerCenter** (poignées Crossfader en laiton rainuré avec trait central or `#edbf7a`). `npm run check` 0/0, `node --test tests/` 58/58, `cargo check` 0, `cargo test --lib` 64/64. |
-| ALC-194 | UI / UX | **Refonte ergonomique & réalisme 3D du Tambour Chronographe (`HorologicalBarrelNav.svelte`)** : ① **guichet central élargi sur une seule ligne** — tambour étendu sur toute la largeur utile (3 zones internes en perspective 700px : cran précédent ~26 % `rotateY(28°)` / **guichet actif ~48 % `min-w-230px`** / cran suivant ~26 % `rotateY(-28°)`), libellé actif `index • label` en `text-13px font-bold tracking-0.14em whitespace-nowrap text-#edbf7a`, guichet en **verre saphir bombé** (lunette laiton brossée, 2 micro-vis dorées, reflet diagonal + ombre portée interne) ; ② **commande directionnelle explicite** — les 2 roues crantées ambiguës remplacées par 2 **molettes mécaniques laiton** (`w-11 h-10`) à chevrons **◀ / ▶** dorés + texture moletée qui **glisse au clic** (`prev/nextCenterModule`) ; ③ **relief cylindrique photoréaliste** — dégradé vertical laiton/ébène, ombres profondes courbes haut/bas, bande lumineuse métallique centrale or vénitien, stries verticales de moletage sur les bords ; **glisser-déposer horizontal** sur le tambour (`pointerdown`/`pointermove`/`pointerup`, tirer vers la gauche = suivant / droite = précédent, seuil ≥ 24 px) en plus du clic sur les crans latéraux, la molette souris et les 6 rivets ; rôle ARIA `group` (0 warning). Synchronisation mécanique avec le chariot central inchangée (`420 ms cubic-bezier(0.22,1,0.36,1)` via `moduleStepDelta`). `npm run check` 0/0, `node --test tests/` 58/58, `cargo check` 0, `cargo test --lib` 64/64. |
-| ALC-206 | UI / UX | **Réalisme horloger 3D du Barillet & synchronisation mécanique roue crantée / colonne centrale.** `HorologicalBarrelNav.svelte` : suppression de la rangée des 6 onglets rectangulaires plats (remplacée par **6 rivets lumineux** ronds, LED émeraude/or sur `04 STEMS IA` si stems actifs) ; **roues dentées SVG 16 dents** aux extrémités (dégradé radial laiton `#edbf7a → #8c6d3f`, corps ajouré, axe riveté doré) dont la **rotation cumulative `gearRotation` pivote de ±60°/cran** (`applyNav` → delta signé × 60°, 420 ms `cubic-bezier(0.22,1,0.36,1)`) ; **tambour cylindrique en perspective 3D** (`perspective:700px`, gradient vertical courbure laiton/ébène + reflet spéculaire central + stries de moletage verticales sur les bords) avec **3 cams `rotateY`** (précédent à 34° / actif **guichet central « verre bombé »** encadré or vénitien / suivant −34°), crans précédent/suivant **cliquables directement**, + molette `onwheel` anti-rebond ~180 ms + raccourcis F1–F6. **`mixer.svelte.ts`** : nouveau compteur signé **`moduleStepDelta`** (+1 suivant / −1 précédent / écart court d'un rivet, via `viewNav.moduleStepDelta`) publié **atomiquement** avec `centerView`, ramené à 0 après la course (430 ms). **`MixerCenter.svelte`** : vues centrales enveloppées dans un **chariot mécanique** (`relative overflow-hidden flex-1 min-h-0`) avec `{#key centerView}` + `in:gearSlideIn/out:gearSlideOut` (même **420 ms** et même courbe `cubic-bezier(0.22,1,0.36,1)` — easing personnalisée, `cubicBezier` absent de `svelte/easing`) : **delta > 0** l'ancien panneau glisse vers la gauche (`translateX(-100 %)`) et le nouveau entre depuis la droite (`100 % → 0 %`), **delta < 0** symétrique inverse — donne l'impression physique que le tambour entraîne mécaniquement la colonne. Zéro régression sur les 4 vues existantes ni le `? GUIDE MASHUP`. `npm run check` 0/0, `node --test tests/` 58/58, `cargo check` 0, `cargo test --lib` 64/64. |
-| ALC-205 | UI / UX | **Refonte progressive de la console centrale (Étape 1 — préparation des modules RACK FX & MIX LIVE) : Navigation par Barillet Horloger animé à 6 crans.** `CenterView` étendu aux **6 modules + guide** (`camelot | beatgrid | library | stems | fx_rack | live_mix | guide`) ; `viewNav.ts` (module pur testable) expose **`CENTER_MODULES`** ordonné (01 ROUE DE CAMELOT · 02 BEATGRID · 03 LIBRAIRIE · 04 STEMS IA · 05 RACK FX · 06 MIX LIVE) et les helpers purs **`nextCenterModule`** (boucle 06→01) / **`prevCenterModule`** (01→06) / **`setCenterModule`** ; le store (`mixer.svelte.ts`, état retyé `CenterView`) ré-exporte `CENTER_MODULES` et délègue ses méthodes `nextCenterModule()/prevCenterModule()/setCenterModule(id)`. **`HorologicalBarrelNav.svelte`** remplace la barre plate d'onglets : boîtier laiton encastré (`#120d0a` / bordure `#4f4539`), engrenages dorés ◄► (micro-rotation au clic), **cylindre compteur** (module précédent `opacity-45 scale-90` · actif illuminé or vénitien `#edbf7a bg #201a17 text #edbf7a` avec micro-LED dorée · suivant `scale-90`, transition `ease cubic-bezier(0.22,1,0.36,1)`), **6 pastilles gravées** cliquables (surbrillance dorée sur l'index actif, LED émeraude/or sur 04 STEMS IA dès que des stems sont actifs, `title` au survol) + **molette `onwheel` anti-rebond ~180 ms** + raccourcis **F1–F6** (ignorés en saisie texte dans la Librairie). **`FxRackView.svelte`** (coquille 3 slots stems : SLOT 01 FILTRE RÉSONANT · SLOT 02 SATURATION & FLANGER · SLOT 03 ÉCHO BANDE SYNC BPM + bandeau d'enregistrement `rec .WAV 44,1 kHz 16 bit`) et **`LiveMixView.svelte`** (coquille 2 colonnes asymétriques **55 %/45 %** : Playlist Harmonique Automatique / Mini-Rack FX & grille 8 Pads Sampler) — vues d'attente `flex-1 min-h-0 overflow-hidden`. `MixerCenter.svelte` branche les 6 vues + guide avec **`transition:fade` (160 ms)** et **conserve intact le Crossfader Master** ; zéro régression sur les 4 vues existantes ni sur le `? GUIDE MASHUP` (le guide reste ouvert via `toggleMashupGuide` de `+page.svelte`). `h-screen overflow-hidden`, identité **Venezia 1889** (ébène/laiton/or vénitien). `npm run check` 0/0, `node --test tests/` 55/55, `cargo check` 0, `cargo test --lib` 64/64. |
-| ALC-204 | UI / UX | **Lisibilité du Ruban Beatgrid (revue visuelle post-ALC-203, direction Venezia 1889 — chrome sobre, une seule silhouette riche)** : ① **repères de mesure lisibles** — étiquettes `M{n}` en **police 11 px** affichées **toutes les 4 mesures (2 M en ZOOM 4 M)** avec **espacement ≥ 48 px** garanti et **sans répéter `INTRO / COUPLET / REFRAIN`** par mesure (lignes de grille fines conservées toutes les mesures) ; ② **badge de platine explicite** en tête de chaque ruban (remplace `Platine A • Émeraude` et le micro-label `Phrase / Voix`) : **`PLATINE A • INSTRUMENTAL`** (émeraude) et **`PLATINE B • VOIX SEULE`** (bleu) selon les stems réellement actifs (`stemActive`) ; ③ **vraies variations musicales sur A ET B** — le graphique supérieur de chaque ruban est alimenté par **`composeSelectedStemsEnvelope`** (`drums+bass+other` en mode INST, `vocals` en mode ACAPELLA — fini le Deck A vide et les gros rectangles plats sur B) et rendu en **silhouette d'enveloppe musicale sculptée** (barres verticales rapprochées de 2 px, hauteur ∝ énergie réelle, remplissage translucide + crête lumineuse émeraude A / bleu électrique B, respirations = creux) à la place des rectangles uniformes à hauteur fixe ; `MixerCenter` — 4e onglet épuré en **`STEMS IA`** (suppression du libellé résiduel `blend`). `npm run check` 0/0, `node --test tests/` 51/51. |
-| ALC-203 | Audio / Mashup | **Pré-cue automatique du vocal B & synchro exacte au démarrage de la voix A (`⚡ AUTO VOIX`, systematic-debugging, preuve par code)** : cause racine — `launchAutoVocalSync` déclenchait B via `pv.seek(vocDeck.elapsedSeconds)` (remis à `0` par `setTransport('B','stopped')`), donc **B subissait toute son intro silencieuse** avant que sa voix ne parte (décalage = durée de l'intro). Correctif : (`stemMix.ts`) `detectFirstVocalEntrySeconds` **durci** (seuil `0.18`, créneau soutenu ≥ 4 bins — ignore les micro-résidus Demucs et ne renvoie plus `0.0 s` sur une intro instrumentale) + **`computeAutoVocalPlan`** (pur) qui calcule **`entryA`** = début voix de l'instrumentale (repère) **et** **`entryB`** = début voix du vocal (pré-cue) + `detectActiveVocalZoneAt` ; (`mixer.svelte.ts`) `launchAutoVocalSync` **pré-positionne B à `vocalStartSeconds`** (= `entryB`, quantifié sur le downbeat, **sauf** si l'utilisateur a déjà placé le curseur de B dans une zone vocale active > 0.18 → respect de son choix), démarre l'inst à `00:00` et déclenche **B à la milliseconde exacte** où `inst.elapsedSeconds >= entryA` (boucle rAF indépendante de l'onglet) ; si l'inst a déjà dépassé `entryA`, vocal déclenché **immédiatement** sur le downbeat. Retour visuel (`BeatgridView.svelte`) : le bouton `⚡ AUTO VOIX` affiche **`⏳ ATTENTE ENTRÉE VOIX A (entryA) → DÉPART VOIX B (vocalStartSeconds)`** pendant l'attente. Tests Node (`tests/stemsMix.test.ts`, A 16 s / B 12 s : B pré-cue à 12 s et déclenché exactement à 16 s ; inst déjà passée → immédiat ; curseur utilisateur en zone vocale respecté ; micro-résidus < 0.18 / < 4 bins ignorés). `npm run check` 0/0, `node --test tests/` 51/51, `cargo check` 0. |
-| ALC-200 | Audio / Régression | **Durcissement anti-exception du rendu BEATGRID (cold-start)** : **badge de debug visuel `Vue active : {centerView}`** dans l'en-tête de `MixerCenter` (preuve immédiate du basculement au clic). `BeatgridView.svelte` — **tous les accès** (`bpm`/`gridOctave`/`duration`/`waveformPeaks`/`getStemEnvelopes`/`vocalEnv`/`phraseBlocks`/`measureInfo`/`measuresFor`/`beatsFor`/`conflictAt`) sont **protégés** contre `null`/`undefined`/`NaN`/`Infinity` et la division par zéro (repli sûr `SAFEBEAT`/`WAVE_W`/tableaux vides) ; les dérivés complexes (`beatSecA/B`, `strideA/B`, `playheadA/B`, `conflict`, `measureCart`) passent par `$derived.by(() => try {...} catch (err){ console.error('[BEATGRID-ERR]', err); return fallbackSafe; })`. Contexte réel Deck A 96.3 BPM `9B` + Deck B 96.2 BPM `10B` (stems prêts) : plus aucune donnée ne peut figer le composant. `npm run check` 0/0, `node --test tests/` 43/43, `cargo check` 0. |
-| ALC-199 | Audio / Régression | **Réparation du bouton d'onglet `BEATGRID` (MixerCenter)** : la cause se situe sur le bouton / la gestion de `centerView`, pas dans `BeatgridView`. Barre des 4 onglets convertie en **grille stricte `grid grid-cols-4 gap-1 relative z-20`** ; chaque bouton `type=button relative z-20 cursor-pointer` occupe exactement 25 % de la largeur ; le 4e onglet `STEMS IA` **ne chevauche plus `BEATGRID`** (suppression de `flex-1/min-w-0/whitespace-nowrap`) ; `console.info('[TAB] centerView ->', …)` ajouté au clic de chaque onglet (diagnostic console immédiat) ; **aucun `$effect` / aucune affectation ne réinitialise `centerView` hors guide** (vérifié). `svelte:boundary` envisagé puis écarté (`svelte:fallback` non supporté par la version Svelte installée). `npm run check` 0/0, `node --test tests/` 43/43, `cargo check` 0. |
-| ALC-198 | Audio / Régression | **Correctif Beatgrid post-ALC-197** (systematic-debugging) : (1) **Accès à l'onglet `BEATGRID` restauré** — câblage onglet prouvé correct (`onclick → centerView='beatgrid'` + branche `{:else if}`), la régression était une **exception runtime au montage** due à la boucle `requestAnimationFrame` à vide + au rendu `<BridgeSuggester/>` ajoutés par ALC-197 → **suppression** ; positions désormais pilotées par la **réactivité Svelte** (`elapsedSeconds` via `syncPlayback`). (2) **Briques de phrase branchées sur le stem `vocals` réel** : `vocalPhraseEnvelope` (pondéré par `stemGains.vocals`, à `0` si `stemMutes.vocals`) utilisé par `phraseBlocks` quand `stemsStatus==='ready'` (`getStemEnvelopes().vocals`), repli `waveformPeaks` sinon → vraies phrases chantées en briques / espaces libres `SILENCE / INSTRUMENTAL`. Tests : bascule d'onglet vers `'beatgrid'` (depuis guide/stems/library via `viewNav.switchCenterView`) + priorité vocals (pondération/mute). `npm run check` 0/0, `node --test tests/` 43/43, `cargo check` 0, `cargo test --lib` 64/64. |
-| ALC-197 | UI / UX | **Refonte du Beatgrid en « Ruban d'Arrangement Musical »** (Venezia 1889, `h-screen overflow-hidden`) : barre des 4 onglets + bandeau **✓ MIX HARMONIQUE OPTIMAL** conservés ; **barre d'outils compacte** (ZOOM 4/8/16 MES, GRILLE CIBLE A/B, CALER TEMPS 1, micro ◄►, pastille RYTHME VERROUILLÉ ✓) ; **suppression des 2 sous-graphes TEMPO/CLÉS** ; **2 rubans empilés** (Platine A émeraude / B bleu) avec **aiguille dorée centrale + cartouche MESURE 05.1**, **traits toutes les 4 mesures** (M1 • INTRO, M5 • COUPLET, M9 • REFRAIN), **piste haute = briques de phrase** (voix/mélodie en blocs arrondis, zones de silence vides) et **piste basse = pulsation 1-2-3-4** (bille du temps 1 plus grosse) pour caler A/B à l'œil ; **ligne centrale de détection de conflit** (✓ FUSION PARFAITE • A (INST) + B (VOIX) — ZÉRO CONFLIT, ou halo ambre/cuivre ⚠ CONFLIT VOIX DÉTECTÉ) ; **zone basse conservée et aérée** (4 Hot Cues, loops ½..16, barre Mashup 3 modes + ⏸ PAUSE, ↺ RETOUR CALAGE), sans ascenseur. `npm run check` 0/0, `node --test tests/` 41/41, `cargo check` 0, `cargo test --lib` 64/64. |
-| ALC-196 | Audio / UI | **3 modes de déclenchement Mashup dans le Beatgrid** : remplace le bouton unique par **▶ A + B** (simultané, stems strictement respectés), **⚡ Auto Voix** (déclenchement calé sur l'entrée vocale de l'instrumentale) et **🎛 Inst → Voix Manuelle** (arme la vocale puis bascule en bouton pulsant doré **🎤 Lancer Vocal [A/B]**). Store : état `mashupLaunchState` (`mode` / `instDeck` / `vocalDeck` / `targetEntrySeconds`) + actions `launchSimultaneous` / `launchAutoVocalSync` (boucle rAF 60 fps `vocalTriggerDue(elapsed, target)` → démarre `vocalDeck` ; si déjà dépassé, quantifie au downbeat suivant) / `launchInstWaitManualVocal` + `triggerManualVocalNow` / `pauseMashupLaunch` (pause + `ctx.suspend()` + `idle`). Logique pure `stemMix.ts` : `detectFirstVocalEntrySeconds` (premier créneau > 0.14 sur ≥ 3 bins, quantifié sur le temps fort avec offset de grille) + `resolveMashupRoles` (A instrumentale / B vocale, défaut). **Marqueur doré `▼ ENTRÉE VOIX`** dessiné sur le canvas de la platine instrumentale à `targetEntrySeconds`. Tests `node --test` (détection + quantification, rôles A/B, déclenchement auto/manuel). `npm run check` 0/0, `node --test tests/` 41/41, `cargo check` 0, `cargo test --lib` 64/64. |
-| ALC-195 | Performance | **Chargement des 4 Stems WAV en IPC binaire brut (zéro JSON)** : `read_audio_file_bytes` renvoyait un `Vec<u8>` sérialisé en **JSON array** (~92 Mo réels → ~350 Mo de texte sur le pont IPC). Nouvelle commande **`read_audio_file_raw(path) -> tauri::ipc::Response`** (`tokio::fs::read`, enregistrée dans `generate_handler!`) qui fait passer les octets **en binaire brut sans sérialisation** ; frontend `readAudioFileRaw(path) -> Promise<ArrayBuffer>` (`invoke<ArrayBuffer>`) ; `Player.loadStems` lit et décode les 4 WAV **en parallèle** (`Promise.all`) via `decodeAudioData(ArrayBuffer)` **directement** (plus de `Uint8Array`/`Blob` intermédiaires) + log `[STEMS-PERF]` (objectif `< 350 ms`). Les stems restent **WAV 16-bit PCM stéréo 44,1 kHz** (aucun re-décodage). Test Rust `read_audio_file_raw` (lit un fichier réel sans erreur + octets EXACTS via le même accès disque). `npm run check` 0/0, `node --test tests/` 38/38, `cargo check` 0, `cargo test --lib` 64/64. |
-| ALC-193 | Audio / Régression | **Démarrage instantané & `⏸ PAUSE A + B` fiables (Beatgrid, systematic-debugging)** : `loadStems` décode les 4 WAV **en parallèle** (`Promise.all`, fin du for-await séquentiel ~8×62 Mo qui gelait ~30 s) ; `ensureStemsLoaded` garde **verrou anti-réentrance** `_loadingStems[id]` + **mémorise la position** ; **pré-chauffage silencieux** des 4 `AudioBuffer` dès `stemsStatus==='ready'` (cache disque ou extraction) via `ensureDeckPlayer` + `void ensureStemsLoaded` → démarrage `< 50 ms` ; `▶ LANCER A + B` prépare les deux platines en `Promise.all`. **PAUSE** : `anyPlaying` pilote le bouton, le clic appelle **directement** `Player.pause()` (A+B) — coupe `stemNodes` + `audio` + **`AudioContext.suspend()`** et mémorise `stemOffsetSeconds` ; reprise depuis la position pause (`pausedPosA/B`) ou `startPos` après `↺ RETOUR CALAGE`, sans `$effect` de relance. Tests `stemsStop` (pause couple/suspend/conserve la position/reprend ; re-play idempotent ≤ 4 sources). `npm run check` 0/0, `node --test tests/` 38/38, `cargo check` 0, `cargo test --lib` 63/63. |
-| ALC-192 | Audio / Régression | **Correctifs bloquants** (*systematic-debugging, preuve par code*) : (1) **Pré-écoute Librairie réparée** — `LibraryView` abandonne `convertFileSrc`/`asset://` (bloqué WebView2, catch silencieux) pour le pipeline `read_audio_file_bytes → Blob URL` (`mimeFromPath`), **révocation propre de l'ancienne URL**, `console.error` à chaque échec, bascule `▶/❚❚` conservée (helper pur `audioBytes.createPreviewObjectUrl` testé). (2) **`▶ LANCER A + B` fiable (stems)** — `prepareDeckPlayback(id)` (crée/adopte le `Player`, `resume()` l'AudioContext, `await ensureStemsLoaded`, pose pitch/position, sans play) exécuté **dans le geste** avant `setTransport('playing')` + `play()` simultanés ; les platines **adoptent le Player pré-créé** (plus de doublon d'AudioContext) ; **aucune annulation mutuelle `_playGen`**, respect strict des `stemMutes`. Tests Node `syncPlay` (Blob URL & révocation + démarrage simultané A+B sans annulation + indépendance). `npm run check` 0/0, `node --test tests/` 36/36, `cargo test --lib` 63/63. |
-| ALC-191 | UI / UX | **Onboarding intégré « Codex de l'Alchimiste »** : bouton **`? GUIDE MASHUP`** dans la barre supérieure (`+page.svelte`, bordure laiton oxydé `#4f4539` → passée en or `#edbf7a` + `aria-pressed="true"` quand le guide est actif, **fermeture à `Escape`**) qui ouvre, dans la colonne centrale, **`MashupGuideView.svelte`** (guide pas à pas sur 6 étapes, défilement interne `overflow-y-auto`, `h-screen` intact) : en-tête *MANUEL DE L'ALCHIMISTE • CRÉER UN MASHUP EN 6 ÉTAPES* + bouton doré **✕ RETOUR À LA CONSOLE**, frise de médaillons `01–06`, cartes d'étapes Venezia (cuves `#120d0a` bordées laiton `#4f4539`, numéros `JetBrains Mono` dorés, codes couleur platine A émeraude / B bleu / or, astuces DJ) chacune avec une **action directe `openTabFromGuide(...)`**. Store : `centerView` étendu à `'guide'` + `previousCenterView`, **`toggleMashupGuide()`** (aller-retour exact vers la vue précédente) et **`openTabFromGuide(tab)`** déléguées au module pur `viewNav.ts`. `npm run check` 0/0, `node --test tests/` 34/34, `cargo test --lib` 63/63. |
-| ALC-190 | Audio / UI | **Beatgrid & Auto-Mix sensibles à la sélection de stems** : `Player` calcule une **enveloppe 512 bins/stem** (`getStemEnvelopes`) ; `composeSelectedStemsEnvelope` fait afficher au **Beatgrid l'enveloppe des seuls stems actifs** (`!muted && gain>0.02`, repli enveloppe globale si tous/aucun actif ou stems non extraits) avec **coloration par bande** selon les stems actifs et **badge `FILTRE : VOIX SEULE` / `INST (BATT+BASSE+INST)`** (recalcul réactif, canvas 60 fps). **AUTO-MIX strictement fidèle aux stems du DJ** : ne joue jamais que les stems choisis (aucun `setStemMode(false)`, aucune mutation `stemMutes`/`stemGains`) ; **mode fusion Mashup** (`isComplementaryMashup` : une platine vocale seule + l'autre instrumentale) → le crossfader **glisse vers 50/50 sans Bass-Swap** (`resolveAutoMixTarget`) et le bouton affiche **`⇄ AUTO-MASHUP (50/50)`** ; sinon transition DJ standard `0↔100` + Bass-Swap. Logique pure (`stemMix.ts`) testée `node --test` (compose / isComplementaryMashup / resolveAutoMixTarget). `npm run check` 0/0, `node --test tests/` 31/31, `cargo check` 0, `cargo test --lib` 63/63. |
-| ALC-189 | UI / UX | **Correction du déploiement du tiroir `MÉTADONNÉES & SPECS AUDIO` rogné par le bas de fenêtre** : `HorologicalDrawer` accepte une prop `direction?: 'down' | 'up'` (défaut `down`). En `direction='up'` (appliquée aux tiroirs META des deux platines), le panneau déployé s'affiche en **volet superposé au-dessus de la poignée** (`absolute bottom-full left-0 right-0 mb-1 z-30`, fond opaque `#17120f`, bordure laiton lumineuse `rgba(237,191,122,0.7)`, ombre portée `0 -12px 28px rgba(0,0,0,0.95)`) **sans repousser la platine ni déborder** ; **fermeture automatique au clic extérieur et à `Escape`**. Contenu META refondu en **grille horizontale compacte 3 colonnes** `grid-cols-[64px_1fr_auto]` (`64px` pochette · `1fr` titre/artiste/album/genre/année · `auto` badge technique vertical Format/Échantillonnage/Débit). `h-screen overflow-hidden` intact — 100 % des infos visibles sans rognage. `npm run check` 0/0. |
-| ALC-188 | UI / UX | **Enrichissement visuel & synchro bidirectionnelle complète de la console centrale `STEMS IA`** : onglet `STEMS IA` nettoyé (`whitespace-nowrap`, pastille d'activité `shrink-0`, sans chevauchement) ; **symboles Material Symbols par tranche** (`mic`/`album`/`waves`/`piano`) illuminés couleur canal (émeraude A / bleu B) si audible, bronze `#7a6449` si coupé ; **faders verticaux étendus** (`flex-1 min-h-[150px]`) avec graduations gravées `100/75/50/25/0 %` + hairlines ; **colonne de 10 micro-LEDs** par fader éclairée de bas en haut selon le niveau effectif (`muted ? 0 : volume`) — base en couleur canal, segments > 85 % en or `#edbf7a`, tout éteint `#1a1410` si muet/0 %. **Synchro bidirectionnelle** : `stemActive = !muted && gain > 0.02` (état effectif, source unique `stemMix.ts`) ; clic d'un bouton de stem sous `DeckA`/`DeckB` (`hitStem`) → **mute** s'il est audible, sinon lève le mute **et restaure le volume à 1.0** (si un fader central avait été mis à 0 %) ; mini-indicateur `%`/opacité sur les boutons latéraux quand le volume central < 100 %. `npm run check` 0/0, `node --test tests/` 27/27, `cargo check` 0, `cargo test --lib` 63/63. |
-| ALC-187 | UI / UX | **Console centrale `STEMS IA` (`StemsMixerView.svelte`) dans `MixerCenter` — second poste de mixage 4 Stems 100 % synchronisé avec les tiroirs latéraux `DeckA`/`DeckB`** : les deux partagent strictement le même état réactif du store (`stemsStatus`/`stemsProgress`/`stems`/`stemGains`/`stemMutes`/`stemsExported`) — extraction, cache, Mute/Solo, presets (ACAPELLA/INST) et volumes déclenchés de part et d'autre apparaissent instantanément, sans recalcul. `stemGains` devient la **source unique de vérité du volume par stem (0..1)** appliqué au Player via `setStemVolume` (rampe `setTargetAtTime` 15 ms) ; `effectiveGain = muted ? 0 : volume`. 4e onglet central (`centerView` étendu à `'stems'`) avec pastille lumineuse si stems prêts/actifs : 2 baies symétriques PLATINE A/B (émeraude/bleu électrique) — statut temps réel, `⚡ EXTRAIRE STEMS` + jauge dorée `%`, `↓ EXPORTER WAV`, 4 tranches verticales (fader `setDeckStemVolume`, **M**/**S**) et presets `TOUT`/`ACAPELLA`/`INST` ; **Pont Mashup** `VOIX A + INST B` / `INST A + VOIX B` (`applyCrossDeckMashup`) + `RESET 8 PISTES`. Logique pure extraite (`stemMix.ts`, 4 tests `node --test`) ; platines latérales conservées intactes. `npm run check` 0/0, `cargo check` 0, `cargo test --lib` 63/63, `node --test tests/` 25/25. |
-| ALC-186 | UI / UX | **Refonte ergonomique verticale par tiroirs horlogers escamotables (`HorologicalDrawer.svelte`)** — nouveau composant réutilisable Svelte 5 (Runes `$props`/`$state`/`$derived`/`$effect`, `open` bindable) habillé charte Venezia 1889 : plaque fermée 30 px ébène/laiton oxydé avec 4 micro-vis d'angle, titre gravé Space Grotesk, badge de statut, **micro-LED d'activité** (accent émeraude/bleu) et loquet doré (▾/▴) ; cuve interne ébène encastrée (`inset 0 4px 12px rgba(0,0,0,0.9)`) bordée de liserés laiton/canal, ouverture par `max-height` + opacité (transition 220 ms `cubic-bezier(0.22,1,0.36,1)`). **Platines `DeckA`/`DeckB`** : 2 tiroirs fermés par défaut en bas de platine — ① **SÉPARATION STEMS IA** (ouverture auto si `stemsStatus==='separating'`, LED si `ready`/mute/solo, badge `4 STEMS`/`%`/`ERREUR` ; contient extraction + progression + 4 boutons M/S VOIX/BATT/BASSE/INST + presets ACAPELLA/INST) ; ② **MÉTADONNÉES & SPECS AUDIO** (badge `codec • échantillonnage`, pochette, artiste/album/genre/année, spécifications Format/Échantillonnage/Débit). Les blocs réflexes (en-tête, ROLL, cassette, galvanomètre, EQ, transport, faders, télémétrie) restent toujours visibles. **`MixerCenter`** : carte **ORACLE ACOUSTIQUE & ITINÉRAIRES** (conseils + 3 itinéraires) encapsulée dans un tiroir fermé par défaut placé au-dessus du Crossfader ; **Roue de Camelot agrandie** (`max-w-[460px] → [520px]`). `h-screen overflow-hidden` préservé. `npm run check` 0/0. *(BeatgridView non touché — partie de spec tronquée dans le message source.)* |
-| ALC-185 | Audio / IA | **Profil anti-bleed définitif du stem `vocals` (Wiener K(f) par bande + gate d'activité vocale doux) + cache `stems-v7`** : après Bon Jovi – Livin' On A Prayer (17,5/20), il restait des résidus de **cymbales crash > ~6,5 kHz** dans les refrains denses et des **instruments solistes / talk-box** dans les intros sans chant. **`wiener_soft_mask` : suppression $K(f)$ par bande** (`wiener_k_at`) — sub-grave < 120 Hz → K=4,0 (élimine grosse caisse/basse) ; cœur des formants 300-4200 Hz → K=1,5 (préserve chaleur/intelligibilité) ; aigu cymbales > 6500 Hz → K=3,5 (réduit le bleed métallique). **Gate d'activité vocale doux** `apply_vocal_gate` : trames lissées 250 ms (attaque 20 ms, relâchement 100 ms) — si le RMS vocal < 12 % de l'énergie instrumentale (drums+bass+other), atténuation douce gain 0,125 (−18 dB) qui nettoie les intros sans chant sans couper les attaques de mots. **Cache `stems-v6 → stems-v7`**. **Tests TDD** : `wiener_band_k_attenuates_8k_more_than_1k` (l'atténuation 8 kHz > 1 kHz à dominance égale) ; `vocal_gate_attenuates_instrumental_preserves_voice` (atténue un passage instrumental > 2×, laisse la voix à gain ≥ 0,95). `npm run check` 0/0, `cargo check` 0/0, `cargo test --lib -- --test-threads=1` **63/63**. |
-| ALC-184 | Audio / IA | **STOP définitif (coupure matérielle via `AudioContext.suspend()`) + réduction anti-bleed des stems vocals (overlap 50 % + Wiener soft-mask) + cache `stems-v6`** : en test réel le bouton STOP remettait bien le ROLL à 00:00 mais la chanson continuait (régression résiduelle d'ALC-183). **STOP** — câblage direct & réactif : bouton STOP `onClic → player?.stop()` PUIS `mixerStore.stopDeck(id)` (nouvelle méthode store = `getPlayer(id)?.stop()` + `setTransport('stopped')`) ; le `$effect(deck.transport)` a des **branches explicites** `playing → startPlayer()`, `paused → player?.pause()`, `stopped → player?.stop()` ; unicité Player vérifiée (créé dans `startPlayer`, enregistré `registerPlayer`, réutilisé `getPlayer`). `Player.stop()` : `_playGen++`, `pauseStems()` (arrête **et déconnecte** les `stemNodes`), `audio.pause()+currentTime=0+muted` (si stems actifs), et **`void this.ctx?.suspend()`** → **aucun son ne sort** (coupure matérielle), relancé par un nouveau `play()/playStems()` via `resume()`. **Anti-bleed vocals** (`stems.rs`) : overlap-add passé à **50 %** (`HOP_RATIO 0.5`, Hann symétrique COLA) pour affiner les masques sur les mix denses ; **Wiener soft-mask** `wiener_soft_mask` (STFT n_fft 2048 / hop 1024 / Hann sym, masque par bandes `e_voc/(e_voc + K·e_od)` K=2, P=1) appliqué aux vocals contre `other+drums` : atténue le résidu (cymbales > ~7 kHz, guitares saturées — Spaceman) en **préservant les crêtes formants** de la voix ; reconstruction STFT/iSTFT COLA avec **garde de bord** (`wsum>0.1` sinon repli sur le vocal d'origine) pour éviter une épine d'inflation (régression fidélité ALC-180 pic 1.43 → 0.51 corrigée). Cache **`stems-v5 → stems-v6`**. **Tests** : Rust `wiener_mask_attenuates_bleed_preserves_formant` (8 kHz dominant → atténué `m<0.5·o`, formant 440 Hz préservé `m>0.8·o`), node `stemsStop.test.ts` (assert `ctx.state==='suspended'` après STOP). `npm run check` 0/0, `cargo check` 0/0, `cargo test --lib -- --test-threads=1` **61/61**, `node --test stemsStop.test.ts` **4/4**. |
-| ALC-183 | Audio / IA | **Réparation critique STOP & EJECT en mode stems (course asynchrone) + garde de génération + nettoyage réel** : l'échec était en conditions réelles — le test mocké ALC-182 a passé mais, dans la vraie UI, cliquer **STOP** pendant la lecture stems **relançait le `<audio>` mono** (ROLL + galvanomètre se figeaient via `deck.transport='stopped'` alors qu'un flux parasite continuait) et **EJECT** ne nettoyait pas le Player. **Cause racine ① (STOP)** : le `$effect(deck.transport==='playing')` des decks lance `startPlayer()` **asynchrone** ; au clic STOP, une **continuation périmée** (mid-await) pouvait encore appeler `player.play()` → `audio.play()` (mono) sans aucune garde invalidant la lecture en vol. **Correctif** : **garde de génération `_playGen`** dans `Player` — `play()`/`playStems()` capturent la génération et sont **avortées** si `stop()`/`pause()` ont incrémenté la génération pendant le démarrage asynchrone ; `stop()` coupe 100 % des sources (stems ET mono `paused`+`currentTime=0`+**`muted`** tant que le mode stems est actif) ; `transport='stopped'` + `elapsedSeconds=0` (ROLL 00:00) + galvanomètre −20 dB (déjà piloté par transport/resetLevels). **Cause racine ② (EJECT)** : `eject()` (store) ne faisait QUE vider les champs d'état, sans jamais arrêter le `Player`. **Correctif** : `eject()` appelle désormais `player.stop()` + `disposeStems()` + `setStemMode(false)` + `clearSource()` (révocation URL blob + vidage src) puis réinitialise intégralement le store (`filePath=null`, `stemsStatus='idle'`, `stems=null`, `transport='stopped'`, `elapsedSeconds=0`, `stemGains`/`stemMutes` par défaut, métriques `—`). **Test** `tests/stemsStop.test.ts` étendu (mocks DOM/WebAudio) : STOP coupe les stems + mono reste muet, **STOP invalide une `play()` en vol (le mono n'est PAS relancé)**, `play()` mono ne part que si aucune génération n'est annulée, séquence EJECT rend le Player silencieux (blob révoqué). `npm run check` 0/0, `cargo check` 0/0, `cargo test --lib -- --test-threads=1` **60/60**, `node --test tests/stemsStop.test.ts` **4/4**. |
-| ALC-182 | Audio / IA | **Réparation du mode multi-stems (régression STOP + animation) + filtrage doux du stem `vocals`** : le passage en `stemModeActive` laissait deux régressions de transport/animation et un léger débordement d'aigus sur `vocals`. **Cause racine STOP** : `Player.stop()` ne gérait que le `<audio>` mono (déjà verrouillé muet par `stemModeActive`) → le STOP laissait les **4 `AudioBufferSourceNode` actifs tourner** (le son continuait) et un re-PLAY empilait une seconde couche auditive. **Correctif** : `Player.stop()` appelle désormais `pauseStems()` (arrête/détruit les `stemNodes` + `stemPlaying=false` + `stopTicker`), `audio.currentTime=0` et l'horloge stems remise à zéro (`stemStartOffset=stemStartCtx=0`) → `position()=0` ; le store `setTransport(id,'stopped')` pose déjà `transport='stopped'` + `elapsedSeconds=0` et le galvanomètre retombe à **-20 dB** (cible `transport==='playing' ? rms : -20` + `resetLevels`). **Invariant animation vérifié par code** : bobines (`easeGalvanometer`) et défilement de bande (`tape-bridge class:running`) lisent `deck.transport === 'playing'` + `deck.elapsedSeconds` (valides en mono ET en stems), **aucune** dépendance à `!audioElement.paused` (grep DeckA/DeckB/MarqueeText). **Vocals** : EQ doux transparent NON destructif dans le graphe WebAudio sur le canal `vocals` uniquement — `highpass 85 Hz` (Q 0.7, coupe sub-vocal/ronflement) + `lowpass 11.5 kHz` (Q 0.5, adoucit la zone > ~11 kHz des fuites cymbales/charlestons) ; champ `stemEq` + `disconnect` propre dans `disposeStems` ; les WAV restent intacts (restauration live seulement) ; mapping stems.rs inchangé (vocals = indice 3 HTDemucs, aucun résidu `other`). **Testabilité** : `constructor(readonly id)` converti en champ `id` explicite (le `Player` devient importable sous `node --test`). **Test** `tests/stemsStop.test.ts` (node --test, mocks DOM/WebAudio) : STOP en mode stems arrête les 4 sources (`.stop()`), vide `stemNodes`, force `stemPlaying=false`, `position()=0`, aucun re-PLAY superposé. `npm run check` 0/0, `cargo check` 0/0, `cargo test --lib -- --test-threads=1` **60/60**, `node --test tests/stemsStop.test.ts` **pass** (1/1). |
-| ALC-181 | Audio / IA | **Correction de l'échec critique « bourdonnement/grondement saturé à pleine échelle » des stems réels + gate multi-sources + cache `stems-v5`** : l'écoute et la forme d'onde de `vocals.wav` (track réelle, cache `stems-v4`) montraient un grondement continu saturé au lieu de la voix ; le test sinusoïdal 440 Hz passait car les gates lisaient le PCM brut à l'offset 44 sans checker l'en-tête. **Audit réel du contrat I/O** (test dédié exécuté puis retiré) : `session.inputs()` = **UNE seule entrée `mix` Float32 `[1,2,-1]`** (hypothèse « 2e entrée STFT spectrale » **réfutée**), `session.outputs()` = **une seule sortie `sources` Float32 4D** (STFT/iSTFT embarqués, opset 17) ; layout **planar** entrée + offsets `(stem·2+ch)·seg+i` corrects ; diagnostic spectral multi-sources (kick 60 Hz + basse 110 Hz + formants vocaux modulés 300-2500 Hz + zones de silence) : drum→**sub 30-90 Hz = 0.756**, basse→**low 90-180 Hz = 0.998**, formants→other 0.494 + vocals 0.106, **silence_rms = 0.0001-0.0002 (< 0.005)** → le modèle ne génère AUCUN bourdonnement. **Cause racine prouvée (code + artefact)** : `write_wav_stereo_i16` écrivait **`bitsPerSample = 2`** (valeur de canaux) au lieu de **16** dans le chunk `fmt ` (preuve : le WAV réel du cache et une sonde runtime montrent `02 00` à l'octet 34-35) → tout consommateur honnorant l'en-tête (WebAudio `decodeAudioData`, lecteurs, éditeurs) décodait le PCM16 comme du 2-bit → **bourdonnement/grondement saturé continu à pleine échelle**. **Correctif** : `2u16 → 16u16` (bitsPerSample) + commentaire cause racine ; cache incrémenté **`stems-v4 → stems-v5`** (`cache_root()`) pour régénérer tous les WAV corrompus. **Gate de séparation multi-sources** (`stems_multisource_separation_gate`, remplace le test sinusoïdal permissif) : intégrité d'en-tête strict sur les 4 WAV écrits (PCM/stéréo/44,1 kHz/blockAlign=4/**bits=16**), zones silencieuses → rms < 0.005 dans chaque stem, kick 60 Hz → `drums` (sub > 0.4), basse 110 Hz → `bass` (low > 0.6), formants 400-2400 Hz → `vocals/other` (> 1.5 × drums+bass). `npm run check` 0/0, `cargo check` 0/0, `cargo test --lib -- --test-threads=1` **60/60**. |
-| ALC-180 | Audio / IA | **Correction du rendu stem (distorsion / son sous-scalé) + gate de fidélité + cache `stems-v4`** : après ALC-179 les WAV contenaient du son mais le rendu était « horrible / déformé ». Diagnostic réel (composite stéréo 10 s, L 440 Hz/0.5, R 880 Hz/0.5) : run_window direct reconstruit déjà la somme des 4 sources à **0.542** (Pearson 0.996) — le modèle somme bien ~le mix en entrée **brute**, la normalisation par segment (hypothèse écartée) n'était pas requise. **Cause racine prouvée** : dans `run_separation`, l'instruction `wsum[out] += hann[i]` était placée **DANS la boucle `for s in 0..4`** → `wsum` accumulé **4 fois** (4 × pic ≡ 2.3e-5 vs 5.8e-6 attendu) → chaque stem divisé par 4 → somme ≈ 0.26× (pic 0.1295 au lieu de 0.5, ≈13 % de la plage i16 → quasi mutisme + dégradation/quantisation = bruit en écoute). **Correctif** : `wsum` déplacé **hors** de la boucle des stems (accumulé une fois par échantillon) — reconstruction WOLA exacte (pic somme **0.5079**, i16 ≈ 16642) ; cache incrémenté `stems-v3 → stems-v4`. **Gate de fidélité** (`stems_reconstruction_fidelity_gate`, composite 10 s) : somme des 4 WAV vs original = **Pearson L/R 0.9984 (> 0.95)**, pic **0.5079 ∈ [0.35, 0.65]** (=16642 ∈ [11400,21300]), canaux non permutés (cross 0.0009). `npm run check` 0/0, `cargo check` 0/0, `cargo test --lib -- --test-threads=1` 59/59. |
-| ALC-179 | Audio / IA | **Correction du mutisme des 4 Stems (WAV à 0) + gate acoustique + cache `stems-v3`** : preuve terrain — les 4 WAV exportés ne contenaient que du silence malgré `len > 44`. Diagnostic réel (sinusoïde 440 Hz / 0.5 / 2 s) : entrée ONNX correcte (rms 0.3536), **une seule sortie** `sources [1,4,2,343980]` de `max_abs=0.5268` (le modèle n'est PAS silencieux), mais les WAV écrits étaient ~0. **Cause racine** : dans `run_separation`, le Hann est normalisé par sa somme (`norm ≈ seg/2 ≈ 172 000`) donc `wsum[i] ≈ 1e-5`, **toujours inférieur au seuil de garde `w > 1e-3`** → chaque échantillon était écrasé à `0.0` (pas de `NaN`, aucune erreur → tests `len>44` aveugles). **Correctif** : garde abaissée à `w > 1e-9` (le ratio `acc/wsum` reconstruit l'amplitude exacte des stems, reconstruction WOLA sans écrasement) ; cache incrémenté `stems-v2 → stems-v3` (`cache_root()`) pour ignorer les WAV silencieux ; **gate acoustique strict** dans `stems_2s_4_wavs_and_cache` (mesure directe du PCM i16 des 4 WAV) : `max_i16` global doit être `> 1600` — vérifié `other.wav max_i16=4240`, `vocals=139`, `drums=49`, `bass=52` (la sinusoïde 440 Hz se répartit dans le stem mélodique). `npm run check` 0/0, `cargo check` 0/0, `cargo test --lib -- --test-threads=1` 58/58. |
-| ALC-178 | Audio / IA | **Correction de la régression réelle « ✓ 4 STEMS PRÊTS mais VOIX toujours audible »** : au chargement d'une piste, `applyCachedStems()` exécutait `getPlayer(id)?.loadStems(...)` alors que le `Player` n'existe que **lazily** (créé au 1er `PLAY`) → `getPlayer(id)` était `null`, `loadStems` no-op, le store affichait pourtant `stemsStatus='ready'` tandis que le `Player` n'avait ni buffers ni `GainNode` → `play()` retombait sur `audio.play()` (mix mono complet, voix incluse) et `toggleStemMute`/presets repartaient sur des gains inexistants. **Correctif** : nouvelle action store `ensureStemsLoaded(id)` (re-charge le cache stems dans le `Player` réel + verrou exclusif `setStemMode(true)` + `applyStemMutes` des mutes **courantes** — un `VOIX` coupé avant `PLAY` est donc respecté — sans auto-play), appelée dans `startPlayer()` de Deck A/B avant `play()` ; accesseur public `Player.stemGainValue(name)` + **logs `[STEMS-DEBUG]`** à chaque VOIX/BATT/BASSE/INST et au `PLAY` (`deck`, `stemModeActive`, gains réels `.gain.value` des 4 `GainNode`). Cache `stems-v2` confirmé NON en cause (aucun dossier v1/v2 obsolète lu) — pas de migration v3 requise. `npm run check` 0/0, `cargo check` 0/0, `cargo test` 58/58 (`--test-threads=1`). |
-| ALC-177 | Audio / IA | **Export des 4 Stems WAV vers un dossier utilisateur** : commande Rust `export_stems_to_folder(file_path, dest_dir, track_prefix?)` — localise le cache stems par SHA-256 (erreur `NotFound` explicite si non séparé), crée le dossier cible et **copie les 4 WAV renommés `<préfixe> - vocals/drums/bass/other.wav`** (nom Windows assaini via `sanitize_prefix`, repli `stem`) ; enregistrée dans `generate_handler`. Wrapper `audioIpc.exportStemsToFolder` + action store `exportDeckStems(deck)` ouvrant le **sélecteur de dossier natif** (`@tauri-apps/plugin-dialog`, `open({directory:true})`), préfixe `Artiste - Titre`, confirmation `✓ EXPORTÉS` 3 s. **Bouton laiton/or `↓ EXPORTER WAV`** dans le rack STEMS IA (visible quand `✓ 4 stems prêts`), bascule vers `✓ EXPORTÉS` ; `h-screen overflow-hidden` conservé. `npm run check` 0/0, `cargo check` 0/0, `cargo test export_stems_copies_4_wavs` vert (+ suite 58/58 `--test-threads=1`). |
-| ALC-176 | Audio / IA | **Correction finale du bug « titre original audible » (verrou dur stems)** : `Player.stemModeActive` — dès que le mode stems est actif, le `<audio>` mono est **`audio.pause()` + `audio.muted=true` + `srcNode.disconnect()`**, et `play()` **ne peut plus jamais atteindre `audio.play()`** (même pendant la fenêtre de décodage des buffers stems ou en cas d'échec de décodage → silence contrôlé, jamais le mix mono) ; `disposeStems()/loadStems()` préservent le verrou, `setPlaybackRate()` pilote exclusivement les 4 `AudioBufferSourceNode`, `isStemModeActive()` exposé. **Layout du tenseur de sortie prouvé en runtime** : shape loguée `[1,4,2,343980]`, indexation ordre C `tensor_offset(s,c,i,seg)=s·2·seg+c·seg+i` → `vocals` = indice 3 canonique HTDemucs (aucun mélange de stride, pas de `stems-v3` requis). Tests d'isolation verts : `mute_vocals_zeroes_output` (gain 0 → sortie strictement nulle) + `tensor_layout_offsets_htdemucs_voices_last` ; `npm run check` 0/0, `cargo check` 0 erreur/0 warning, `stems_2s_4_wavs_and_cache` ok. |
-| ALC-175 | Audio / IA | **Correction live ALC-174 (la voix restait audible après INST)** : **bascule EXCLUSIVE mono ↔ stems** — `Player.setStemMode()` met en pause et **déconnecte la source single-buffer** dès que les 4 stems sont chargés ; `play()` route alors uniquement les 4 `AudioBufferSourceNode` (position `currentTime` reprise, horloge synthétique + ticker 200 ms, Mute via `cancelScheduledValues + setValueAtTime`) ; **remapping HTDemucs canonique** dans `stems.rs` (`[0=drums, 1=bass, 2=other, 3=vocals]` — le bug étiquetait `vocals` sur l'indice 0 = drums) + cache **`stems-v2`** (invalide les WAV mal étiquetés) ; reprise À CHAUD si les stems deviennent prêts pendant la lecture ; EQ LOW 120 Hz / HIGH 3,2 kHz / VOLUME / CROSSFADER pilotent toujours l'ensemble des 4 stems (GainNode branchés sur la chaîne partagée). `npm run check` 0/0, `cargo check` 0 erreur, `cargo test stems_2s_4_wavs_and_cache` vert. |
-| ALC-174 | Audio / IA | **Séparation IA locale des 4 Stems (HTDemucs / ONNX Runtime)** : backend `stems.rs` (`ort` 2.0.0-rc.15, modèle `htdemucs.onnx` 304 Mo, `session` globale `Mutex<Option<Session>>`, `SEGMENT=343980` confirmé, cache `%LOCALAPPDATA%/AlcheMixII/stems/<sha256>/`, décodage symphonia → planar 44,1 kHz, fenêtres glissantes overlap-add Hann 25 % + zero-padding/troncature, WAV 16-bit PCM, commandes `check_cached_stems`/`separate_stems` avec `Channel<f32>` — test `cargo test stems_2s_4_wavs_and_cache` **vert**) ; moteur WebAudio **4-Stems additif** (`Player.ts` : 4 `AudioBufferSourceNode` démarres synchronisés au même échantillon, 4 `GainNode` dans la chaîne EQ partagée, `playStems/pauseStems/setStemGain` Mute/Solo latence zéro) ; store (`stemsStatus/Progress/Gains/Mutes`, `extractDeckStems`, `check_cached_stems` auto au chargement, Mute/Solo/Presets) ; mini-rack **STEMS IA** sur DeckA/B (⚡ EXTRAIRE STEMS + jauge %, VOIX/BATT/BASSE/INST, ACAPELLA/INST). `npm run check` 0/0, `cargo check` 0 erreur. |
-| ALC-172 | UI / Deck | **Cassette photographique HD intégrée aux platines Deck A/B** : masque PNG transparent généré programmatiquement (`scripts/make-cassette-mask.mjs`, sharp, depuis `sources/cassette-raw.jpg` → `static/assets/cassette-shell.png`, 960 px, ratio ≈1.57:1 — extérieur coque, alésages bobines et fenêtre centrale transparents) superposé (`pointer-events-none`, z‑30) aux moyeux rotatifs et à la bande magnétique ; étiquette **Serenissima ivoire** relevée en z‑40 avec **liseré émeraude (Deck A) / bleu électrique (Deck B)**, titre en **Marquee**. `h-screen overflow-hidden`, glisser‑déposer et invite au repos conservés. `npm run check` 0/0. |
-| ALC-170 | Console / Audio | **Recherche de Pistes Ponts harmoniques dans la Librairie SQLite locale (library.db)** : `findLocalBridgeTracks` (pivot harmonique 55 % + palier tempo 35 % + bonus duo validé 10 %, exclut les pistes déjà chargées, activation ≥ 2 quintes ou écart tempo > 8 %) ; **Oracle Acoustique** — pistes PONT locales en priorité (badge LIBRAIRIE LOCALE, score %, clé pivot, BPM, ▶ / → A / → B) devant les suggestions Deezer ; **Librairie** — cartouche **PONT A↔B** + bouton **CHARGER PONT**. `npm run check` 0/0. |
-| ALC-169 | Console / Audio | **Crossfader assisté & Bass-Swap automatique (AUTO-MIX 8 / 16 MES)** : moteur `startAutoMix(bars, direction)` / `cancelAutoMix()` (durée T = bars×4×60/BPM effectif, `requestAnimationFrame` 60 fps) déplaçant le Crossfader Master, **Bass-Swap** progressif LOW EQ 120 Hz (crave sortant → −20 dB, entrant → 0.0 dB, restauration après coupe) + **pitch glide** (écart ≤ 6 %, 1re moitié) ; interface horlogère AUTO-MIX intégrée au Crossfader (8 MES/16 MES, bouton directionnel, STOP, jauge) + indicateur doré **AUTO-EQ** sur les platines ; interruption immédiate sur saisie manuelle. `npm run check` 0/0. |
-| ALC-168 | Backend / UI | **Détection robuste des pistes déjà chargées dans la Librairie** : ajout de **`isSameTrack(lib, deck)`** (mashupMatcher) qui normalise `filePath` (`\`→`/`, casse, espaces) puis, en repli, titre ET artiste normalisés — corrige Julia/Mr Jones qui réapparaissaient (filePath `===` insensible à la normalisation des chemins) ; `onDeckA`/`onDeckB` branchés partout (badge SUR PLATINE A/B en émeraude/bleu, masque le score et classe en bas dans TOUS, exclut des compteurs/listes COMPATIBLE A/B et de l'Oracle). `npm run check` 0/0. |
-| ALC-167 | Backend / UI | **Exclusion & badging des pistes déjà chargées dans la Librairie** : détection `onA/onB/loaded` (filePath) dans `LibraryView.svelte` ; un morceau déjà sur une platine n'a plus de **score d'affinité** et affiche le badge **SUR PLATINE A/B** (colonne AFFINITÉ), passe **en bas de liste** quel que soit le tri, et est **exclu** des compteurs/listes `COMPATIBLE A/B` et de l'**Oracle** (jamais un morceau avec lui-même) — ne gonfle plus les vrais partenaires. `npm run check` 0/0. |
-| ALC-166 | Backend / UI | **Polissage & enrichissements de l'onglet LIBRAIRIE** : cartouche Oracle **« CHARGER LE DUO → A & B »** à platines vides (sinon envoi sur la platine libre) ; **mini-spectre de pré-écoute** (barre dorée de scrubbing `role=slider`) + **curseur volume casque** dans la barre d'astuce ; **code couleur Camelot** du liseré du badge CLÉ (émeraude A, bleu B, doré relatif) + **pochettes miniatures** 28×28 encadrées laiton persistées en base (`cover_data` + migration SQLite `ALTER TABLE`) ; **édition rapide inline** du GENRE/TITRE en double-clic (commande IPC `library_update_track_meta`) + **export Setlist** des duos (`EXPORTER SET`, `.m3u`/`.txt`). `npm run check` 0/0, `cargo check` 0 erreur, `cargo test --lib` 54/54. |
-| ALC-165 | Backend / UI | **Onglet LIBRAIRIE : catalogue SQLite + matcher mashup + vue Venezia 1889** — base locale **SQLite** (`rusqlite` bundled, `library.db` dans `app_data_dir()`, tables `tracks`/`validated_duos`) et 6 commandes IPC (`library_list_tracks`, `library_upsert_track`, `library_import_folder` [scan récursif mp3/flac/wav/m4a/ogg, réutilise `lofty` + moteur MIR, progression `library://scan`], `library_delete_track`, `library_toggle_duo`, `library_list_duos`) enregistrées dans `lib.rs`. **Matching mashup** (`mashupMatcher.ts`) : harmonique 50 % / rythmique 35 % / bonus créatif & duos ★ 15 %, tests `node --test` 17/17. **Vue `LibraryView.svelte`** fidèle à `sources/Library v4.html` (grille `84px 1fr 72px 42px 76px 110px`) insérée dans `MixerCenter.svelte` entre les onglets et le Crossfader : ARCHIVER PLATINE A/B, IMPORTER DOSSIER (dialog), recherche instantanée, filtres TOUS/COMPATIBLE A/B/★ DUOS, tri AFFINITÉ/CLÉ/TEMPO, ASTUCE MIX, pré-écoute ▶/❚❚ sécurisée (`convertFileSrc`), chargement A/B + badge SUR PLATINE A/B, retrait ×, cartouche **Suggestion Mashup** de l'Oracle (★ VALIDER DUO, ENVOYER SUR B), défilement interne `overflow-y-auto`. `npm run check` 0/0, `cargo check` 0 erreur, `cargo test --lib` 54/54, `node --test` 17/17, `h-screen overflow-hidden` préservé. |
->
-> Les tickets **Terminé** du Kanban (dont ALC-143/144) sont **immuables** : toute amélioration
-> future se fait par un **nouveau** ticket, jamais en modifiant un ticket déjà livré. La
-> segmentation (RMS/tempo/clé) par exemple, bien qu'initialement évoquée sous un ID « 143 », a été
-> livrée sous **ALC-146** pour préserver l'immutabilité des tickets existants.
-| ALC-364 | UI / Ergonomie Orgue & platines | **Ergonomie de l'Orgue et des platines** : un seul titre par platine (le mot devise passe en infobulle, la place libérée affiche l'état de la partition du canal, lu par `resolveArrangementStateAtBar` sur la mesure courante) ; bandeau de mixage sans « 100 % » contradictoires (repères de côté + une seule valeur qui dit l'ordre A/B) ; une seule tuile de clé (états chargé et vide) ; écart harmonique dit en langage humain via `harmonicIntervalText` (écran : « 8A ↔ 1A · UN DEMI-TON · ⚠ », infobulle : convention de la roue + distance) ; le Rouleau affiche stems, filtre et état du ducking (`arrangementStateLine` + `mixerStore.arrangementDuckState`) ; plancher typographique 10-11 px sur 59 libellés. Audit corrigé après revérification : deux constats faux (asymétrie des platines, 128 Hz) retirés. **Ajouts de la même passe** : dosage par platine dans le format (`gainA`/`gainB` en dB, racine et repère, multiplié au gain maître — « A socle −3 dB »), parcours débutant en quatre étapes verrouillé dans l'ordre et repliable (`mashupPath`/`MashupPathStrip`), aide des neuf raccourcis clavier de la vue (« ? » du bandeau). Transposition (`pitchA`/`pitchB`) documentée comme impossible sans un étage de décalage de hauteur (le PITCH de l'appli est un contrôle de cadence). Portes : `npm run check` 0/0 ; suite **504/504**. |
-| ALC-363 | UI / Audit ergonomie & correctif ducking | **Audit de l'interface sur capture réelle et correctif du ducking** : **(audit)** `docs/AUDIT_UI_2026-12-15.md` — 17 corrections priorisées d'après la lecture en pleine résolution d'une capture 1772×1372 de 4 min 30 s (asymétrie des platines ~250 px contre ~445 px, textes fonctionnels de 7-9 px, trois étiquettes pour un seul fader, doublons TAPE/DECK et CLÉ CAMELOT/CLÉ, deux fréquences basses divergentes 128/120 Hz, jargon non expliqué, avertissement de tonalité non actionnable, aucun chemin d'entrée pour un débutant, absence de gain et de transposition par repère). **(moteur)** le ducking suivait l'enveloppe vocale du morceau opposé sans vérifier qu'elle était AUDIBLE : mesuré à −4,5 dB de trop sur la bande grave du socle aux cinq reprises, soit −7 dB de chute là où la partition écrit une réponse ; corrigé par la loi pure `utils/arrangementDuck.ts` (`duckEnvelopeValue` / `duckStateText`) consommée par le store, avec état de ducking lisible. **(partitions)** `partitions/greensleeves-street-spirit-dialogue.json` : socle dosé (LPF 1400, crossfader 0,50) et voix du socle en réponse aux cinq respirations mesurées — `vocalBarsA: 5`, `overlapBars: 0`. Portes : `npm run check` 0/0 ; suite **491/491**. |
-| ALC-362 | Données / Partition du duo (mesures audio) | **Partition « duo » Greensleeves × Street Spirit écrite sur des mesures** : durées ffprobe (266,79 s / 251,03 s), enveloppe RMS à 25 ms → 17 phrases vocales de l'acapella et 5 respirations réelles (silences de 2,07 à 2,41 mesures). socle instrumental A (`other` seul, jamais de voix A) sous la voix B, filtré LPF 900/700 et rouvert à 2000 pendant les 5 réponses, ducking `A.other` 1,8 kHz / −4,5 dB piloté par l'enveloppe vocale, HPF 140 Hz sur l'acapella ; masterBpm = 91,3 (tempo de la VOIX, donc acapella non étirée, socle rubato qui absorbe 5 %) ; `entryBar 6` + `sourceStartBar 1` = entrée de la voix 1,04 s avant sa première phrase. 13 repères, 104 mesures, 273,4 s. Validé par `parseAndValidateArrangementScore` et `arrangementPreviewSummary` (0 mesure de chevauchement vocal) et par `tests/duoPartitionFidelity.test.ts` (5 cas, dont « aucune bascule ne coupe une phrase mesurée »). Portes : `npm run check` 0/0 ; suite **487/487**. |
-| ALC-361 | UI / Défilement du rouleau de partition | **Rouleau d'orgue de Barbarie : le papier défile devant une barre de lecture fixe** : **(géométrie)** papier = `axis × pxParMesure`, quatre papiers solidaires (bande de structure + rail de filtres, grille, règle graduée, papier de chaque piste) déplacés par la MÊME variable CSS `--roll-shift` (une écriture de style par trame, sans reflow) ; barre de lecture FIXE à 35 % de la fenêtre. **(zoom)** 16 / 8 / 4 mesures = largeur visible réelle ; « ajustement global » = seul mode où le papier ne défile pas (barre voyageante, comportement panoramique conservé). **(horloge)** position lue à chaque trame sur `player.position` (currentTime / horloge WebAudio) et convertie par la même loi et la même origine que le compteur `M<n>` via `mixerStore.rollClock` (lecture seule) ; pendant l'exécution, la boucle 60 trames/s du store fait foi. **(exactitude)** `viewStart = playBar − ratio × fenêtre` sans bornage : bande d'amenée avant M1 et traîne après la fin, la position tombe TOUJOURS sous le trait (vérifié sur la partition réelle aux quatre crans). **(allumage)** chaque travée s'illumine pendant sa durée du JSON (`orgueLitEventKeys`), un registre muet ne s'allume pas ; `data-lit` + `.vz-perf.lit` + témoin d'éclat de la barre. **(clic)** `orgueBarAtViewportX` = inverse exact du défilement. Déclenchement audio inchangé. Portes : `npm run check` 0/0 ; suite **482/482**. *Réserve* : rendu et fluidité non observés à l'écran (aucun navigateur disponible). |
-| ALC-360 | UI / Timeline multipiste de l'Orgue | **Refonte de l'éditeur central en timeline multipiste** : **(adaptation)** couche pure `orgue/orgueAdapter.ts` (lecture seule du rouleau JSON) exposant `measureToPixels` / `spanToPixels` / `playheadPixels`, les huit pistes (`orgueLanes`), la bande de sections (`orgueSections`), le constat d'axe (`orgueAxisReport`), quatre crans de zoom et l'inspection (`orgueEventDetail`) — une SEULE échelle pour la règle, les pistes, la tête et la mini-carte. **(corrections)** icônes de registre qui flottaient sur les mesures M1–M3 : colonne d'en-tête fixe (`--orgue-head-w` déclarée une fois, lue par la règle, le conteneur d'axe unique `.vz-roll-axis` et l'axe de chaque piste `.vz-reg-axis`) ; règle muette avec partition : numérotation TOUJOURS présente, pas calculé sur la largeur mesurée, renfort de 4 mesures, séparation des temps au-delà de 26 px par mesure ; tête de lecture calée sur la largeur totale : remplacée par `orgue/RollPlayhead.svelte` (verticale unique, `transform` GPU, `contain: layout style paint`) pilotée par la position FRACTIONNAIRE `arrangementPlayheadBar` du store, posée par la boucle rAF du moteur avec la même loi que le compteur (`scorePositionBar`). **(ajouts)** bande de structure (nom, bornes, provenance A/B/A+B lus sur les stems) ; sélection d'une travée au clic (contour ambré `#edbf7a`, état stable, relâchement Échap) et inspection à champs complets dans le bandeau (`orgue/EventTooltip.svelte`) ; zoom « GLOBAL » ; raccourcis clavier LOCAUX (←/→, Entrée, Espace, Origine, F, +/−, Échap). Portes : `npm run check` 0/0 ; suite **478/478**. *Limites* : enveloppe audio réelle non dessinée (aucune fausse waveform) ; découpage en composants nommés partiel (adaptateur, tête et inspection séparés) ; palette = charte Venezia 1889, valeurs de la mission non reprises. |
-| ALC-359 | UI / Barre haute de l'Orgue & import JSON | **Barre haute épurée sur deux lignes et import de partition JSON** : **(structuration)** la barre passe de trois rangées à deux — ligne 1 « écoute & cylindre » (module, sélecteur de partition pré-écrite, [Écouter/Créer + ARRÊT M1], SUIVI, ZOOM ÉDITEUR, compteur M{n}/M{axe}, pastille d'état), ligne 2 « partition & sauvegarde » (ZÉRO CHEVAUCHEMENT, COLLER PARTITION, ✦ RE-GÉNÉRER IA, réglage IA, registres A · B, IMPORTER JSON, SAUVER, EFFACER) ; la ligne de conduite intermédiaire est supprimée et son contenu redistribué. **(retraits)** libellés de catégorie (TRANSPORT, ÉTAT, ÉDITION & IA, IA, CYLINDRE, REGISTRES, SAUVEGARDE & ÉTAT) et filets, widget d'étoiles, badge MOTIF ACTIF, pastille CONCEPT (reportée dans l'infobulle de provenance du Rouleau), « ✕ » ambigu remplacé par EFFACER, icônes décoratives des widgets retirés ; « ROULEAU » et le préfixe « SECTION — » retirés du bandeau du carton. **(import)** bouton IMPORTER JSON (aria-label « Importer une partition JSON ») près de SAUVER, sélecteur `<input type="file" accept=".json,application/json">` validé par la même loi pure que le collage, message d'erreur non bloquant (role=alert + nom du fichier), mise à jour de l'état et recentrage de la grille après import. **(budget)** estimation chiffrée déclarée : 660/820 px et 538/643 px pour la ligne 1, 740/820 et 555/643 pour la ligne 2, formes courtes sous 48 rem, touche critique sous capot non compressible. Portes : `npm run check` 0/0 ; suite **462/462**. *Réserve* : budget estimé, non mesuré à l'écran. |
-| ALC-357 | UI / Rouleau & barre de commandes | **Rouleau : mini-ruban panoramique, blocs en capsules et commandes rangées par famille** : **(ruban)** la piste est l'axe entier, le pouce est la fenêtre zoomée, l'aperçu discret ne montre que les blocs portant au moins un registre (densité = registres actifs / 8) et un trait doré marque la tête de lecture ; géométrie 100 % en mesures converties en % (rien en pixels), donc synchrone au redimensionnement et au changement de zoom (4/8/16). **(gestes)** glisser le pouce (capture du pointeur, décalage de saisie conservé), clic sur la piste (fenêtre centrée + platine maître au centre), molette (quart de page, ruban et grille), clavier (flèches, Page, Home/End). **(suivi)** actif par défaut, avance d'une page quand la tête sort de la fenêtre ; tout geste manuel le coupe, sa touche le rétablit ; état partagé Orgue ↔ Rouleau (`bind:follow`). **(blocs)** travées et picots passent en capsules (dégradé, liseré, micro-ondulation intérieure sur les registres posés), pastilles de filtre en capsule, contraste des inactifs réduit. **(familles)** TRANSPORT / ÉTAT · ÉDITION & IA / IA · CYLINDRE · REGISTRES A · B · SAUVEGARDE & ÉTAT, séparées par des filets de laiton nommés, libellés de famille visibles jusqu'à 60 rem puis retirés avec le titre du module (48 rem). **(mixage)** balance et AUTO-MIX réunis dans un cadre nommé. Portes : `npm run check` 0/0 ; suite **462/462**. *Arbitrage* : le Rouleau reste panoramique (contrat ALC-300/347) — la barre demandée est réalisée comme ruban d'aperçu. |
-| ALC-356 | UI / Orgue de Barbarie | **Carton perforé : icônes de registre, configuration centralisée des stems et lisibilité de la grille** : les sigles `VOIX / BATT / BASSE / INSTRU` deviennent des ICÔNES Material Symbols (`mic` / `graphic_eq` / `music_note` / `piano`) dans la colonne de gauche des huit pistes **et** dans le sélecteur de registres A/B de la vue Orgue (touches 46 → 25 px). Une seule table les porte — `src/lib/utils/stemIcons.ts` (identité `voix/batt/basse/instru`, clé de store, **nom complet** `Voix / Batterie / Basse / Instrumental`, étiquettes carton / platine / ligne de rôle, glyphe, accent) — et `REGISTER_LEGEND`, `STEM_LABELS`, `consoleDisplay` ainsi que les touches de `DeckA`/`DeckB` s'y raccordent (fin des trois tables divergentes). **Glyphes mesurés** : `drum`, `wave` et `music` n'existent pas dans le jeu chargé (un nom non supporté se rend en TEXTE, 48–60 px) — les quatre retenus sont rendus à 12 px. **Lisibilité** : séparateur des groupes en bande de laiton 3 px, badge de groupe A/B par piste, pistes sans picot atténuées (`opacity: .5`), liseré 2 px sur les pistes actives, pastille dimensionnée sur la hauteur RÉELLE de la piste (`container-type: size` + `cqh`, 22 px à 1920×1080 / 13 px à 1366×768) et sans fond d'ébène sur piste active (elle masquait le picot de tête en 1366×768). **Accessibilité** : nom complet en `aria-label` et en infobulle sur chaque icône et chaque touche de registre. `npm run check` 0/0 ; `node --test tests/` **450/450**. |
-| ALC-355 | UI / Console & Grille centrale | **Vérification de la capture dans l'app réelle + quatre défauts découverts corrigés** : **(rejeu)** Greensleeves (A) + Street Spirit (B) + vue 03 • ORGUE + partition `greensleeves-street-spirit-alternance`, gabarits 1366×768 et 1920×1080 — les 7 points du contrôle sont tenus (en-tête FR et écart nommé, télémétrie « 8A (La mineur) », pastille TRACE et icône de réglage dans la rangée 1, « TÊTE M{n} · mm:ss », détail de survol sans recouvrement, règle graduée sans doublon, registres cyclant audible → muet → solo, bandeau inférieur nommé, aucune coupure de libellé). **(1) Bandeau inférieur réellement rendu** : `CrossfaderBar` n'était monté nulle part depuis v0.2.0 — `MixerCenter` le rend désormais (`value` + `onChange` → `setCross`, seule voie autorisée) et le composant devient un pur afficheur. **(2) Plus de tempo ni de clé fabriqués** : garde de présence (`filePath ? … : 0/''`) sur `bpmA/bpmB` et `keyA/keyB` — les constantes de machine 122.5/126.0 et les clés 4B/8B ne s'affichent plus comme des mesures (« EN ATTENTE DE PISTE », « HARMONIE — CLÉS INDISPONIBLES »). **(3) ZOOM ÉDITEUR entier** : `.vz-organ-zoom` (`flex: 0 0 auto`) — la touche tombait à 62 px sous un libellé de 95 (rangée 643/643 à 1366). **(4) Créneau de survol lisible et indicateurs entiers** : créneau non compressible (max 40 %), conduite en `flex: 1 1 auto`, archétype plancher 9 rem effacé au survol, indicateurs empilés et forme courte `harmonyBadgeText` (« 8A ↔ 11B · ÉCART DE 3 QUINTES · ⚠ », rouge #ffb4ab) avec verdict complet en infobulle. `npm run check` 0/0 ; `node --test tests/` **447/447** (3 nouveaux contrats : rendu réel du bandeau, garde anti-composant-orphelin, forme courte vs verdict complet). |
-| ALC-354 | UI / Console & Grille centrale | **Console : libellés FR unifiés, contrastes, grille lisible et bandeau inférieur en blocs nommés** : **(libellés)** dictionnaire unique `uiLabels.ts` (FR) — « SYNC CLOCK MAÎTRE », « EXTINCTION », clés en français via `camelotLabelFromKey` (la table anglaise des 24 clés est supprimée), trace technique remplacée par une pastille `TRACE` dont l'infobulle porte le détail. **(contrastes)** jeton `--vz-caption-strong: #b9a68c` pour tout libellé lu (8–9 px), captions sorties de `text-outline`, graduations et noms de registres renforcés — rapports WCAG calculés en test (le ton historique mesurait 5,15:1 : au ras du seuil, la taille était en cause). **(grille centrale)** repère de tête `TÊTE M{n} · mm:ss` (`--:--` sans partition), détail au survol dans un créneau dédié au lieu d'infobulles natives qui recouvraient le bouton et la ligne SECTION (défaut constaté sur la capture), une seule échelle de mesures (libellés de règle masqués dès qu'une partition est chargée, fin du « M1 » empilé), touches `Solo/Mute/sélection` par registre et par platine (cycle audible → muet → solo → audible, `data-state`, `aria-pressed`, liseré or / barré) appliquées par la seule voie du store (`applyStemMutes`). **(état)** `consoleState.svelte.ts` expose `isPlaying`, `currentTimeMs`, `bpmA/B`, `keyA/B`, `vuLevelA/B`, `audioStatus` sur les sources réelles, valeurs absentes rendues ABSENTES (`null`, `--:--`, `IDLE`) — timecode et vu-mètres vérifiés VIVANTS sur la capture (00:00 → 00:42 ; aiguille qui bouge). **(lois)** `consoleDisplay.ts` : écart nommé « A 96.2 ↔ B 91.3 · écart −4.90 BPM · rattrapage +5.37 % », compatibilité harmonique réutilisant `verdictFrom`/`relationFrom`/`intervalFrom` (verdict identique à la Roue, affiché dans le bloc BALANCE avec `data-dissonant`). **(bandeau inférieur)** blocs `DECK A` / `BALANCE` / `DECK B` / `AUTO-MIX` avec valeurs étiquetées et unitées, `aria-valuetext` sur le fader maître, durées 8/16 mesures annoncées, STOP expliqué au repos, progression `IDLE`. **(défaut découvert)** la pastille de trace ne déborde plus de la rangée 1 : elle cède la première (ellipse + infobulle), budget chiffré à 643 px de vue. Portes : `npm run check` 0/0 ; suite **444/444**. |
-| ALC-353 | UI / Orgue de Barbarie | **03 • ORGUE : repères de mesures espacés, bandeau de conduite en toutes lettres, pied allégé** : **(axe des mesures)** le cartouche d'un bloc ne rend plus que son repère de mesure (`M{bar}`, centré, `tabular-nums`) — le libellé de section, les stems et le tour de parole quittent la travée ; une gouttière de 12 px est déduite de la largeur utile de chaque travée avant le calcul d'insertion (`ROLL_LABEL_GAP_PX`), si bien que deux repères voisins ne peuvent jamais se toucher (dégradation : chiffres seuls, puis repère masqué). Relevé sur la partition Greensleeves × Street Spirit : 12/12 repères complets, gouttière minimale 33,8 px en 1366×768 et 48,5 px en 1920×1080. **(conduite)** le bandeau du Rouleau affiche `SECTION — <titre entier>` puis `→ M{n} • <titre entier>` de la prochaine transition (`nowSection`/`nextSection`, texte complet au survol) ; le titre long devient `ROULEAU` et le concept créatif clampé quitte le bandeau pour une pastille `CONCEPT` sur la ligne de conduite de l'Orgue. **(légende)** `registerLegendByDeck(bounds)` et `legendActiveText(lanes)` lisent la partition : sous A (émeraude) et B (bleu) n'apparaissent que les registres réellement renseignés, en noms entiers (`VOIX · INSTRU` / `VOIX`), l'infobulle listant les huit pistes avec leurs mesures. **(carton)** les pastilles `LPF`/`HPF` passent sur un rail dédié de 11 px au-dessus des huit pistes (jamais à cheval sur une bordure de registre) et les noms de registre prennent une boîte fixe (`VOIX`, `BATT`, `BASSE`, `INSTRU` jamais coupés). **(pied)** notation 5 étoiles, `SAUVER` et effacement rejoignent la ligne de conduite unique : l'ancienne rangée du bas disparaît et le Rouleau gagne sa hauteur (`h-screen overflow-hidden` tenu). Clic de position et `ZOOM ÉDITEUR` inchangés. Portes : `npm run check` 0/0 ; suite **427/427**. |
-| ALC-352 | UI / Orgue de Barbarie | **03 • ORGUE : bandeau harmonique purgé, barre supérieure en deux rails, Rouleau en carton perforé à 8 registres** : **(bruit visuel)** l'alerte « ⚠ ÉCART HARMONIQUE IMPORTANT » reste réservée à la vue 01 • CAMELOT (`centerView === 'camelot' && verdict`) et le bandeau central s'efface entièrement quand il n'a plus rien à dire (analyse terminée, deux platines chargées, hors Camelot) — la hauteur est rendue aux autres vues. **(deux rails)** la barre d'orgue passe en deux rangées bornées (`gap: 0.5rem`, `min-width: 0`, `overflow: hidden`, `role=group` + `aria-label`) : rail 1 = titre `ORGUE DE BARBARIE`, sélecteur de cylindre, badge de motif, interrupteur `ZÉRO CHEVAUCHEMENT` (`aria-pressed`), compteur `M{n} / M{total}`, trace et bouton `ZOOM ÉDITEUR` (`zoom_in`) ouvrant la modale complète ; rail 2 = lecture/pause (repli `✦ CRÉER LE MASHUP IA`) dans `vz-organ-main`, `ARRÊT M1`, `COLLER PARTITION`, `✦ RE-GÉNÉRER IA` (si partition) et réglage IA. Le doublon « Éditer Partition » disparaît, la ligne devient `SECTION — <libellé>` et la légende des registres devient `REGISTRES A · B : VOIX · BATT · BASSE · INSTRU` (`registerLegendText()`), sans initiale cryptique. **(carton perforé)** `ArrangementRoll` remplace la carte énergétique par HUIT pistes horizontales : 4 registres Platine A (émeraude `#10b981`), séparateur laiton (`#4f4539`), 4 registres Platine B (bleu `#00A3FF`). Un picot par travée où le stem est écrit dans le repère du bloc (`data-active`), un creux quand le registre est muet, une trame ambrée pour la respiration (bloc sans voix sur les deux platines), une pastille `HPF`/`LPF` sur le registre d'instru filtré, plus la grille graduée des mesures et la tête de lecture dorée. **État vide honnête** : même grille graduée, aucun picot trompeur, cartouche central « Aucune partition sur le cylindre » avec `✦ CRÉER UNE PARTITION IA` et `✎ OUVRIR L'ÉDITEUR`. **(lois pures)** `REGISTER_LEGEND`, `registerLegendText`, `scoreRegisterSegments`, `scoreRegisterRows` (`rollDisplay.ts`) portent vocabulaire, ordre des pistes, picots et respiration ; l'Orgue leur passe ses actions par props. **(compacité)** Rouleau `min-h 112px`, rangées de conduite et de notation `shrink-0` : budget ≈ 230 px, `h-screen overflow-hidden` tenu en 1366×768 comme en 1920×1080. **(relevé réel)** sonde : 8 pistes à vide comme chargé (0 puis 32 travées), A VOIX `·M1 █M9 ·M17 ~M25`, B VOIX `·M1 ·M9 █M17 ~M25`, pastille `LPF` sur M17, 4 travées de 25 % sur l'axe borné à 32 mesures. Test `tests/barrelOrganView.test.ts` (7 cas). Portes : `npm run check` 0/0 ; suite **427/427**. |
-| ALC-351 | UI / Navigation | **Vue 03 • ORGUE (Orgue de Barbarie Venezia 1889) et ordre du carrousel 01→02→03→04** : `viewNav.ts` gagne le module `organ` au cran 03 (`CENTER_MODULES` = 01 CAMELOT · 02 LIBRAIRIE · 03 ORGUE · 04 BEATGRID · 05 STEMS IA · 06 RACK FX · 07 MIX LIVE) et `HorologicalBarrelNav` mappe **F1..F7** ; nouveau composant `BarrelOrganView.svelte` — barre d'orgue compacte (source DeepSeek V4.1 / hors-ligne, sélecteur de cylindre, témoin Zéro chevauchement vocal, compteur `M<n>/M<axe>`, ▶ ÉCOUTER / ARRÊT M1, **ZOOM ÉDITEUR** vers `ArrangementEditorModal`) + corps rouleau à picots & registres (`ArrangementRoll`), ligne de conduite et registres A/B ; **purge du Beatgrid** (collage/import, édition, génération IA, lecture de partition, rouleau/bandeau, repères dorés) — il ne garde que la grille rythmique et le calage ; tests de contrat migrés (`barrelNav` 7 crans + arrangement*/roll*/partitionStemControl). `npm run check` 0/0 ; `node --test tests/` **420/420**. |
-| ALC-365 | UI / Refonte Orgue | **Refonte épurée & tactile de 03 • ORGUE** : barre unique en trois blocs (CYLINDRE + IMPORTER JSON + COLLER · ÉCOUTER/PAUSE + STOP M1 + `M<n>/M<total>` + SUIVI · GÉNÉRER PARTITION + ZOOM ÉDITEUR), pied de vue réduit au titre de partition et à SAUVER / EFFACER séparé, suppression du bandeau d'étapes numérotées (MashupPathStrip retiré du rendu) et de la seconde rangée ; panneau MIXAGE — BALANCE & AUTO-MIX retiré de la vue Orgue (Crossfader Master conservé en pied de console). Rouleau : huit pistes nommées (VOIX A … INSTRU A, colonne d'en-tête 4,35 rem, libellé-touche du registre), zoom remonté sur la ligne d'état avec la tête `M<n> · mm:ss` et la conduite, libellés retirés de l'axe des mesures, rail LPF/HPF à 14 px et pastilles à 10 px, relief/états tactiles, `aria-disabled` motivé, cartouche vide unique, clic et ← / → / Entrée pour déplacer la tête. Périmètre 100 % TypeScript/Svelte/CSS (aucune ligne Rust, `player.ts` et `mixer.svelte.ts` intacts). Portes : `npm run check` 0/0 ; suite **505/505**. |
-| ALC-352 | UI / UX & Audio Sync | **Vue 03 • ORGUE & moteur mashup — surcouches, galvanomètres, calage** : barre `.vz-organ-rail` et pied `.vz-organ-foot` au plan d'empilement 3, scène `.vz-organ-stage` isolée au plan 0 (`isolation`, `overflow: hidden`), Rouleau isolé, liste d'aide bornée à la place disponible et respiration ajoutée (0,25 rem sous la barre, 2 px autour de la ligne de section) — aucune infobulle ni bandeau ne recouvre ÉCOUTER / STOP M1 / GÉNÉRER PARTITION / ZOOM ÉDITEUR. Galvanomètres : `readMeterFrame` lancée au montage et adoptant le lecteur du store (au lieu de ne démarrer qu'à la fin de `startPlayer()`), mesure post-fader conservée, retombée en butée gauche à l'arrêt. Calage : l'entrée différée de B était démarrée à sa position d'AVANT lancement après un `setTimeout` non échantillon-précis — le jitter devenait un décalage permanent voix ↔ accompagnement ; nouvelle loi pure `entryCatchUpPosition` (posB + avance réelle de A, bornée à l'attente + une mesure), appliquée avant `play()` et tracée. Nouveaux contrats : `tests/orgueOverlayAndMeters.test.ts` (4 cas) + 5 cas dans `tests/arrangementPhase.test.ts`. Portes : `npm run check` 0/0 ; suite **510/510**. |
-| ALC-352 (3ᵉ passe) | UI / UX & Audio Sync | **Lectures de partition débloquées, M1 ancré, Crossfader restauré, demi-ton nommé** : `syncArrangementClock()` lit `Player.position` à chaque trame (les compteurs, la mesure, la tête, le suivi et l'enveloppe de ducking cessent d'être figés) ; `orgueViewStart` borne le bord gauche à 1 et `orgueReadLineAt` fait voyager la tête depuis M1 jusqu'à 35 % avant de la fixer ; les creux de registre passent du pavé au filet ; le cartouche vide nomme les platines réellement chargées et s'efface pendant la génération ; `CrossfaderBar` sort de la condition d'effacement du panneau MIXAGE et reste visible sous 03 • ORGUE ; `mashupClashVerdict` expose `interval` / `semitone` / `advice` (demi-ton et triton nommés, aucune transposition inventée) ; nouvelle loi `vocalBreathAudit` + pastille RESPIRATION. Contrats : `tests/orgueLectureEtHarmonie.test.ts` (6 cas), `orgueAdapter` et `orgueTimeline` ajustés. Portes : `npm run check` 0/0 ; suite **516/516**. |
+**Ce qui est rangé ne disparaît pas.** L'état `MUET` / `SOLO` remonte dans la rangée du nom (il se lit
+sans rien ouvrir) ; `M` / `S` au clavier agissent sur la voie survolée ; le muté d'un clip reste au clic
+droit ; le muté de platine reste en tête de groupe.
+
+**Mesure.** Huit voies × six contrôles de console = **48 contrôles hors de l'écran** par défaut. Ce gain
+est en nombre de contrôles et en bruit visuel, **pas en hauteur de rangée** : les voies restent en
+`flex: 1 1 86px`, l'en-tête replié laisse simplement plus d'air au-dessus de la forme d'onde.
+
+**Mémorisation.** Une clé, deux valeurs : `alchemix.editor.density`, relue à l'ouverture de l'éditeur,
+réécrite à chaque bascule, jamais un troisième état.
+
+
+### 3.ah La tête de lecture existe, et l'outil MUET s'annonce
+
+**Le défaut.** Pendant 40 secondes de lecture (capture du 21 déc. 20h45), le chrono passait de `00:08.813`
+à `00:48.078` tandis que le compteur de mesure restait **figé à `M01.1`** et qu'aucun trait ne bougeait sur
+la règle ni sur les pistes. Cause exacte :
+
+```ts
+// avant
+const barSeconds = arrangementBarSeconds(mixerStore.activeArrangementScore?.masterBpm ?? 0);
+if (!(barSeconds > 0)) return null;   // → 0 quand aucune partition n'est APPLIQUÉE
+```
+
+Sans partition appliquée, la durée de mesure valait **0** : la tête de lecture n'existait pas, et
+l'éditeur se lisait à l'aveugle.
+
+| Avant | Après |
+|---|---|
+| repli sur `0` (donc aucune tête) | repli sur le **tempo maître du montage** (`seqBpm`) |
+| calcul inline | loi pure **`playheadBarFromElapsed(elapsed, barSeconds)`** (bornes, chrono négatif, durée non finie) |
+| vue immobile | **suivi** : hors fenêtre, la vue rejoint la tête avec un quart de fenêtre d'avance (jamais en GLOBAL, jamais à l'arrêt) |
+
+**L'outil MUET.** Un outil **persistant** qui transforme chaque clic en mute est un piège : dans la capture,
+il est resté actif et l'écran s'est vidé de son sans un mot. Tant qu'il est actif, le ruban porte désormais
+un bandeau ambre : *« OUTIL MUET ACTIF — un clic sur un clip le rend muet. Touche 1 pour revenir à la
+flèche. »* (Sa suppression pure est proposée, pas décidée.)
+
+
+### 3.ai Dégraissage de la surface : huit retraits
+
+Exécution des huit simplifications issues de l'audit ALC-462, dans l'ordre, avec cette règle : **ce qui
+est retiré doit avoir son geste ailleurs**, et le contrat de test qui protégeait l'ancien comportement est
+**réaligné sur son intention**, jamais supprimé.
+
+| # | Retiré | Geste conservé |
+|---|---|---|
+| 1 | Bouton **`LECTURE`** (jouait la partition appliquée — souvent vide — sans le dire) | **`ÉCOUTER CE MONTAGE`** devient le transport unique : jouer le montage en cours, puis pause. `Espace` fait le même geste |
+| 2 | **Outil `MUET`** (mode destructif persistant : chaque clic mute) | clic droit → menu du clip · touche **`M`** sur la voie survolée · muet de platine en tête de groupe |
+| 3 | **Barre de PLAGE** permanente (22 contrôles grisés) | elle n'apparaît **qu'avec une plage** ; sans plage, une ligne explique `Maj+glisser` |
+| 4 | **3 pré-écoutes** (`PRÉ-ÉCOUTER`, `LE RACCORD`, `PRÉ-ÉCOUTER LE RACCORD`) | un seul **`ÉCOUTER AUTOUR`** : 2 s avant le bord, puis le clip |
+| 5 | Badge **`STRETCH`** (non cliquable, en barre 1 **et** dans les deux en-têtes de platine) | infobulle du **`BPM`** (Key Lock verrouillé) |
+| 6 | Champ **titre** en barre de transport (300 px) | bloc « Partition » du panneau du montage, avec « le titre part avec la partition à APPLIQUER » |
+| 7 | **Rail de 5 boutons de zoom** | molette centrée sous le curseur · bords de la **fenêtre panoramique** · libellé `Zoom · 32 mesures` |
+| 8 | Touches **`DÉCALER ◀ ▶`** du tiroir | **`←` / `→`** au clavier (`Maj` = 4 pas) · champ de position · `CALER` · `CALER SUR LA VOIX` |
+
+**Bilan mesuré** : **15 contrôles permanents** retirés (LECTURE, MUET, 2 pré-écoutes, 3 badges STRETCH,
+titre, 5 boutons de zoom, 2 DÉCALER) **+ 22 contrôles** de la barre de plage qui ne s'affichent plus sans
+plage — **37 contrôles de moins** dans l'état par défaut.
+
+**Contrats réalignés** (chacun portait la trace du défaut réparé) : ALC-436 (rail de zoom, pré-écoute),
+ALC-440 (boutons de décalage), ALC-457 (barre de plage permanente), ALC-458/459 (inventaire d'outils,
+STRETCH), ALC-462 (bandeau MUET, devenu sans objet).
+
+
+### 3.aj Tête de lecture, verdict de ratio, zoom vertical, alerte des voix
+
+Quatre correctifs issus de l'audit de la capture `2026-12-21_21h20_20.mp4` (150 s, 2552×1372).
+
+**ALC-464 — la tête de lecture ne bougeait pas.** À `01:06` de lecture, le compteur restait à `M01.1`.
+Cause : le store n'écrit `arrangementBarNow` / `arrangementPlayheadBar` **qu'au chargement d'une partition
+et à la sortie d'ARRÊT M1** — ce sont des *positions de reprise*. La vue les lisait comme la position
+courante. La mesure vient désormais du chrono, et la position de reprise ne sert plus qu'à l'arrêt sur
+pause. Le transport porte aussi `play_arrow` / `pause` au lieu d'un casque.
+
+**ALC-465 — zoom vertical de la forme d'onde.** Crans ×0,5 · ×1 · ×2 · ×4 + `AJUSTER` (le maximum du
+clip occupe la piste) dans la rangée panoramique ; le tracé est **borné à la piste** (il écrête, il ne
+déborde pas) ; **plancher de 1 px** sur les crêtes, qui remplace un seuil de 0,35 px effaçant les attaques
+faibles.
+
+**ALC-466 — verdict de ratio musical.** `tempoVerdict` (pure, `src/lib/utils/tempo.ts`) teste `1:1`, `3:2`,
+`2:3`, `4:3`, `3:4`, `2:1`, `1:2` au sens du logarithme du rapport — un `2:1` est aussi juste qu'un `1:1` —
+et rend une cible en BPM, un écart signé et la **transposition en demi-tons** (0 sous 25 cents). Rejoué sur
+la capture : A 81,7 × B 137,1 → **3:2**, cible **122,55 BPM** ; B 125,4 → 3:2 à 2,3 % donc **JOUABLE** ;
+B 163,4 → **2:1**. Affiché dans la barre 1 de l'éditeur et dans l'Étape 1 · Rythme du Beatgrid. Le bouton
+`ALIGNER B` n'apparaît que pour un `1:1` non jouable : une relation 3:2 transpose la voix, elle reste une
+décision musicale.
+
+**ALC-467 — alerte « les deux voix sont muettes ».** Bandeau `role="status"` conditionnel + un seul bouton
+`RÉTABLIR LES DEUX VOIX` (snapshot annulable, seules les deux voix changent).
+
+
+### 3.ak Calage des voix : le début de la VOIX, pas le bord du clip
+
+Un seul geste de calage demeure, et il lit la voix.
+
+| Avant | Après |
+|---|---|
+| `CALER SUR LA VOIX A` alignait des **bords de clips** | aligne les **débuts audibles** des deux voix |
+| `◆ REPÈRE VOIX A` + `ALIGNER B SUR A-DÉBUT` + `CADRER B DANS [A-DÉBUT, A-FIN]` (5 contrôles) | **retirés** : même travail, un geste de plus, et un état contradictoire sans repère posé |
+| `Aimant : À VOIX A (début) · M1` | `(voix) · M5` — la mesure où la voix commence |
+| placement soumis à l'aimant et à la grille | `placeClip(..., exact = true)` : **au millième de mesure** |
+
+**Cause mesurée** : sur la capture du 22 déc., la voix A tient dans **un seul clip M1 → M135** dont les
+**~4 premières mesures sont du silence** (le chant commence vers M5). La commande répondait donc
+`« VOIX B » calé sur le début de la VOIX A : M1` — juste sur les bords, faux à l'oreille.
+
+**Lois** (`src/lib/utils/editorPlaylist.ts`) : `firstAudibleOffsetBars(peaks, durationBars, seuil=0,12)`
+exige **deux colonnes consécutives** au-dessus du seuil (un pic isolé de bruit n'est pas une attaque) ;
+`planVoiceAlign({ref, mov})` rend la cible = *début audible de la référence − silence d'entrée du clip
+mobile*, avec `audible: false` quand aucun côté ne livre d'attaque — le cas dégradé est alors annoncé, en
+repli sur les bords.
+
+**Pourquoi le placement exact** : à 82 BPM une mesure vaut 2,93 s ; arrondir la cible à la mesure entière
+déplacerait la syllabe d'un temps et demi. Le geste à la souris, lui, garde l'aimant.
+
+**Cohérence** : les repères visuels de la VOIX A et les ancres de l'aimant vocal pointent la même mesure
+que le calage (les voix sortent de la loi générique des bords, `sampleClipAnchors` restant inchangée pour
+les autres registres). Les lois de repérage restent dans `src/lib/utils/sampleMarkers.ts`.
+
+
+### 3.al Audit exhaustif du Beatgrid — 52 contrôles, avant tout code
+
+Relevé par lecture du code (`BeatgridView.svelte`), pas de mémoire : libellé, handler, condition de
+désactivation, zone. Verdicts : **43 CONSERVER · 4 RETRAVAILLER · 3 FUSIONNER · 2 DÉPLACER · 0 SUPPRIMER**.
+
+| Zone | Contrôle | Handler | État si désactivé | Verdict |
+|---|---|---|---|---|
+| Pupitre de rythme (règle, grille, courbes) | `(zoom = z)}>{z} M` | `() => (zoom = z)` | actif | **CONSERVER** — 4 crans utiles ; déjà en rail unique |
+| Pupitre de rythme (règle, grille, courbes) | `(target = 'A')}>Platine A` | `() => (target = 'A')` | actif | **CONSERVER** — la cible du nudge doit être dite |
+| Pupitre de rythme (règle, grille, courbes) | `(target = 'B')}>Platine B` | `() => (target = 'B')` | actif | **CONSERVER** — la cible du nudge doit être dite |
+| Pupitre de rythme (règle, grille, courbes) | `mixerStore.anchorGrid(target)}>Caler 1` | `() => mixerStore.anchorGrid(target)` | actif | **CONSERVER** — SET 1.1 — demandé par la Méthode |
+| Pupitre de rythme (règle, grille, courbes) | `mixerStore.nudgeGrid(target, -15)}>◄` | `() => mixerStore.nudgeGrid(target, -15)` | actif | **CONSERVER** — micro-glissement de grille en ms (15 ms) — demandé |
+| Pupitre de rythme (règle, grille, courbes) | `mixerStore.nudgeGrid(target, 15)}>►` | `() => mixerStore.nudgeGrid(target, 15)` | actif | **CONSERVER** — micro-glissement de grille en ms (15 ms) — demandé |
+| Pupitre de rythme (règle, grille, courbes) | `(courbeVisible = false)}>Masquée` | `() => (courbeVisible = false)` | actif | **RETRAVAILLER** — 3 boutons pour un choix : à passer en rail segmenté à 3 états |
+| Pupitre de rythme (règle, grille, courbes) | `toggleCourbeTelemetry('tempo')}>show_chartTEMPO` | `() => toggleCourbeTelemetry('tempo')` | actif | **RETRAVAILLER** — 3 boutons pour un choix : à passer en rail segmenté à 3 états |
+| Pupitre de rythme (règle, grille, courbes) | `toggleCourbeTelemetry('key')}>music_noteCLÉ` | `() => toggleCourbeTelemetry('key')` | actif | **RETRAVAILLER** — 3 boutons pour un choix : à passer en rail segmenté à 3 états |
+| Barre de transport | `{mixerStore.mashupTransportState === 'pl` | `masterPlayPause` | needAB | **CONSERVER** — héros de contexte en lecture |
+| Barre de transport | `mixerStore.stopMashupToZero()} >{UI_LABELS.transportStop` | `() => mixerStore.stopMashupToZero()` | !mixerStore.deckA.filePath && !mix | **CONSERVER** — Stop-Zéro demandé par la Méthode |
+| Barre de transport | `CLIC` | `toggleClic` | actif | **CONSERVER** — NOUVEAU — CLIC de travail (SkyLab) |
+| Barre de transport | `mixerStore.resetGlobalMixClock()} class="text-[11px] lea` | `() => mixerStore.resetGlobalMixClock()` | actif | **CONSERVER** — chrono de session, secondaire |
+| Barre de transport | `mixerStore.isRecordingMashup ? void mixerStore.stopAndSa` | `() => mixerStore.isRecordingMashup ? void mixerStore` | actif | **DÉPLACER** — vers l’onglet Cues & Loops : c’est une capture, pas un transport |
+| Bandeau d’état & conflit | `void mixerStore.swapDecks()}>⇄ Inverser A ↔ B` | `() => void mixerStore.swapDecks()` | !mixerStore.deckA.filePath && !mix | **CONSERVER** — rendu dans DEUX branches if/else — une seule touche visible, pas un doublon |
+| Bandeau d’état & conflit | `void mixerStore.swapDecks()}>⇄ Inverser A ↔ B` | `() => void mixerStore.swapDecks()` | !mixerStore.deckA.filePath && !mix | **CONSERVER** — rendu dans DEUX branches if/else — une seule touche visible, pas un doublon |
+| Bandeau d’état & conflit | `{ mixerStore.deckA.lastError = null; mix` | `() => { mixerStore.deckA.lastError = null; mixerStor` | actif | **CONSERVER** — acquittement d’erreur, contextuel |
+| Bandeau d’état & conflit | `mixerStore.toggleStemMute('A', 'vocals')} class="px-2 py` | `() => mixerStore.toggleStemMute('A', 'vocals')` | actif | **FUSIONNER** — avec le sélecteur de rôles A=INST/B=VOIX : trois contrôles coupent la voix |
+| Bandeau d’état & conflit | `mixerStore.toggleStemMute('B', 'vocals')} class="px-2 py` | `() => mixerStore.toggleStemMute('B', 'vocals')` | actif | **FUSIONNER** — avec le sélecteur de rôles A=INST/B=VOIX : trois contrôles coupent la voix |
+| Onglets du pupitre | `(pupitreTab = 'mashup')}>auto_awesomeMashup &amp; IA` | `() => (pupitreTab = 'mashup')` | actif | **CONSERVER** — deux onglets, un seul visible |
+| Onglets du pupitre | `(pupitreTab = 'cues')}>albumCues &amp; Loops` | `() => (pupitreTab = 'cues')` | actif | **CONSERVER** — deux onglets, un seul visible |
+| Étape 1 · Rythme | `{ mixerStore.alignTempoAndPhase(); flash` | `() => { mixerStore.alignTempoAndPhase(); flashConfir` | needAB | **RETRAVAILLER** — passe en touche secondaire quand le pitch réparti est en héros |
+| Étape 1 · Rythme | `mixerStore.nudgeDeckBPhaseBeats(-1)}>◄ -1 tps` | `() => mixerStore.nudgeDeckBPhaseBeats(-1)` | !mixerStore.deckB.filePath | **CONSERVER** — rattrapage ±1 temps, demandé |
+| Étape 1 · Rythme | `mixerStore.nudgeDeckBPhaseBeats(1)}>+1 tps ►` | `() => mixerStore.nudgeDeckBPhaseBeats(1)` | !mixerStore.deckB.filePath | **CONSERVER** — rattrapage ±1 temps, demandé |
+| Étape 1 · Rythme | `{pitchSplit.label}` | `applySplitPitch` | needAB | **CONSERVER** — NOUVEAU — pitch réparti (NA7HANMUSIC) |
+| Étape 1 · Rythme | `foldDeckTempo('A', true)}>A ÷2` | `() => foldDeckTempo('A', true)` | !mixerStore.deckA.filePath | **CONSERVER** — NOUVEAU — ÷2 / ×2 par platine (ZahraneSound) |
+| Étape 1 · Rythme | `foldDeckTempo('A', false)}>A ×2` | `() => foldDeckTempo('A', false)` | !mixerStore.deckA.filePath | **CONSERVER** — NOUVEAU — ÷2 / ×2 par platine (ZahraneSound) |
+| Étape 1 · Rythme | `foldDeckTempo('B', true)}>B ÷2` | `() => foldDeckTempo('B', true)` | !mixerStore.deckB.filePath | **CONSERVER** — NOUVEAU — ÷2 / ×2 par platine (ZahraneSound) |
+| Étape 1 · Rythme | `foldDeckTempo('B', false)}>B ×2` | `() => foldDeckTempo('B', false)` | !mixerStore.deckB.filePath | **CONSERVER** — NOUVEAU — ÷2 / ×2 par platine (ZahraneSound) |
+| Étape 2 · Recette | `{ mixerStore.mashupRecipeManual = true; ` | `() => { mixerStore.mashupRecipeManual = true; autoMa` | actif | **CONSERVER** — rôles A=INST/B=VOIX et inverse — demandé |
+| Étape 2 · Recette | `{ mixerStore.mashupRecipeManual = true; ` | `() => { mixerStore.mashupRecipeManual = true; autoMa` | actif | **CONSERVER** — rôles A=INST/B=VOIX et inverse — demandé |
+| Étape 2 · Recette | `mixerStore.setMashupStyleProfile('standard')}>nightlife` | `() => mixerStore.setMashupStyleProfile('standard')` | actif | **CONSERVER** — profil Club / Cinéma, un seul actif |
+| Étape 2 · Recette | `mixerStore.setMashupStyleProfile('ost-cinema')}>movie` | `() => mixerStore.setMashupStyleProfile('ost-cinema')` | actif | **CONSERVER** — profil Club / Cinéma, un seul actif |
+| Actions de mashup & outils | `mixerStore.switchToFullDeckAVocalsCutB()} >VOIX A + INST` | `() => mixerStore.switchToFullDeckAVocalsCutB()` | needAB || mixerStore.deckA.stemsSt | **FUSIONNER** — redondant avec les deux boutons de coupure de voix — à unifier en un jeu de rôles |
+| Actions de mashup & outils | `(sampleEditorOpen = true)} >ÉDITER SAMPLES` | `() => (sampleEditorOpen = true)` | mixerStore.deckA.stemsStatus !== ' | **CONSERVER** — héros quand l’édition est le sujet |
+| Actions de mashup & outils | `(arrAdvOpen = !arrAdvOpen)} > settings Outils avancés {a` | `() => (arrAdvOpen = !arrAdvOpen)` | actif | **CONSERVER** — tiroir déjà fermé par défaut |
+| Actions de mashup & outils | `void mixerStore.runFullAutoMashup(autoMashupMode, false)` | `() => void mixerStore.runFullAutoMashup(autoMashupMo` | needAB || mashRunning | **CONSERVER** — démo/annulation du pilote automatique |
+| Actions de mashup & outils | `mixerStore.cancelFullAutoMashup() : () => mixerStore.sav` | `mashRunning ? () => mixerStore.cancelFullAutoMashup(` | actif | **CONSERVER** — démo/annulation du pilote automatique |
+| Actions de mashup & outils | `tune` | `openChefAiModal` | actif | **DÉPLACER** — vers 03 • ORGUE : c’est le poste de composition |
+| Onglet Cues & Loops | `= 0 || undefined} data-live={cuePlaying('A', i) || undef` | `() => { if (mixerStore.deckA.filePath) mixerStore.se` | !mixerStore.deckA.filePath || unde | **CONSERVER** — utile, déjà sobre |
+| Onglet Cues & Loops | `= 0 ? ' a ' + cueTime('A', i) : ''}`} aria-disabled={mix` | `() => mixerStore.recallHotCue('A', i)` | mixerStore.deckA.hotCues[i] < 0 || | **CONSERVER** — rappel de repère, état actif affiché |
+| Onglet Cues & Loops | `= 0 || undefined} data-live={cuePlaying('B', i) || undef` | `() => { if (mixerStore.deckB.filePath) mixerStore.se` | !mixerStore.deckB.filePath || unde | **CONSERVER** — utile, déjà sobre |
+| Onglet Cues & Loops | `= 0 ? ' a ' + cueTime('B', i) : ''}`} aria-disabled={mix` | `() => mixerStore.recallHotCue('B', i)` | mixerStore.deckB.hotCues[i] < 0 || | **CONSERVER** — rappel de repère, état actif affiché |
+| Onglet Cues & Loops | `mixerStore.setLoop('A', l)}>{l === 0.5 ? '½' : l}` | `() => mixerStore.setLoop('A', l)` | !mixerStore.deckA.filePath | **CONSERVER** — boucle par platine (½ · 1 · 2 · 4 · 8) |
+| Onglet Cues & Loops | `mixerStore.setLoop('A', null)}>` | `() => mixerStore.setLoop('A', null)` | mixerStore.deckA.loopBeats === nul | **CONSERVER** — boucle par platine (½ · 1 · 2 · 4 · 8) |
+| Onglet Cues & Loops | `mixerStore.setLoop('B', l)}>{l === 0.5 ? '½' : l}` | `() => mixerStore.setLoop('B', l)` | !mixerStore.deckB.filePath | **CONSERVER** — boucle par platine (½ · 1 · 2 · 4 · 8) |
+| Onglet Cues & Loops | `mixerStore.setLoop('B', null)}>` | `() => mixerStore.setLoop('B', null)` | mixerStore.deckB.loopBeats === nul | **CONSERVER** — boucle par platine (½ · 1 · 2 · 4 · 8) |
+| Onglet Cues & Loops | `{ mixerStore.nudgeVocalPhaseBeats(-1); f` | `() => { mixerStore.nudgeVocalPhaseBeats(-1); flashCo` | needAB | **CONSERVER** — calage vocal fin, demandé |
+| Onglet Cues & Loops | `{ mixerStore.nudgeVocalPhaseBeats(1); fl` | `() => { mixerStore.nudgeVocalPhaseBeats(1); flashCon` | needAB | **CONSERVER** — calage vocal fin, demandé |
+| Onglet Cues & Loops | `Retour Calage` | `returnToCue` | !startSaved | **CONSERVER** — Retour Calage, demandé par le protocole E2E |
+| Onglet Cues & Loops | `{ mixerStore.resetDeckStems('BOTH'); fla` | `() => { mixerStore.resetDeckStems('BOTH'); flashRese` | !mixerStore.deckA.filePath && !mix | **CONSERVER** — retour aux stems, destructif mais annulable par rechargement |
+| Onglet Cues & Loops | `mixerStore.toggleVocalRelayStep()} title={`Voix de ${mix` | `() => mixerStore.toggleVocalRelayStep()` | actif | **CONSERVER** — relais vocal manuel |
+
+**Ce que l'audit a établi, en clair**
+
+- Le Beatgrid possède déjà le transport demandé (LECTURE/PAUSE maître, ARRÊT-ZÉRO), `SET 1.1`
+  (`anchorGrid`), le micro-glissement en **ms** (`nudgeGrid(target, ±15)`), les rôles `A=INST / B=VOIX`
+  (les deux recettes de l'Étape 2), `⇄ INVERSER A ↔ B`, les boucles par platine, `Retour Calage` et les
+  repères de phrases. **Rien de tout cela n'a été dupliqué.**
+- Le `⇄ INVERSER A ↔ B` apparaît **deux fois** dans le markup (lignes 955 et 962) : ce sont les deux
+  branches du bandeau d'état (conflit de voix / pas de conflit). **Une seule touche est visible à la
+  fois** — ce n'est pas un doublon à l'écran, et le n° de ligne ne doit pas faire conclure à un
+  empilement.
+- Manquaient : le **CLIC**, le **÷2 / ×2 par platine**, le **pitch réparti** et le **calculateur de
+  tonalité** — c'est précisément ce que les trois tutoriels ajoutent à l'outil existant.
+- Deux déplacements proposés (non exécutés faute d'arbitrage) : `● REC MASHUP` vers Cues & Loops (c'est
+  une capture, pas un transport) et `IA (tune)` vers 03 • ORGUE (c'est le poste de composition).
+
+### 3.am Méthode Ultime de Mashup, intégrée au Beatgrid
+
+Source : transcriptions automatiques de trois tutoriels récupérées **sans navigateur**
+(`uvx yt-dlp --write-auto-subs`) — SkyLab (« COMMENT FAIRE UN MASH UP AVEC FL STUDIO ? »), le tutoriel
+`o5H-sQBM-M4`, et « How To Make A Mashup In FL Studio » (272 s). La méthode en cinq gestes, et son
+application dans AlcheMix II :
+
+| Geste du tutoriel | Où il vit désormais dans AlcheMix II |
+|---|---|
+| 1. BPM d'abord, `STRETCH` + « fit to tempo » | `STRETCH` est la loi du moteur (Key Lock), `Aligner Tempo & Phase` et le **verdict de ratio** (ALC-466) disent la cible |
+| 2. Demi-temps (`162 ÷2 = 81`, « 100 BPM passe aussi sur 50 ») | **`÷2` / `×2` par platine** (NOUVEAU, ALC-469) — `setDeckPitch(id, ±50/100)`, hauteur conservée |
+| 3. Tonalité ensuite, **correction répartie** (« +2 d'un côté, −1 de l'autre ») | **`splitPitchMatch`** (répartition de la correction de *tempo*, ALC-469) et **`splitKeyMatch`** (calculateur de correction de *tonalité*, ALC-470) |
+| 4. Métronome immédiat (« le truc qui m'aide le plus ») | **`CLIC`** dans la barre de transport du Beatgrid (NOUVEAU, ALC-469) |
+| 5. Hygiène de mix (coupes, EQ, sidechain) | mute par clip et fondus (éditeur), HPF/LPF, *ducking* et profils Club / Cinéma (Étape 2 · Recette) |
+
+**Chiffres de la répartition** (duo de référence 81,7 × 129,1 BPM, relation 3:2) : sur B seule la
+correction serait de **−5,07 %** ; répartie, elle est de **±2,60 %** — soit **44,4 cents** par platine au
+lieu de 88, la moitié de la transposition. Le seuil de transparence (3 % ≈ 51 cents) est un paramètre
+nommé : au-delà, le plan est rendu **marqué**, jamais refusé.
+
+**Limite assumée** : la répartition de *tonalité* est un **calculateur**. Le moteur ne pose pas encore une
+transposition choisie (le Key Lock compense la vitesse, il ne transpose pas à la demande) : la pastille
+dit quoi faire, sans afficher une touche APPLIQUER qui n'existe pas.
+
+
+### 3.an Synchronisation interface/audio : l'incident « ce qu'on entend n'est pas ce qu'on voit »
+
+**Mesure, avant toute hypothèse** — capture du 22 déc. 09h04 (30 s, piste audio extraite) :
+
+| Grandeur | Mesuré |
+|---|---|
+| Début de l'audio dans la capture | 2,0 s |
+| Pulsation de l'audio | **0,490 s** (25 attaques à 0,49/0,495) → **122,4 BPM** |
+| Affichage de l'interface | `M05.2 • 00:13` → 12,5 s pour 4,25 mesures → **82 BPM** |
+| Rapport | 122,4 / 82 = 1,4935 → **3:2 exact** |
+| Retard de la tête à 13 s de lecture | **2,2 mesures ≈ 4,3 s de musique** |
+
+**Trois causes, toutes dans le code :**
+
+1. **La garde de télémétrie jetait la mesure.** `isStemsTelemetryBpmAcceptable` n'acceptait que
+   `1 ± 8 %`, `×2` et `÷2` : une télémétrie stems disant 122,4 face à une référence de 81,7 était
+   **rejetée**, et la référence d'étiquette l'emportait sur la mesure des drums. `isTempoRatioConflict`
+   (×1,5 / ÷1,5, tolérance **serrée** de 3 %) la retient désormais, la fait **recalculer** puis
+   **adopter** si elle est confirmée (`afterRecompute`). Le biais ×5/4 / ×0,8 reste rejeté.
+2. **La tête lisait une horloge d'affichage.** `globalMixElapsedSeconds` est un compteur `setInterval`
+   d'**une seconde** — sans lien avec le son, avançant par sauts, étranglable — et la mesure se déduisait
+   du tempo **déclaré**. Elle lit maintenant la position du **moteur** (temps fichier) au tempo qui
+   **sonne** (`effectiveBpmA`), le montage restant le repli.
+3. **La position des stems ignorait le facteur de vitesse** (latent) : `stemStartOffset + (ctx.currentTime −
+   stemStartCtx)` sans `× rate`. Dès qu'une platine a du pitch, la position rapportée avançait à 1×
+   pendant que l'audio avançait à `rate×`. `stemStartRate` est mémorisé au démarrage et appliqué.
+
+**Règle qui en sort** : *l'interface ne possède pas d'horloge. La seule horloge est celle de l'audio ;
+toute position affichée est une lecture du moteur, et tout tempo affiché est un tempo qui sonne.* Le
+recalage est **annoncé** (`tempo-recalibration`, role=status) : une grille qui change doit dire pourquoi.
+
+
+### 3.ao Le voyant dit ce qui SONNE, et la grille se MESURE
+
+Capture du 22 déc. 10h07 (73 s). Deux symptômes, deux règles.
+
+**① Un voyant, une vérité : celle du gain réellement appliqué.**
+
+| Mesuré à l'écran | Ce que le moteur appliquait |
+|---|---|
+| 4 badges `MUET` sur la platine B (+ l'en-tête de platine) | des registres **audibles** (partition qui rouvre, verrou vocal, override DJ) |
+| pied de page : « **3** muet(s) » | ni 4 ni 3 : les badges et le résumé ne comptaient pas la même chose |
+
+`laneMutes` lisait la couche **manuelle** (`deck.stemMutes`) ; `applyStemMutes` — seul écrivain des gains —
+combine mute manuel, verrou vocal, veto de la partition, veto de phrase et override DJ. Le store publie
+désormais **`soundingMutes`**, écrit depuis `eff` (la valeur qui part au moteur), et le voyant lit cette
+vérité. L'autre couche n'est pas cachée : elle est **nommée**.
+
+    MUET               muet manuel ET silence
+    MUET·ROUVERT       le mute manuel est posé, mais le registre S'ENTEND
+    COUPÉ·PARTITION    la partition le coupe sans que l'utilisateur y ait touché
+
+Le pied compte les registres silencieux — la même vérité que les voyants.
+
+**② La grille ne se déduit pas, elle se MESURE.**
+
+Mesure de la capture : audio à **0,49 s par battement (122,4 BPM)**, affichage à `M01.1 → M11.2 → M19.2`
+(17,25 mesures en 50 s = **82,8 BPM**). Rapport **1,478** — **non binaire**, donc invisible pour les gardes
+d'octave : l'éditeur ne peut pas confronter la référence déclarée à ce qui sonne, puisque les deux nombres
+viennent de la même source.
+
+D'où la commande **`RECALER` (`sample-regrid`, barre 1)** : elle demande une **mesure** au moteur
+(`refreshTempoCamelot`, une analyse de fichier sans garde d'octave), reconstruit la règle, les durées de
+clip et la tête de lecture sur cette mesure, et **dit ce qu'elle a trouvé** — y compris quand elle
+**confirme** la grille. Aucune détection automatique n'a été ajoutée (elle serait fausse) : un contrat
+vérifie explicitement son absence.
+
+
+### 3.ap Le MUET d'un clip écrit les deux plans
+
+Capture du 22 déc. 10h36. Trois gestes de l'utilisateur — mute de la VOIX A, déplacement de la VOIX B au
+début de la VOIX A, mute des instruments de B — et un constat : *l'audio ne correspond pas*.
+
+**Relevé** : 4 voies dessinées **hachurées** (VOIX A + BATT/B + BASSE/B + AUTRE/B) tandis que le pied
+annonce **« 1 muet(s) »**, transport en lecture, partition appliquée. Audio, par bandes : la bande
+**< 200 Hz reste entre 0,57 et 0,92 pendant toute la lecture** (lit basse/batterie plein), la bande
+**300–3 000 Hz** va et vient (0,13 → 0,40 → 0,20).
+
+**Cause** : trois vérités pour un même état.
+
+    hâchage des clips   `clip.muted`            (couche MONTAGE)
+    badges et pied      `soundingMutes`         (couche MOTEUR)
+    ce qu'on entend     la PARTITION appliquée et en lecture
+
+Le **MUET d'un clip n'écrit qu'un plan** : il ne coupe le son qu'une fois la partition appliquée *et* en
+lecture. ALC-440 avait corrigé exactement ce défaut pour la touche **M de la voie** (deux plans écrits) ;
+le bouton **MUET du clip** n'avait jamais reçu la même correction.
+
+**Correctifs**
+
+1. `toggleMute(clip)` aligne la couche moteur quand **tous les clips de la voie** sont muets (le son est
+   coupé tout de suite) ; quand le mute ne couvre qu'une partie de la voie, le compte rendu dit que le
+   reste continue de sonner jusqu'à l'application.
+2. Bandeau **`mutes-not-heard`** : quand des clips muets ne sont pas répercutés dans le son et qu'aucune
+   partition ne joue, l'écart est écrit avec le geste qui le répare — `APPLIQUER ET ÉCOUTER`.
+3. `toggleStemMute` **lève aussi l'override DJ** (`_djStemOverride`), après le verrou vocal : le dernier
+   geste explicite gagne, plus rien ne rouvre un mute en silence.
+
+**Règle** : *un MUET se juge sur le son. Toute couche qui peut l'emporter sur un geste doit être nommée —
+sinon l'utilisateur voit une intention et entend autre chose.*
+
+
+### 3.aq Trois tempos pour une seule musique
+
+Capture du 22 déc. 10h52 (119,3 s). Constat à l'écran, relevé image par image :
+
+    barre 1              « 82 »                      ← la grille du montage
+    règle (à côté)       « 122 BPM · stems prêts »   ← la MESURE de la platine
+    panneau de précision « 129,1 BPM »               ← la vitesse de clip
+    verdict              « RATIO 3:2 · IMPOSSIBLE »  ← l'appli se contredit elle-même
+
+L'audio, lui, pulse à **0,490 s (122,4 BPM)** — mesuré par autocorrélation de l'enveloppe de flux sur
+la partie musicale (harmoniques dominantes 0,49 / 0,98 / 1,48). Une grille à 82 ne peut donc pas suivre,
+et **aucun repère de mesure ne peut tomber juste** : c'est la cause commune des deux plaintes — « pas de
+repère précis » et « pas de correspondance entre l'audio et le montage ».
+
+**Règle** : *le tempo mesuré de la platine qui joue prime sur toute référence déclarée.* La grille
+**adopte `effectiveBpmA`** — la valeur que la règle affiche déjà — dès qu'aucune partition n'est écrite,
+qu'aucun `÷2`/`×2` n'a été demandé et que les stems sont prêts ; elle **le dit**. Garde-fous : une
+partition écrite fait foi, sans mesure on ne devine pas, et un DJ en lecture n'est pas dérangé.
+
+**Et un repère qu'il faut chercher ne sert pas** : les repères de voix (ALC-445, début **audible** depuis
+ALC-468) sont désormais **visibles d'ouverture**. Ils disent où viser ; ils ne disaient pas de combien on
+est à côté — d'où le **repère chiffré** `sample-voice-gap` : l'écart, en mesures, entre la première
+syllabe audible de la voix A et celle de la voix B (« VOIX B +2,80 MES » → « VOIX B CALÉE »), et le geste
+qui le ramène à zéro.
+
+*(Mesure accessoire : l'audio ne commence qu'à 67 s sur 119 — les deux tiers de la session se sont passés
+à chercher un alignement sans référence visuelle **et sans retour sonore**.)*
+
+
+### 3.ar La mesure du fichier l'emporte sur le tempo écrit
+
+Capture du 22 déc. 11h23. Trois cadences différentes dans la même image, pendant la lecture :
+
+    compteur de mesures    M11.1 à 00:12   →  1,09 s par mesure
+    grille affichée        82 BPM          →  2,93 s par mesure
+    musique                122,4 BPM       →  1,96 s par mesure   (mesurée, trois captures de suite)
+
+C'est le « déphasage » perçu : aucune des trois ne suit les autres. Et la barre de titre, elle, affiche
+**82**.
+
+**Cause 1 — la partition portait le tempo de l'AUTRE platine.** `meta.bpmA` valait bien `effectiveBpmA`
+(122,4) : le tempo de référence des clips était juste. C'est le **`masterBpm` de la partition appliquée**
+qui valait 82 — le tempo de la platine B, exactement ce que désigne le verdict « RATIO 3:2 »
+(122,4 / 81,7 = 1,498). Le garde-fou ajouté en ALC-474 (« une partition écrite fait foi ») a protégé
+cette erreur : **une grille à 82 pour une musique à 122,4, soit une mesure d'écart toutes les deux
+mesures**, et tous les repères posés à côté.
+
+    RÈGLE  Une partition ne peut pas avoir raison contre la mesure du fichier qu'elle fait jouer.
+           Si son tempo s'écarte de ce qui sonne, c'est ELLE qui est fausse — elle est corrigée, et
+           l'écart est annoncé. `corrigerTempoPartition(bpm)` ne réécrit QUE `masterBpm` : les mesures
+           de la partition ne bougent pas, une mesure reste une mesure.
+
+**Cause 2 — le constat énonçait le geste sans l'offrir.** La voie VOIX A était vide (« aucune respiration
+détectable »), donc aucun clip, donc **aucun repère**, et l'outil de découpe vit dans la console rangée
+derrière le chevron de densité ESSENTIEL. Les deux constats de la voie voix portent désormais leur bouton,
+là où le problème s'affiche — et disent le lien : *sans découpe, il n'y a ni clip, ni repère, ni rien à
+caler*.
+
+
+### 3.as Beatgrid : un seul tempo, un seul vocabulaire, un relevé de diagnostic
+
+Quatre lots livrés en une passe, tous sur l'éditeur / Beatgrid, sans une ligne de Rust.
+
+**Lot 1 — source unique de vérité tempo & transport.**
+
+| Ce qui s'affichait | Ce qui s'affiche |
+|---|---|
+| `RATIO 3:2 · IMPOSSIBLE` (en permanence) | `RATIO 3:2 · ÷2/×2 OU STRETCH ~n %` — libellé orienté décision |
+| deux tempos mesurés confondus | `effectiveBpmA` en émeraude, `effectiveBpmB` en bleu (`data-bpm-deck`) |
+| lame `M0.00` | `measureLabel()` partout : `M01.1` |
+
+Le mot « IMPOSSIBLE » a quitté la loi `tempoVerdict` : une relation 3:2 est un **rapport rythmique**, pas
+une panne. Les valeurs mesurées sont le seul maître : `masterBpm` (corrigé par ALC-475) suit
+`effectiveBpmA`, la partition est réalignée par `corrigerTempoPartition` (tempo seul, jamais la timeline).
+
+**Lot 2 — compteurs et mutes réconciliés.**
+
+    muet PLEIN          la VOIE est silencieuse côté moteur → badge + hachures + pied de page (« n muette(s) »)
+    muet EN ATTENTE     le clip est muet dans le montage, la voie sonne encore → hachures + bordure or,
+                        compté à part (« n clip(s) mutés en attente d'application »)
+
+Règle, pied de page et badges lisent la même source (`clipCount`, `totalBars`, `soundingMutes`). Les gestes
+contextuels de VOIX A (`DÉCOUPER EN BLOCS DE n MES`, `AUTO-DÉCOUPER LES VOCAUX`) restent là où l'absence de
+clip est signalée.
+
+**Lot 3 — bouton `DIAGNOSTIC`.**
+
+Loi pure `src/lib/utils/diagnostic.ts` (`buildDiagnosticObject`, `buildDiagnosticJson`), bouton
+`sample-diagnostic` en barre 1 : copie presse-papiers + console, **lecture seule** (ni transport, ni gain,
+ni cadrage). Un relevé remplace une vidéo :
+
+    {
+      "bpm": { "master": 81.7, "partition": 82, "effectiveA": 81.7, "effectiveB": 122.4 },
+      "ratioLabel": "RATIO 3:2 · JOUABLE",
+      "counter": { "measure": "M01.1", "bar": 1, "beat": 1, "elapsedSeconds": 0, "transport": "stopped" },
+      "clipWindows": { "actives": 2, "muettes": 2, "enAttente": 1, "detail": [ … 16 fenêtres au plus ] }
+    }
+
+**Lot 4 — preuves.** 10 contrats `tests/alc476Diagnostic.test.ts` (dont le scénario 3:2 : cible B =
+81,7 × 1,5 = 122,55 ; rapport jouable à 0,1 % ; après stretch → JOUABLE ; Stop-Zéro → M01.1, 0 s).
+`npm run check` 0/0 · suite **1308/1308** · `npm run build` ✔ · `cargo` non requis (aucun `src-tauri/`).
+
+
+### 3.at Le relevé dit aussi ce que le MOTEUR joue
+
+Capture du 22 déc. 20h16 (83,6 s). Trois tempos dans la même image :
+
+    grille et compteur   M05.1 à 00:11 → M15.2 à 00:41   =  2,97 s par mesure  →  80,8 BPM
+    platine A (déclarée) « 82 BPM · stems prêts »        (émeraude)
+    platine B (déclarée) « 139 BPM · stems prêts »       (bleu) → pastille 3:2 · STRETCH ~12 %
+    audio mesuré         0,490 s par battement           →  122,4 BPM  (bandes < 150 Hz ET 250–2 500 Hz,
+                                                           rapport 87:1 devant 0,732 s = 82 BPM)
+
+**L'écart ne pouvait pas être tranché** : l'interface affichait `effectiveBpm` (ce qu'elle croit) mais
+n'exposait ni le tempo du **fichier** ni la vitesse **réellement appliquée** par le moteur. Deux
+hypothèses restaient ouvertes — fichier à 122,4 BPM dont la vitesse demandée (−33 %) n'atteint jamais le
+moteur, ou base détectée fausse — et rien dans l'appli ne permettait de les séparer.
+
+**Ajouté** : `Player.rate` et `Player.stemsRate` (lecture seule) ; dans `diagnostic.ts`, un bloc
+`decks.{A,B}` = `{ base, pitchPercent, rate, stemsRate, heardBpm }` et un `driftPct` (écart entre le tempo
+déclaré et celui qui est entendu). Quatre chiffres par platine qui tranchent la question en un clic.
+
+*Ce qui n'est PAS déclaré* : aucune correction du déphasage — la preuve manque encore, et une hypothèse
+non mesurée n'est pas un fait.
+
+
+### 3.au Reprise Cahier des charges v2 : ce qui manquait vraiment
+
+Audit de l'existant avant d'écrire une ligne : l'essentiel du cahier v2 est **déjà en place** depuis
+ALC-455→476. Le tableau ci-dessous dit ce qui a été trouvé tel quel, ce qui a été ajouté.
+
+| Demande v2 | État | Preuve |
+|---|---|---|
+| 2 barres + 1 tiroir | **déjà en place** | tiroir PRÉCISION fermé sans sélection, largeur 0 (ALC-458) |
+| 4 outils exclusifs | **ajouté** | 4e outil **MUET** rétabli (clavier `4`, clic = bascule réversible) |
+| badge STRETCH 🔒 | **ajouté** | badge inerte `role="img"` dans la barre 1, or `#edbf7a`, `.estretch` |
+| ÷2 / ×2 bornés 40–300 | déjà en place | message de refus nomme les bornes |
+| DPR ≤ 3, pics + RMS, repli | déjà en place | ALC-458 `.eflat` |
+| barre panoramique, raccord 2 s | déjà en place | `.epan`, `sample-preview-join` |
+| rognage 8 px | **divergent — conservé à 10 px** | ALC-459 ; 8 px réduiraient la zone de saisie |
+| fixtures BPM | **ajouté** | 3 fixtures : même tempo, octave ×2/÷2, écart fort 81,7 ↔ 139,1 |
+
+**Retournements assumés.** ALC-459 / ALC-462 / ALC-463 interdisaient l'outil MUET et le badge STRETCH (le
+premier par crainte du « mode destructif persistant », le second parce qu'il ressemblait à un bouton sans
+en être un). Le Cahier v2 les rétablit : quatre assertions ont été réécrites avec la mention explicite du
+retournement, et le piège d'ALC-463 est neutralisé autrement — clic = **bascule réversible** (snapshot,
+ANNULER), aucun bandeau d'alerte à maintenir ; badge en `role="img"`, cadenas, non pressable.
+
+**Preuve** : `npm run check` 0/0 · suite **1320/1320** (8 contrats `alc478RepriseV2`) · build ✔ ·
+`driftPct = 0` quand `rate` suit la vitesse demandée · retour `M01.1` (loi `measureLabel` + `stopMashupToZero`).
+*Non prouvable ici* : le relevé JSON « après LECTURE + ARRÊT » — il exige l'application réelle.
+
+
+### 3.av v3 — purge du mille-feuille et horloge maître unique
+
+**Mesure avant code** : éditeur 5 281 lignes (137 points de test), Beatgrid 1 919, Rouleau 4 050 — soit
+**11 250 lignes d'UI**. L'architecture demandée (2 barres + tiroir PRÉCISION fermé par défaut + onglets
+centraux) est **déjà** celle de l'éditeur depuis ALC-455→458 : la v3 porte donc sur la **purge**, pas sur
+une réécriture.
+
+**Purge 1 — un seul bandeau d'état.** Trois bandeaux pouvaient s'afficher **ensemble** dans le corps
+(`mutes-not-heard`, `tempo-recalibration`, `sample-voices-muted`) et dire trois choses voisines. Ils
+deviennent **un seul** `sample-state-banner`, piloté par une loi de priorité écrite une fois :
+
+    etatMontage   1. deux voix muettes        → RÉTABLIR LES DEUX VOIX
+                  2. mute de clip non appliqué → APPLIQUER ET ÉCOUTER
+                  3. tempo recalé non acquitté → COMPRIS
+
+**Purge 2 — une seule horloge.** Le CLIC de la vue Beatgrid battait sur `effectiveBpmA` (tempo de la
+platine) pendant que la grille lisait le tempo maître : deux horloges pour un écran. Nouvelle loi
+`mixerStore.masterBpmNow` = **partition écrite ?? mesure de la platine A ?? 120**, lue par la grille, le
+compteur M01.1, la tête de lecture **et** le CLIC.
+
+**Preuves** : `npm run check` 0/0 · suite **1324/1324** (4 contrats `alc479V3`) · build ✔ · 4 contrats
+réalignés (ALC-467, ALC-469, ALC-471, ALC-473).
+
+**Non fait, et dit** : la réécriture à 0 des 11 250 lignes d'UI — non livrable en une passe et non
+vérifiable sans écran ; et le relevé JSON **réel** après LECTURE → ARRÊT → M01.1, qui exige l'application
+lancée (bouton DIAGNOSTIC, 3 clics).
+
+
+### 3.aw Wave Studio — la vue de LECTURE, et le Beatgrid hors parcours
+
+L'atelier (`SampleEditorModal`, 5 281 lignes, 137 contrôles) est excellent pour **monter** et illisible
+pour **écouter**. Wave Studio sépare les deux gestes.
+
+    Colonne gauche   PLATINE A — transport réflexe, BPM/clé, stems compacts (MUET lu sur ce qui SONNE),
+                     tiroirs `<details>` fermés par défaut
+    Colonne centre   LECTURE / PAUSE · STOP-ZÉRO (→ M01.1) · CLIC (horloge maître ALC-479) · aperçu
+                     compact du montage (une tuile par repère : émeraude A, bleu B, or pour les deux) ·
+                     ALIGNER TEMPO & PHASE · INVERSER A ↔ B · diagnostic `{ }` en lecture seule
+    Colonne droite   PLATINE B — mêmes contrôles que A
+
+**Gel respecté** : `BeatgridView.svelte`, `SampleEditorModal.svelte` et `ArrangementRoll.svelte` ne sont
+**pas modifiés**. L'atelier est simplement **monté** par Wave Studio (`bind:open={editionOuverte}`), comme
+le fait déjà le Beatgrid ; son bouton `ÉDITER (FL STUDIO)` l'ouvre en plein écran (le composant est déjà
+`fixed inset-0 z-50` dans le cadre `h-screen overflow-hidden`).
+
+**Masquage** : le crân 04 du Barillet passe de `BEATGRID` à `WAVE STUDIO`, `F4` vise Wave Studio,
+`centerView` par défaut = `'wave_studio'`, et le guide redirige `'beatgrid'` → `'wave_studio'`. Aucun
+onglet, aucun raccourci, aucun renvoi automatique ne propose plus le Beatgrid — la vue reste dans le code,
+hors parcours.
+
+**Preuves** : `npm run check` 0/0 · suite **1330/1330** (6 contrats `alc480WaveStudio`) · build ✔ ·
+1 contrat réaligné (ALC-351 : crân 04 = WAVE STUDIO).
+
+**Non fait, et dit** : le bouton de l'atelier s'appelle toujours « APPLIQUER AU BEATGRID » (le renommer
+exigerait de modifier le fichier gelé) ; et le relevé JSON **réel** après LECTURE → ARRÊT → M01.1 exige
+l'application lancée (bouton `{ }`, 3 clics).
+
+
+### 3.ax Skeuomorphisme obligatoire sur tout contrôle
+
+Règle absolue : **tout objet de contrôle interactif** — bouton, toggle, fader, slider, crossfader, cue,
+loop, sélecteur, tiroir, pad — porte un **relief, une matière et un état visibles**.
+
+    Socle          VzKey (capot ivoire / laiton / cuir, LED d'état), rails encastrés, capots rainurés
+    Interdit       <button> nu, <input type="range"> natif, toggle sans relief ni LED
+    État           lu SUR le contrôle (LED allumée = actif, capot enfoncé = pressé, rail creusé = valeur)
+    Relief         par couches et pseudo-éléments (transform, opacity, background-image) —
+                   JAMAIS une box-shadow animée à 60 fps
+    Mouvement      prefers-reduced-motion coupe les transitions, le contrôle reste lisible
+    Désactivé      porte sa RAISON (infobulle), jamais un gris muet
+
+**Écrite dans** : `.stitch/DESIGN.md`, `.clinerules/03-ui-ux-et-depot.md`, `.agents/skills/unslop/SKILL.md`
+et `.agents/skills/stitch-to-svelte/SKILL.md` *(ce dernier chemin n'existait pas : il a été créé avec la
+règle et un en-tête minimal)*.
+
+**Inventaire mesuré** (balise `<button>` sans marqueur skeuomorphique + `type="range"` natifs) :
+
+| Composant | plats | sliders | | Composant | plats | sliders |
+|---|---|---|---|---|---|---|
+| MixerCenter | 10 | 0 | | DeckA | 11 | 0 |
+| StemsMixerView | 19 | 0 | | DeckB | 11 | 0 |
+| FxRackView | 18 | 10 | | BarrelOrganView | 2 | 0 |
+| LibraryView | 42 | 1 | | LiveMixView | 1 | 0 |
+| MashupGuideView | 3 | 0 | | **Wave Studio** | **0** | **0** |
+
+**Migré** : Wave Studio (`WaveStudio.svelte` + `WaveDeckColumn.svelte`) — 8 contrôles passés au socle
+`VzKey` (capot, LED, libellé) ; `VzKey` gagne une prop `testid` pour rester testable comme un bouton nu.
+
+**Garde-fou** : `tests/alc481Skeuo.test.ts` — détecteur `auditSkeuo` exporté, zéro plat exigé sur la vue de
+lecture, et **cliquet** sur les 9 autres composants : le compte mesuré devient un plafond qui ne peut que
+descendre. Aucune régression skeuomorphique ne passe.
+
+**Non fait, et dit** : la migration des 125 contrôles plats restants, vue par vue, avec vérification à
+l'écran — à l'aveugle elle casserait des mises en page que je ne peux pas voir. Le cliquet protège en
+attendant.
+
+
+### 3.ay Révision skeuomorphique de toutes les interfaces
+
+**Étape 1 — matrice d'audit** (mesurée : `<button>` sans marqueur skeuomorphique + `type="range"` natifs) :
+
+| Zone | Avant | Couverts `app.css` | Restants | `data-skeuo="off"` |
+|---|---|---|---|---|
+| Châssis / Barillet / barre supérieure | 9 | 9 | 0 | 0 |
+| Platines (`DeckA` · `DeckB`) | 24 | 22 | 2 | 0 |
+| Console centrale (`MixerCenter`) | 10 | 10 | 0 | 0 |
+| Camelot | 0 | 0 | 0 | 0 |
+| Orgue / Rouleau | 18 | 3 | 15 | 0 |
+| Stems IA | 19 | 19 | 0 | 0 |
+| **Rack FX** | 28 | 28 | 0 | 0 |
+| Mix Live | 1 | 1 | 0 | 0 |
+| Librairie | 44 | 43 | 1 | 0 |
+| **Wave Studio** | 0 | 0 | 0 | 0 |
+| Guide Mashup | 3 | 3 | 0 | 0 |
+| Modales (`ArrangementEditorModal`, `SampleEditorModal`) | 114 | 32 | 82 | 0 |
+| **TOTAL** | **270** | **170** | **100** | **0** |
+
+*Lecture des colonnes* : **Avant** = tous les objets de contrôle (boutons + sliders natifs). **Couverts
+`app.css`** = ceux qui étaient plats ou natifs et que la couche de rattrapage rend conformes.
+**Restants** = ceux qui portaient **déjà** un marqueur skeuomorphique propre (`VzKey`, `.ek`, capot
+laiton…) — ce ne sont pas des écarts, ils sont conformes par leur propre classe. **`data-skeuo="off"`** =
+échappatoires en service : **zéro**.
+
+**Étape 2 — couche de rattrapage universelle** (`src/app.css`) : tout `<button>` sans socle, tout
+`[role=switch|radio|tab]`, tout `<summary>` et tout `input[type=range]` reçoit
+
+    matière       dégradé de capot (3 arrêts) + bordure laiton
+    chanfrein     ::before — arête claire en haut, ombre douce en bas
+    cabochon LED  ::after — allumé sur aria-pressed / aria-checked / .on, éteint sinon
+    enfoncement   :active → transform: translateY(1px) + brightness(0.94)
+    focus         :focus-visible → liseré doré 2 px, jamais supprimé
+    désactivé     saturate(0.35) + cursor not-allowed (la RAISON reste dans l'infobulle)
+    sliders       rail encastré (ombre intérieure) + cabochon doré, webkit ET moz
+
+**Doublons** : aucun conflit de primitive. `app.css` ne porte que les **jetons** (`--vz-key-h`,
+`--vz-key-top`…) ; la classe `.vz-key` vit dans `VzKey.svelte` (scoped). La couche **exclut** `.vz-key` et
+`.venezia-key` — elle ne se bat jamais contre le socle — et offre l'échappatoire documentée
+`data-skeuo="off"` pour un contrôle qui doit rester nu.
+
+**Performance** : les transitions ne portent que `transform`, `opacity` et `filter` — jamais `all`, jamais
+`box-shadow`. Les ombres présentes sont **statiques** (relief). `prefers-reduced-motion: reduce` coupe
+transitions et enfoncement.
+
+**Étape 3 — preuves** : `npm run check` 0/0 · suite **1340/1340** (6 contrats `alc482SkeuoUniversel`) ·
+build ✔ · cliquet d'ALC-481 toujours en place.
+
+**Non fait, et dit** : la réécriture structurelle des 153 balises en `<VzKey>` — vue par vue, avec
+vérification à l'écran (Rack FX, Librairie, Stems IA en tête). La conformité visuelle, elle, est immédiate.
+
+
+### 3.az Migration structurelle — Rack FX, livrée
+
+**Résultat : 28 → 0 contrôle plat.** `FxRackView.svelte` n'a plus un seul `<button>` nu ni un seul
+`input[type=range]` natif.
+
+    LOT A   VzRail.svelte — rail encastré qui PORTE la valeur : puits creusé (ombre intérieure),
+            remplissage laiton, cabochon doré, valeur en tabular-nums SUR le cabochon.
+            Les 10 paramètres du rack y passent (cutoff, résonance, 3 dosages, chaleur, modulation,
+            répétitions, amortissement, réverb). L'input natif reste dessous, transparent et plein
+            cadre : clavier, lecteur d'écran et glisser-déposer intacts.
+    LOT B   18 boutons migrés par groupes — 4 VzKey (Réinitialiser FX, MAINTIEN DE LA TRAÎNÉE,
+            REC STEM + FX, ENVOYER VERS PAD LIVE, ce dernier portant sa `reason` quand désactivé),
+            5 pastilles .vz-chip (bus A/B/MASTER, cibles stem, modes, divisions), 3 cabochons .vz-led
+            (couleur par slot via --led), 6 pavés ± .vz-pad. 28 data-testid posés là où il n'y en
+            avait AUCUN.
+    LOT C   Cliquet d'ALC-481 : FxRackView verrouillé à 0 plat, 0 slider natif.
+
+**Primitives sœurs** (`.vz-chip`, `.vz-led`, `.vz-pad`, rail de `VzRail`) ajoutées à `src/app.css` :
+une touche `VzKey` fait 32 px au minimum et ne peut pas remplacer une pastille de 20 px dans une carte à
+`overflow-hidden` sans clipper la grille du rack. Même matière, même laiton, même logique d'état.
+
+**Doublon supprimé** : le bloc CSS mort `input[type='range'].fx-range` (4 sélecteurs, ALC-216) est retiré —
+c'était le doublon conflictuel que la migration rendait inutile.
+
+**Défaut corrigé dans le cliquet lui-même** : `auditSkeuo` utilisait `/<button\b[^>]*>/`, qui se laisse
+tronquer par le `>` de `=>` dans toute balise multi-lignes — il **sur-comptait** les contrôles plats de
+tous les composants (LibraryView 42 au lieu de 35, DeckA/B 11 au lieu de 7). Remplacé par un extracteur qui
+ignore le `>` de `=>` ; les plafonds sont reposés sur la mesure réelle.
+
+**Garde-fou des échappatoires** : `data-skeuo="off"` doit être déclaré dans `ECHAPPATOIRES_JUSTIFIEES` avec
+sa raison. État : **0 en service**.
+
+**Portes** : `npm run check` **0/0** · suite **1346/1346** (5 contrats ALC-483) · build ✔ · aucun
+`src-tauri/` touché. Wave Studio doit d'abord être validé à l'écran.
+
+
+### 3.bb Finition ergonomique et réalisme skeuomorphique de Wave Studio
+
+Capture `19E4C7D0-4DDC-4247-BEDB-A710B751A7DD.png` + planche `image_07b7c0.jpg`. Les cinq sous-tâches
+du ticket fourni sont reprises mot pour mot.
+
+    ALC-484-1  Diagnostic dédupliqué — un SEUL `{ }` en barre supérieure (contrat = 1) — et l'alerte
+               d'attente ABSORBÉE dans l'en-tête : `wave-waiting`, pictogramme `hourglass_top`,
+               conditionnée à l'absence de piste. Aucune rangée de bandeau ne pousse les colonnes.
+    ALC-484-2  Colonne centrale en DEUX rangées symétriques : `wave-transport`
+               (LECTURE / STOP-ZÉRO / CLIC) puis `wave-calage` (ALIGNER / INVERSER A↔B), mêmes marges,
+               `min-w-0`, `gap-1.5`. Mini-frise `wave-frise` dans APERÇU DU MONTAGE : une graduation
+               par mesure, une étape nommée M01 / M05 / M09… tous les 4 mesures (loi pure `ancres`).
+    ALC-484-3  Platines — les 4 stems passent en état NEUTRE « éteint » (gris, opacité 60) quand
+               aucune piste n'est chargée : MUET/ACTIF ne veut rien dire sans piste. Libellé stems
+               remonté à 10 px et `shrink-0` : plus de coupure. Accès rapide CHARGER par platine
+               (`wave-load-A/B`), branché sur `audioIpc.openAudioFile()` + `loadTrackFromPath`.
+    ALC-484-4  Famille « capot cuivré / touches biseautées » par JETONS NOMMÉS : dix jetons
+               `--vz-key-copper-{hi,mid,lo,wall,ink}` et `--vz-key-slate-bevel-{hi,mid,lo,wall,ink}`
+               dans `src/app.css`, lus par les capots `copper` et `dark` de `VzKey` ; châssis
+               `.vz-chassis`. ÉDITER en cuivre (seule touche colorée), outils en capot sombre.
+               Aucune `box-shadow` animée, `prefers-reduced-motion` respecté, **0 échappatoire**
+               `data-skeuo="off"`.
+    ALC-484-5  Pied MIXAGE — ligne de balance au plancher 11 px (contenu), micro-badges à 10 px,
+               aucun texte sous 9 px. Valeur `BALANCE · A 50 / B 50` tabulaire et insécable.
+
+**Portes** : `npm run check` **0/0** · suite **1351/1351** (5 contrats `alc484WaveErgo`) · build ✔ ·
+aucun `src-tauri/` touché · `BeatgridView.svelte` et
+`SampleEditorModal.svelte` non touchés.
+
+
+### 3.bc Ergonomie de Wave Studio — audit et lot 1
+
+Audit honnête de la vue Wave Studio sur la capture `28w_z8rm` (840×1200). Les défauts sont classés, et
+ceux qui ne sont **pas** corrigés sont nommés comme tels.
+
+**A. Hauteur perdue — le défaut le plus grave**
+
+    A1  le centre est vide sur ~60 % de sa hauteur : tout l'informationnel tient dans les 300 premiers
+        pixels, puis un grand vide jusqu'au pied MIXAGE ;
+    A2  les colonnes Platines A et B s'arrêtent à mi-hauteur : ~700 px vides sous les 4 voies stems ;
+    A3  conséquence : frise, aperçu et stems sont écrasés en haut au lieu d'occuper la place disponible.
+
+**B. Alignement**
+
+    B1  les deux rangées du centre ne partageaient pas la même origine : le mot « CALAGE » décalait la
+        rangée 2 de ~75 px — les touches ALIGNER / INVERSER ne s'alignaient sous aucune touche de la
+        rangée 1.  CORRIGÉ (lot 1)
+    B2  largeurs inégales dans une même rangée : LECTURE ~110 px, STOP-ZÉRO ~95 px, CLIC ~65 px.
+    B3  le bouton `{ }` est un capot de ~60×30 px pour deux glyphes : la cible est large, le signe se perd.
+    B4  dans les blocs VOLUME A/B, les titres tronqués ne se lisaient pas.  PARTIEL (infobulle, lot 1)
+
+**C. Tailles de police**
+
+    C1  le chrome descendait à 9 px (légende A/B/A+B, étapes de frise, libellés stems) : illisible.
+        CORRIGÉ (lot 1 : plancher 10 px, contenu 11 px)
+    C2  le pied MIXAGE empile deux lignes denses en 10 px (écart de tempo, harmonie) sur toute la largeur.
+    C3  l'en-tête empile 5 informations (titre, compteur, chrono, BPM, ratio) sur une seule ligne de mono.
+
+**D. Troncatures**
+
+    D1  titres coupés en plein mot dans les deux colonnes (« Limahl The Neverending Story Extend… ») et
+        dans les deux blocs VOLUME (« The Neverending Story Ext », « Brothers mix)-NEyABL7s »).
+        PARTIEL (infobulle complète, lot 1)
+    D2  « stems prêts » collé au bord droit, sans marge de respiration.
+
+**E. Position et hiérarchie**
+
+    E1  ÉDITER (FL STUDIO) est bien placé — seule touche cuivrée — mais `{ }` juste à côté a la même
+        hauteur et une couleur claire : deux actions de poids très différent se ressemblent ;
+    E2  le bouton AUTO-MIX fait ~430 px de large pour trois mots : un vide au milieu ;
+    E3  les sept pastilles du Barillet sont petites (~20 px) et serrées sous le tambour.
+
+**Lot 1 livré** : colonne d'étiquettes de largeur fixe (58 px, TRANSPORT / CALAGE) et suppression du
+ressort qui décalait la rangée 2 ; plancher typographique (aucun texte sous 10 px, contenu à 11 px) ;
+`MarqueeText` accepte une infobulle et les titres tronqués la portent.
+
+**Portes** : `npm run check` **0/0** · suite **1354/1354** (3 contrats `alc485Ergo`) · build ✔.
+
+**Lots 2 à 4 ouverts** (hauteur perdue, rythme des touches, hiérarchie en-tête/pied) : ce sont des
+décisions de mise en page qui se valident à l'écran.
+
+
+### 3.bd Débordement des légendes hors des capots
+
+Défaut signalé à l'écran (capture `bwhm094b`) : des lettres peintes **hors** des boutons, par-dessus la
+touche voisine — « LECTURA », « CHARGERS », « ÉDITER (FL STUDI0{ ».
+
+**Cause racine** : `.vz-key` n'avait ni `overflow: hidden`, ni `min-width: 0` sur sa légende. Une touche
+comprimée laissait donc son texte dépasser du capot. Le défaut n'était pas dans les vues mais dans le
+**socle** — c'est pourquoi il apparaissait partout à la fois.
+
+    SOCLE      .vz-key porte `overflow: hidden` et peut se comprimer ; .vz-label reçoit min-width 0,
+               overflow hidden, text-overflow ellipsis et nowrap. Une touche ne peut plus peindre de
+               lettres hors de son capot, quelle que soit la largeur disponible.
+    EN-TÊTE    rangée bornée (min-w-0 overflow-hidden), alerte d'attente tronquable et raccourcie
+               (« EN ATTENTE A & B »), verdict de tempo borné à 190 px, touches d'action insécables.
+    CENTRE     la colonne d'étiquettes de 58 px introduite en ALC-485 est RETIRÉE : elle « alignait »
+               les rangées mais coûtait exactement la place qui manquait aux touches — c'est elle qui
+               a produit le débordement de LECTURE sur STOP-ZÉRO. L'origine commune s'obtient sans
+               élément décalant.
+    PLATINE    le bouton CHARGER quitte l'en-tête de 26 px (où il écrasait « stems prêts ») et rejoint
+               la rangée de transport, à droite du chrono.
+    PIED       le bouton AUTO-MIX était en `flex-1` : ~430 px pour trois mots. Borné à 280 px, l'espace
+               libre est rejeté à droite pour que ARRÊT et IDLE restent en bout de rangée.
+
+**Portes** : `npm run check` **0/0** · suite **1355/1355** · build ✔ · aucun `src-tauri/` touché.
+
+
+### 3.be Boutons en symbole seul, signification en pop-up
+
+Demande : « Supprime les informations sur les boutons, n'indique que les symboles. Pour guider
+l'utilisateur, la signification de chaque bouton sera indiquée par une pop-up. »
+
+Les légendes tronquées — « LECTUR… », « STOP-ZÉR… », « CLI… », « CHARG… » — disparaissent au profit de
+l'icône Material Symbols seule.
+
+    SOCLE       `.vz-key[data-icon-only]` : une touche sans légende devient carrée (rembourrage 8 px,
+                `min-width` = hauteur de touche — la cible tactile reste conforme) et la légende n'est
+                plus rendue du tout quand elle est vide (plus de gap fantôme après l'icône).
+                Le clippage du capot (ALC-486) reste en place.
+    WAVE STUDIO 6 touches en symbole seul : play_arrow / pause · stop · av_timer · sync · swap_horiz ·
+                edit. Chacune garde son `data-testid` et son `aria-label` complet, et reçoit une pop-up
+                qui commence par le mot de l'action (« STOP-ZÉRO — coupe le son et ramène le mashup sur
+                M01.1 »).
+    PLATINES    LECTURE/PAUSE et CHARGER en symbole seul, pop-up nommant la platine (« Platine A —
+                lancer la lecture », « CHARGER — ouvrir le sélecteur de fichier pour la platine A »).
+
+**Règle** : un symbole sans signification n'est pas un progrès, c'est une devinette. Toute touche à
+icône seule porte donc **trois** choses : l'icône (le geste), la pop-up `title` (la signification) et le
+`aria-label` (le nom accessible). Le contrat `alc487Symboles` refuse une touche qui n'aurait pas les trois.
+
+**Exception déclarée** : les pastilles « 8 MES » / « 16 MES » du pied MIXAGE gardent leur texte — une
+durée n'a pas de symbole qui la dise sans ambiguïté. Elles vivent dans `MixerCenter`, partagé avec les
+autres vues, et ne sont pas des touches de Wave Studio.
+
+**Portes** : `npm run check` **0/0** · suite **1358/1358** (3 contrats `alc487Symboles`) · build ✔.
+
+
+### 3.bf Bouton diagnostic : un symbole qui se comprend
+
+Le bouton de relevé JSON de Wave Studio affichait « { } » — un symbole que personne ne peut interpréter
+sans lire l'infobulle.
+
+    AVANT   icon="data_object"  →  rendu « { } »  →  cryptique
+    APRÈS   icon="troubleshoot" →  loupe à tracé de pouls, le pictogramme universel du diagnostic
+
+La touche reste en **symbole seul** (ALC-487) et sa pop-up commence par le mot de l'action :
+« DIAGNOSTIC — copier un relevé JSON en lecture seule : tempos, vitesses réellement jouées, écart,
+compteur ». Nom accessible : « Diagnostic — copier le relevé JSON en lecture seule ».
+
+**Hors périmètre, signalé** : les deux autres `data_object` subsistent dans `ArrangementEditorModal` et
+`SampleEditorModal`. Ils y sont **accompagnés du mot** (« { } Code JSON », « JSON »), donc lisibles, et
+ces modales sont gelées. Un symbole seul est cryptique ; un symbole suivi de son mot ne l'est pas.
+
+**Portes** : `npm run check` **0/0** · suite **1358/1358** · build ✔.
+
+
+### 3.bg Navigation : l'éditeur de Wave Studio n'ouvre que son propre atelier
+
+Régression corrigée (capture `8808FB95`) : le bouton ÉDITER (FL STUDIO) ouvrait `SampleEditorModal` —
+l'ancien éditeur multipiste de 5 281 lignes et 137 contrôles, exactement ce que Wave Studio devait
+remplacer.
+
+**Audit — trois chemins ramenaient l'ancien monde**
+
+    1. ÉDITER (FL STUDIO) montait `SampleEditorModal` ;
+    2. le guide Mashup avait un onglet `beatgrid` (étape 05 « Atelier BEATGRID ») ;
+    3. `centerView` pouvait encore recevoir `'beatgrid'` par plusieurs affectations, dont la
+       restauration de la vue mémorisée avant l'ouverture du guide.
+
+La navigation visible (`CENTER_MODULES`, raccourcis F1-F7) était déjà propre depuis ALC-480.
+
+**Corrections**
+
+    ATELIER      Wave Studio monte `WaveStudioWorkshop.svelte` — l'atelier qui lui appartient. Plus
+                 aucune référence à `SampleEditorModal`, `BeatgridView` ni `ArrangementEditorModal`
+                 dans la vue. La logique interne de l'ancien éditeur et du Beatgrid reste INTACTE
+                 (gel respecté) : elle n'est simplement plus atteignable depuis Wave Studio.
+                 Couche `fixed inset-0 z-50` dans `h-screen overflow-hidden`, dialogue modal annoncé ;
+                 barre transport & horloge maître ; barre des 4 outils exclusifs (1 Flèche · 2 Ciseau ·
+                 3 Cloner · 4 Muet) et de l'aimant (OFF · 1/4 · 1/2 · 1 MES · 4 MES) ; montage en
+                 lecture (une bande par platine, une case par mesure) ; pied rappelant les gestes.
+    ÉTAT VIDE    sans montage compilé, l'atelier S'OUVRE QUAND MÊME avec un état vide écrit — aucun
+                 repli vers la console multipiste historique.
+    ALLER-RETOUR `APPLIQUER` appelle `republierMontage()` : le store republie l'état du montage à la
+                 position courante par le MÊME chemin que le tick d'arrangement (aucune divergence
+                 possible, plus de `clipWindows.actives: 0` après retour), puis referme. `ÉCHAP` et
+                 FERMER referment sans laisser de couche.
+    CHOKE POINT  `_vueCentraleSure(v)` : les cinq affectations de `centerView` y passent et `'beatgrid'`
+                 devient `'wave_studio'`. Les trois gardes mortes `centerView === 'beatgrid'` sont
+                 supprimées, et le guide Mashup perd son onglet `beatgrid`.
+
+**Non fait, et dit** : l'atelier ne porte pas encore les gestes d'édition (rognage, coupe, clonage,
+fondus). Les 4 outils sélectionnent le mode ; les opérations viendront au lot suivant.
+
+**Portes** : `npm run check` **0/0** · suite **1362/1362** (5 contrats `alc489Navigation`) · build ✔.
+
+
+### 3.bh Étape 1 — horloge unique et persistance du relevé
+
+Symptôme terrain : après `APPLIQUER → LECTURE → STOP-ZÉRO → { }`, le JSON montrait
+`bpm.partition: null` et `clipWindows.actives: 0`, alors que `driftPct: { A: 0, B: 0 }` et le retour à
+M01.1 étaient bons.
+
+**Deux causes distinctes — une seule était un défaut**
+
+    1. `clipWindows.actives: 0` ÉTAIT un défaut. `copierDiagnostic` construisait
+       `const fenetres: DiagnosticClipWindow[] = []` — un tableau VIDE en dur. Le relevé annonçait donc
+       zéro fenêtre quel que soit le montage en place.
+    2. `bpm.partition: null` n'était PAS un défaut. `activeArrangementScore` est nul tant qu'aucune
+       partition n'est compilée. Mais un `null` sans explication se lit comme une panne.
+
+**Corrections**
+
+    LOI PURE     `clipWindowsFromScore(score, laneSilencieuse)` dans `diagnostic.ts` : elle passe par
+                 `sampleClipsFromArrangementScore` — la MÊME source que l'éditeur, donc une seule
+                 vérité entre ce qui est monté et ce qui est dit. Elle distingue le mute du CLIP (geste
+                 de montage) de la voie muette côté moteur (couche efficace, ALC-472).
+    RELEVÉ       nouveau champ `partitionState: 'appliquée' | 'aucune'` : le JSON explique désormais
+                 lui-même une partition nulle.
+
+**Preuve opérationnelle** (loi pure exécutée hors navigateur, montage compilé à 122,4 BPM) :
+
+    clipWindows.actives   4          (contre 0 avant)
+    bpm.partition         122.4      · partitionState : appliquée
+    driftPct              { A: 0, B: 0 }
+    détail                nomme la voie muette (« voie_muette »)
+    sans montage          actives 0  · partitionState : aucune
+
+**Horloge unique** (vérifiée par contrat) : le CLIC prend sa mesure de
+`arrangementBarSeconds(masterBpmNow)`, le compteur de `measureLabel(arrangementBarNow)`, le bandeau
+affiche `masterBpmNow`, l'atelier lit les deux mêmes sources et n'a **aucune horloge propre** (ni
+`Metronome`, ni `setInterval`, ni `requestAnimationFrame`). `heardBpm` = tempo du fichier × vitesse
+jouée ; `driftPct` = entendu / déclaré.
+
+**Non masqué** : un montage qui n'existe pas ne peut pas être inventé. `APPLIQUER` persiste un montage
+**existant** (`republierMontage`, ALC-489) ; il ne fabrique pas de partition à partir de rien — cela
+demande les gestes d'édition, lot suivant de l'atelier.
+
+**Portes** : `npm run check` **0/0** · suite **1367/1367** · build ✔.
+
+
+### 3.bi Étape 2 — moteur d'édition de l'atelier
+
+**Constat de départ** : les 4 outils de l'atelier ne faisaient que basculer un mode, et `APPLIQUER` ne
+pouvait que republier un montage existant. Pour que `partitionState: 'appliquée'` et
+`clipWindows.actives > 0` soient atteignables, il fallait deux choses : des gestes produisant des clips,
+et un `APPLIQUER` qui **compile** ces clips en partition.
+
+**Lois pures** — `src/lib/utils/clipEdit.ts` (testables sans DOM, sans audio, sans navigateur) :
+
+    trimClip        rognage borné ; la source avance avec la borne gauche, jamais sous minSegmentBars
+    slipClip        le clip reste, la source glisse (bornée à la mesure 1)
+    cutClipsAtBar   coupe 4-stems ; refuse de fabriquer des miettes ; filtrable par registre
+    cloneClip       duplication à la suite du dernier clip de SA platine
+    toggleClipMute  réversible par construction
+    setClipFade     fondus bornés par la protection anti-clic (0 … 250 ms)
+    clipAtBar       le clip sous une mesure, sur une platine
+    montageBars     la portée du montage
+
+Toutes rendent une **nouvelle** liste : aucune mutation en place, donc la pile ne peut pas être corrompue
+par un état partagé.
+
+**Pile annuler/rétablir** — `createEditHistory` : pure, sans horloge ni identifiant, profondeur bornée,
+un geste sans effet ne crée pas de point de retour, tout nouveau geste invalide la pile de rétablissement.
+
+**Atelier câblé** (`WaveStudioWorkshop.svelte`) : ciseau = coupe 4-stems sur la mesure cliquée, cloner =
+duplication, muet = bascule réversible, flèche = sélection ; poignées de rognage ; `Ctrl+Z` /
+`Ctrl+Maj+Z` / `Ctrl+Y` ; `Ctrl+D` ; fenêtre panoramique/zoom bornée à la portée ; un clip muet est
+**hachuré**, pas effacé.
+
+**APPLIQUER écrit la partition** : compile les clips (`compileClipsToArrangementScore`), sérialise et
+appelle `importArrangementScoreText` — le chemin exact de l'ancien éditeur, **sans en appeler une seule
+ligne**.
+
+**Correction post-ALC-490** : vérifié — aucune référence erronée à `WaveStudioView.svelte` n'existe dans
+`docs/`, `tests/` ni `src/`. Rien à corriger, et c'est dit plutôt que simulé.
+
+**Canvas 2D HD multi-stems** — `WaveCanvas.svelte` : double couche (corps **RMS translucide** à 34 % +
+**pics crête en traits de 1 px** à 92 %), `devicePixelRatio` borné à **3** par la loi `pixelRatio`,
+alimenté par le **cache partagé** `loadStemWaves` — le composant ne lit jamais un fichier lui-même.
+Repli explicite `.eflat` avec une infobulle qui dit pourquoi (fichier illisible, ou pas un WAV PCM
+16 bits). Tracé **statique** : aucune animation, donc rien à couper sous `prefers-reduced-motion`.
+
+**Loi de rendu** — `src/lib/utils/waveform.ts` :
+
+    envelopeColumns   chaque colonne prend le MAXIMUM de ses bins : réduire une forme d'onde ne fait
+                      jamais disparaître une crête ; le RMS est moyenné en ÉNERGIE, pas en amplitude
+    columnHeight      borné au cadre
+    pixelRatio        ≤ 3
+    fenêtre vide, inversée ou enveloppe absente → des zéros : on n'invente jamais de signal
+
+**Câblage pointeur** : `Alt + clic` sur une case = **SLIP** (la fenêtre de source du clip sélectionné
+s'aligne sur cette mesure, le clip ne bouge pas, la loi borne à la mesure 1) ; deux **poignées de fondu**
+(entrée / sortie) par pas de 10 ms, bornées par la protection anti-clic ; un clip **muet est hachuré**
+en diagonale, jamais effacé. La pile reste câblée : `Ctrl+Z`, `Ctrl+Maj+Z`, `Ctrl+Y`, `Ctrl+D`.
+
+**Ergonomie** : densité des cases revue (**26 × 18 px** au lieu de 22 × 14) pour une cible lisible,
+bouton **TOUT** qui recadre la fenêtre sur la portée entière du montage, et la bande d'onde suit
+**exactement** la fenêtre des cases (`from`/`to` dérivés de `debut`/`fenetre`/`portee`).
+
+**Portes** : `npm run check` **0/0** · suite **1381/1381** · build ✔.
+
+
+### 3.bj Étape 3 — réserves closes, intelligence explicable, pré-écoute
+
+**Réserve 1 d'ALC-491 — rendu multi-stems.** Vérification faite : les chemins de stems **existaient
+déjà**. `DeckState.stems: StemPaths | null` (vocals / drums / bass / other) est exposé par l'IPC
+`separate_stems` et exporté. **Aucun champ redondant n'a été ajouté** — la réserve était un défaut de
+**câblage**, pas de données. L'atelier affiche désormais **4 bandes par platine** (VOIX · BATT · BASSE ·
+AUTRE), chacune alimentée par `DeckState.stems[registre]` via le cache partagé `loadStemWaves`, avec son
+**propre** repli explicite `.eflat` : un stem absent n'efface pas les autres.
+
+**Réserve 2 — décision sur le slip : `Alt + clic` est CONSERVÉ.**
+
+    Justification  100 % testable ; aucun état de drag à maintenir ; aucune régression possible sur
+                   `createEditHistory`. Vérifié par contrat : ni `setPointerCapture`, ni
+                   `onpointermove`, ni écouteur global de mouvement.
+    Sémantique     Alt + clic sur une case aligne la FENÊTRE DE SOURCE du clip sélectionné sur cette
+                   mesure ; le clip ne bouge pas ; la loi borne à la mesure 1.
+
+**Conseils explicables** — `src/lib/utils/mixAdvice.ts` : cinq familles, chacune portant **priorité**,
+**POURQUOI** (la mesure chiffrée qui la déclenche) et **ACTION** chiffrée.
+
+    conflit_vocal      les deux voix audibles → MUET ou −6 dB
+    congestion_medium  indice ≥ 0,50 (HTDemucs) → ducking −3.5 dB @ 1800 Hz, ou LPF 6 kHz sur la voix
+    ecart_tempo        rapport reconnu (3:2, 2:1…) → ALIGNER ou ÷2/×2 ; sans rapport simple → écart « fort »
+    harmonie           écart en quintes ≥ 3 → partenaire à ±1 quinte, ou batterie/basse seules
+    stems_absents      conséquence dite : gestes par registre et pré-écoute par stem indisponibles
+
+Liste **vide** quand tout est cohérent : on n'invente pas un conseil pour remplir un panneau.
+
+**Tiroir PRÉCISION** — fermé par défaut, ouvert par un bouton de la barre 2 : conseils ordonnés, état du
+cache et des moteurs stems (statut `idle|separating|ready|error`, version de modèle, temps de traitement
+du cache, ratios voix/médiums, vitesse réellement jouée) et la **latence audio DITE absente** (« non
+exposée par le moteur — aucune valeur inventée ») au lieu d'un zéro de complaisance.
+
+**Pré-écoute de raccord** — loi `prelistenWindow(borne, durée, 2, 2)` : **2 s avant / 2 s après** la
+borne du clip sélectionné, bornée au morceau et jamais négative. L'atelier affiche la fenêtre en
+secondes tabulaires. Le **déclenchement de la lecture** sur le moteur reste au lot suivant — c'est écrit
+à l'écran.
+
+**ALC-485, lot 2 amorcé** : la hauteur libre d'une platine vide porte désormais un **repère centré** qui
+dit quoi faire, au lieu d'un vide abandonné. La troncature « stems absents » était réglée en ALC-486.
+
+**Portes** : `npm run check` **0/0** · suite **1387/1387** · build ✔.
+
+
+### 3.bk Le bouton ÉDITER ne réagissait plus — diagnostic mesuré
+
+**Méthode** : diagnostic mené au **navigateur sur le build réellement servi** (`python3 -m http.server`,
+Chromium, 1440×900) — `elementFromPoint`, `getBoundingClientRect`, `Input.dispatchMouseEvent`. Aucune des
+trois causes n'était visible par lecture de code.
+
+    mesuré avant   le bouton existait, n'était pas désactivé, un clic JS l'ouvrait — mais un clic POINTEUR
+                   au centre tombait sur un AUTRE élément ;
+                   en-tête : clientWidth 350 / scrollWidth 416 (66 px de débordement) ;
+                   vue : height 900 dans une cellule de 407 (494 px de débordement) ;
+                   pied MIXAGE : y 673–714 hors d'une cellule finissant à 421.
+
+**Trois causes, trois correctifs**
+
+    1. `relative` écrasait `fixed`  La classe `relative` ajoutée en ALC-492 à la racine de l'atelier
+                                    règle la MÊME propriété CSS que `fixed` — et c'est l'ordre des
+                                    RÈGLES qui tranche, pas l'ordre des classes. L'atelier redevenait
+                                    une boîte de 680 px au lieu de 1440. `relative` retiré (inutile :
+                                    `fixed` établit déjà le bloc conteneur du tiroir PRÉCISION),
+                                    avec une mise en garde écrite dans le composant.
+    2. en-tête débordant            La chaîne de pourcentages ne le bornait pas. Il passe désormais à
+                                    la ligne (`flex-wrap`, `min-h-[46px]`, `min-w-0`,
+                                    `overflow-hidden`), les deux touches d'action restant insécables.
+    3. vue en `h-screen`            Dans une cellule dimensionnée par la console, `h-screen` (900 px)
+                                    débordait de 494 px et rognait le pied MIXAGE. La vue est passée à
+                                    `absolute inset-0` dans une cellule `relative min-h-0
+                                    overflow-hidden` : elle remplit SA cellule. L'invariant d'écran de
+                                    la charte reste porté par la coque de l'app.
+
+**Vérifié après correctif** (mesures au navigateur) :
+
+    atelier      position: fixed · z-50 · 1440×900 · plein écran · aucune barre de défilement
+    clic pointeur sur ÉDITER → atelier monté ; ÉCHAP le referme sans couche résiduelle
+    en-tête      clientWidth 350 = scrollWidth 350 → clic pointeur = le bouton
+    vue          407 = cellule 407, débordement 0
+    pied MIXAGE  y 819–859 dans un écran de 900 → ENTIÈREMENT VISIBLE
+
+**Libellé de ratio** — sur `81,7 ↔ 139,1` la pastille annonçait « RATIO 3:2 » alors que sa propre
+infobulle disait « aucun rapport jouable » : deux vérités contradictoires, et un ratio faux (1,70 n'est
+pas 1,5). Hors tolérance, le libellé dit maintenant l'**absence** et la mesure réelle —
+« AUCUN RAPPORT · 81,7 ↔ 139,1 · STRETCH ~12 % OU MESURES » ; la meilleure relation reste nommée dans
+l'infobulle, comme hypothèse.
+
+**Isolation conservée** : Wave Studio n'importe et ne monte ni `SampleEditorModal`, ni `BeatgridView`, ni
+`ArrangementEditorModal`.
+
+**Artefact non imputable** : en navigateur, cliquer **n'importe quel** bouton déclenche
+`Cannot read properties of undefined (reading 'metadata')` — la pile pointe
+`window.__TAURI_INTERNALS__.metadata` (shim Tauri). Vérifié en cliquant le bouton diagnostic, sans
+rapport avec l'atelier, et l'action aboutit quand même. Impossible dans l'application Tauri réelle.
+
+**Portes** : `npm run check` **0/0** · suite **1392/1392** · build ✔ (rejoué après extinction du serveur,
+qui verrouille `build/`).
+
+
+### 3.bl L'atelier à « 0 clips · 1 mesures » — AMORCER UN MONTAGE
+
+**Le cul-de-sac** : `amorce()` ne lit que `mixerStore.activeArrangementScore`. Tant qu'aucune partition
+n'a été appliquée, `clips.length` reste 0 — et sans clip, ni coupe, ni rognage, ni clonage, ni
+APPLIQUER. Charger deux platines ne changeait rien : la vue de lecture les connaît, l'atelier non.
+
+**La réponse** n'est pas de remplir l'atelier tout seul (un état vide est un état légitime, et une trame
+inventée en silence serait pire que le vide) : c'est une **action explicite**, `AMORCER UN MONTAGE`,
+portée par une loi pure.
+
+    loi         amorceMontage(decks) dans clipEdit.ts
+                · platine vide (durée 0 ou non finie) → AUCUN clip ; on n'invente pas de musique
+                · platine chargée → un clip par registre (VOIX/BATT/BASSE/AUTRE) à la mesure 1
+                · durée = durée × bpm / 60 / 4, arrondie au-dessus, bornée par EDIT_LIMITS
+                · identifiants déterministes (`amorce-A-drums`) — un second amorçage ne duplique rien
+                · BPM absent ou 0 → repli 120
+    atelier     touche cuivrée `AMORCER UN MONTAGE` (testid `workshop-seed`) dans l'état vide, avec une
+                ligne d'information qui dit combien de platines sont chargées, ou « aucune platine
+                chargée — chargez une piste d'abord ». L'ouverture ne déclenche jamais d'amorçage.
+    compteur    la trame entre dans la pile par `geste(trame, …)` : `0 clips · 1 mesures` quitte cet
+                état dès la pose, et Ctrl+Z y revient — `createEditHistory` reste la seule autorité.
+
+**Boucle APPLIQUER → { } vérifiée sur la trame amorcée** :
+
+    amorceMontage → compileClipsToArrangementScore → serializeArrangementScore (la partition se
+    sérialise et se relit) → clipWindowsFromScore : 8 fenêtres, 8 ACTIVES, 0 muette.
+
+**Vérifié au navigateur** (build servi, Chromium, 1440×900) : la touche existe, non désactivée, l'indice
+dit la vérité, et le clic sans platine chargée écrit « aucune platine chargée : l'atelier reste vide, et
+rien n'est inventé » — sans erreur JS.
+
+**Convention rappelée** : `montageBars` rend la borne de fin **exclusive** (la même que le relevé
+« M1→M17 » pour un clip de 16 mesures) : 120 mesures de clip → portée 121.
+
+**Portes** : `npm run check` **0/0** · suite **1398/1398** · build ✔.
+
+
+### 3.bm En-tête Wave Studio : les actions ne cèdent plus la place
+
+**Mesuré au navigateur** (build servi, Chromium) sur le cas signalé `81,7 ↔ 96,2` :
+
+    libellé de ratio    plafonné à 190 px (`max-w-[190px] truncate`) → tronqué à toutes les largeurs,
+                        18 px de large à 1024, 2 px à 900 : invisible
+    bandeau             69 px de haut (deux lignes) : un quart de la colonne mangé
+    tempo               « 82 BPM » au bandeau, « 81,7 » sur la platine — à une ligne d'écart
+    pourcentages        trois nombres pour une même paire : 17,75 % d'écart réel, ~13 % de stretch
+                        vers le rapport 4:3 (cible 108,9 BPM), −15,07 % de vitesse demandée
+
+**Correctifs**
+
+    ratio        `flex-1 min-w-[140px] truncate` — il absorbe le jeu avec un PLANCHER : il passe à la
+                 ligne plutôt que de disparaître ; le ressort muet `flex-1 min-w-[6px]` est retiré ;
+                 l'alerte d'attente est bornée à 140 px ; les deux groupes d'action restent `shrink-0`
+                 et `flex-wrap` reste en dernier recours.
+    PLATINE A/B  `min-w-0 truncate` + infobulle : la coupe est un ellipsis assumé, jamais un rognage sec.
+    BPM          une décimale quand il y en a une (`81,7`, virgule française ; `120` reste rond) — même
+                 horloge `masterBpmNow`, arrondie plus finement.
+    %            le libellé ne porte QU'UN pourcentage (le stretch) ; l'infobulle nomme l'écart réel et
+                 la cible. Trois grandeurs, trois noms, aucune confusion possible.
+
+**Vérifié après correctif** : bandeau sur **une** ligne à 1366 (46 px au lieu de 69) ; touches visibles et
+cliquables à 1366, 1024 et 900 ; le libellé ne tombe plus à 2 px (176 px à 1024, 190 px à 900).
+
+**Boucle vérifiée sur le duo 81,7 / 96,2** : `amorceMontage` (8 clips) →
+`compileClipsToArrangementScore({ masterBpm: 81.7 })` → 8 fenêtres actives ; le tempo maître porté est
+81,7, pas 82.
+
+**Portes** : `npm run check` **0/0** · suite **1404/1404** · build ✔.
+
+
+### 3.bn Témoin « Luxe Horloger » et stems réellement rattachés
+
+**Deux sujets qui se répondent** : la colonne de platine portait un **troisième** bouton de lecture
+(DeckA/DeckB portent la lecture individuelle, le transport central la lecture du montage) ; et l'atelier
+ignorait quels registres existent — `amorceMontage` posait quatre clips par platine même pour une platine
+en « (vocal only) ».
+
+    témoin      `<span role="status" aria-live="polite">` — aucun <button>, aucun tabindex,
+                aucun cursor-pointer, aucun onclick. Cuve ébène, lunette laiton oxydé, filet
+                spéculaire en ::before, cabochon `.vz-jewel-lamp` (primitive EXISTANTE) :
+                data-tone 'a' émeraude sur A en lecture, 'b' bleu sur B, 'off' au repos.
+                Trois libellés : EN LECTURE / ARRÊT / EN ATTENTE.
+    style       `.vz-jewel` en dégradés STATIQUES — aucune image-clé, aucune animation ;
+                `prefers-reduced-motion` coupe le reste ; le cabochon éteint garde sa matière.
+    stems       `amorceMontage(decks)` accepte `registres?` par platine (clés de `DeckState.stems`
+                dont le chemin n'est pas nul) : 4 registres → 4 clips ; « (vocal only) » → VOIX
+                seule ; stems partiels → les présents ; `registres` absent → les quatre avec repli.
+    repli       la bande NOMME les absents : « registres absents : BATT · BASSE · AUTRE — repli
+                .eflat » (`workshop-wave-missing-{deck}`). Un repli muet se lisait comme une panne.
+
+**Vérifié au navigateur** (build servi, Chromium, 1440×900) : témoin 98×22, `role=status`,
+`aria-live=polite`, texte « EN ATTENTE », cabochon ton `off`, curseur `auto`, aucun bouton ;
+`[data-testid^="wave-deck-play"]` = **0** élément. Capture prise et inspectée.
+
+**Boucle après import partiel** : trame (A 4 registres + B vocal only) → `compileClipsToArrangementScore`
+→ `clipWindowsFromScore` = **5 fenêtres actives**, aucune fenêtre inventée pour B.
+
+**Portes** : `npm run check` **0/0** · suite **1412/1412** · build ✔.
+
+
+### 3.bo La pile d'édition ne vivait pas dans l'état réactif
+
+**Symptôme** : « TRAME A/B posée — 8 clip(s), 166 mesures » dans le bandeau, compteur figé à
+« 0 clips · 1 mesures », écran d'accueil vide encore monté.
+
+**Cause** : `createEditHistory` tient son état dans deux tableaux de **fermeture** (`past` / `future`).
+Svelte 5 ne suit pas une fermeture. Enveloppée dans `$state`, la pile ne notifiait donc **rien** :
+`clips = $derived(historique.present)` ne se recalculait jamais. Le bandeau, lui, lit `note` — un vrai
+`$state` : il disait la vérité. Deux vérités contradictoires sur la même action.
+
+**Correctif**
+
+    pile        créée nue : `let historique = createEditHistory(amorce())`
+    publication sommet dans `let clips = $state(historique.present)`, profondeur dans
+                `profondeur = $state(historique.depth())` — un seul point d'écriture : `publier()`
+    les 3 pas   `geste()`, `annuler()`, `rétablir()` publient ; `Ctrl+Z` ramène les clips ET le compteur
+    ordre       dans `geste()`, `publier()` AVANT `note = message` : le bandeau ne décrit plus un état
+                que la grille ne montre pas
+    discriminant le compteur, la portée et `{#if clips.length}` lisent le MÊME état réactif
+
+**Titre / Artiste sur deux lignes** (colonnes PLATINE A/B) : bloc `h-[46px] flex flex-col justify-center` —
+titre ivoire `#ece0da` tronqué + infobulle ; artiste bronze `#9b8f80` tronqué + infobulle, rendu seulement
+s'il existe ; hauteur **fixe** donc colonnes alignées au pixel même sans artiste.
+
+**Mesuré au navigateur** : bloc A 46 px / bloc B 46 px, même `y` à 1366×768 (367) et à 1920×1080 (344) ;
+pied MIXAGE bas 727 / 768 et 1039 / 1080 → visible dans les deux cas.
+
+**Portes** : `npm run check` **0/0** · suite **1418/1418** · build ✔.
+
+
+### 3.bp Platine A sans stems : l'absence est dite, l'extraction est une action
+
+**Le cas** : une platine chargée **sans** stems séparés (`DeckState.stems === null`, `stemsStatus` resté
+`idle`) dessinait quatre bandes `.eflat` et rien de plus. Le repli était explicite dans `WaveCanvas`,
+mais son infobulle ne se voit pas sans survol : l'écran, lui, ne disait rien — et ça se lit comme une
+panne.
+
+    absence     bloc `workshop-stems-absent-{deck}` : « stems absents — la platine joue le fichier
+                entier · repli .eflat », avec infobulle. Conditionné à `filePath` (platines chargées
+                seulement) et à l'absence de stems.
+    action      touche `workshop-stems-extract-{deck}` (VzKey sombre, icône content_cut) →
+                `mixerStore.extractDeckStems(d)`. UN SEUL appel dans le fichier : celui du handler —
+                aucun `onMount`, aucun `$effect`. Progression affichée quand `stemsStatus ===
+                'separating'` (`workshop-stems-progress-{deck}`).
+    pas de      les bandes lisent `DeckState.stems` via `cheminStem`, le Canvas passe par le cache
+    re-séparation partagé ; l'atelier ne contient ni `extractStemsOnnx` ni `separateStems`.
+
+**Cas mixtes vérifiés** : A sans stems + B à quatre stems → 8 clips (A garde ses 4 registres en repli,
+B ses 4 réels) ; A en vocal only → un seul clip. Après APPLIQUER : `clipWindows.actives` = 8, la
+Platine A reste présente au montage.
+
+**Portes** : `npm run check` **0/0** · suite **1424/1424** · build ✔.
+
+
+### 3.bq Atlier Wave Studio — blocages d'exploitation, ÉTAPE 1
+
+Ticket en **3 étapes séquentielles** ; cette ligne couvre l'**étape 1** seulement (alertes utilisateur à
+chaque étape terminée).
+
+**Constate** : sans stems, les quatre bandes de registre montraient quatre lignes plates, presque
+invisibles, face aux courbes de la Platine B — l'atelier paraissait vide ou en panne.
+
+    bande de repli   `workshop-waves-full-{d}` — « FICHIER ENTIER (stems non extraits) », dessinée sur
+                     les peaks du morceau (`DeckState.waveformPeaks`, déjà chargés), échantillonnés en
+                     96 barres par MAXIMUM, bornés 4..100 %. Sans peaks : « peaks indisponibles —
+                     aucun affichage inventé ». Affichée seulement si `filePath && !stems`.
+    extraction       la touche porte son libellé court « EXTRAIRE STEMS » (icône content_cut + texte),
+                     toujours UN SEUL appel (celui du handler) — aucun onMount, aucun $effect.
+
+**Portes (étape 1)** : `npm run check` **0/0** · suite **1427/1427** · build ✔.
+
+
+### 3.br Atlier Wave Studio — ÉTAPE 2 : la chronologie en phrases
+
+**Constate** : une rangée de cases collées, sans repère ni respiration, se lit comme du bruit.
+
+    loi          `phrasesDeMesures(debut, fenetre, portee, taille = 4)` — phrases alignées sur les
+                 multiples de 4 (M1–M4, M5–M8…), première/dernière partielles si la fenêtre n'est pas
+                 alignée, jamais au-delà de la portée, `[]` si fenêtre vide ou portée nulle.
+    atelier      `workshop-timeline-{d}` : un repère `M1`, `M5`, `M9` par phrase (tabular-nums),
+                 une phrase = un bloc `flex:{n} 1 0` avec plancher `n × 18 px`, `gap-1` entre phrases,
+                 infobulles « M{n} · actif/muet — label | silence ». Cases muettes hachurées, clic et
+                 Alt+clic inchangés.
+
+**Portes (étape 2)** : `npm run check` **0/0** · suite **1430/1430** · build ✔.
+
+
+### 3.bs Atlier Wave Studio — ÉTAPE 3 : le relevé du duo 107,3 ↔ 96,2
+
+Contrats Node sur le duo signalé (A 107,3 sans stems, B 96,2 avec stems) :
+
+    amorçage → APPLIQUER   amorceMontage → compileClipsToArrangementScore(masterBpm 107.3) →
+                           clipWindowsFromScore → buildDiagnosticObject :
+                           partitionState « appliquée », bpm.partition 107,3,
+                           clipWindows.actives 8, muettes 0, detail 8 fenêtres.
+    STOP-ZÉRO              counter.measure « M01.1 », bar 1, transport « stopped »,
+                           driftPct { A: 0, B: 0 } ; decks.A.stemsRate null (stems absents — pas un
+                           zéro de complaisance), decks.B.stemsRate 1 ; heardBpm 107,3 / 96,2.
+    sans montage           partitionState « aucune », partition null, 0 fenêtre — le relevé ne ment pas.
+
+**Portes (étape 3)** : `npm run check` **0/0** · suite **1434/1434** · build ✔.
+
+
+### 3.bt Atelier Wave Studio — réconciliation des stems, lame magnétique, zoom centré
+
+Trois lois pures dans `src/lib/utils/atelier.ts`, rejouables sous Node :
+
+    etatStemsDe({filePath, stems, stemsStatus})
+        'vide' | 'prets' | 'en_cours' | 'erreur' | 'absent'
+        L'atelier ne montre le repli `.eflat` que sur `absent` ou `erreur` ; `en_cours` porte son
+        message (`workshop-stems-pending-{d}`) ; l'échec se dit comme un échec. Plus de test nu
+        `filePath && !stems` — un repli prématuré n'a plus de chemin.
+    aimanterBarre(barre, aimant)
+        1/4, 1/2, 1 MES, 4 MES ; `OFF` ne touche à rien ; jamais sous M1, jamais NaN.
+        Touche `C` : coupe sous le curseur (mémorisé par `onmouseenter` des cases), aimantée,
+        annoncée (« COUPE 4-stems en M… (lame …) ») ; sans survol, le message dit quoi faire.
+    fenetreApresZoom(debut, fenetre, portee, barreSousCurseur, delta)
+        La mesure sous le pointeur reste sous le pointeur ; bornée par la portée et par un plancher
+        de 4 mesures visibles. `delta > 0` élargit, `delta < 0` resserre. Écoute `onwheel` sur le
+        corps du montage, `Ctrl` exigé.
+
+**Menu ASSISTANTS IA** : `workshop-assistants` dans l'en-tête, panneau `workshop-assistants-panel` en
+`position: fixed` (z 60) **hors** de l'overflow-hidden de l'atelier, `role="menu"` + 4 `menuitem`
+(AMORCER UN MONTAGE · EXTRAIRE LES STEMS A/B · CONSEILS PRÉCISION). Fermé par défaut ; ÉCHAP referme le
+menu **avant** l'atelier. Mesuré au navigateur : fixed, z 60, 300×166, dans l'écran, 4 entrées.
+
+**Boucle APPLIQUER → { }** : contrat rejoué sur le duo 107,3 ↔ 96,2 — partitionState « appliquée »,
+clipWindows.actives 8, M01.1, driftPct { A: 0, B: 0 }.
+
+**Portes** : `npm run check` **0/0** · suite **1441/1441** · build ✔.
+
+
+### 3.bu AUDIT — faux « stems absents » / `stemsRate: null`
+
+**Cause racine prouvée par lecture du code** — la recherche de cache était **à sens unique**.
+
+    src-tauri/src/stems.rs
+        stems_dir_for_sha()        →  <base>/AlcheMixII/stems-v7/<sha256>      (STANDARD)
+        studio_stems_dir_for_sha() →  <base>/AlcheMixII/stems-studio/<sha256> (STUDIO)
+        check_cached_stems         →  lit stems-v7       (4 WAV > 44 o)
+        check_cached_stems_studio  →  lit stems-studio   (cached_stem_paths_versioned, STUDIO_MODEL_VERSION)
+    src/lib/stores/mixer.svelte.ts — applyCachedStems()
+        AVANT : STUDIO  → studio puis repli standard ✔
+                STANDARD → stems-v7 SEUL, jamais stems-studio ✘   ← la ligne manquante
+
+Conséquence en chaîne : `check_cached_stems` → None → `stemsStatus` reste `idle`, `stems` reste `null`
+→ `ensureDeckPlayer` jamais appelé → `getPlayer('A')` null → `WaveStudio.svelte:105` passe
+`stemsRate: undefined` → le relevé écrit `stemsRate: null`. **Les deux symptômes sont le même fait.**
+
+**Autres remises à null examinées** : aucune autre coupable (`stems = null` seulement à l'état initial
+l.539/598 et à l'éjection l.7569, ALC-183).
+
+**Correctif minimal (frontend seul, aucune re-séparation)** : repli **symétrique** — chaque mode
+interroge son cache, puis l'autre. `stems_meta_for_source` reste sur le dossier standard : **limite
+connue et écrite** (des stems Studio sans cache standard n'ont pas de télémétrie), non corrigée ici
+(zéro modification de `src-tauri/`).
+
+**Portes** : `npm run check` 0/0 · suite **1447/1447** · build ✔ · `cargo check` OK ·
+`cargo test --lib -- --test-threads=1` **208 passed, 0 failed**.
+
+
+### 3.bv Repli symétrique du cache des stems — loi pure et test de comportement
+
+Le correctif de l'audit ALC-501 est sorti dans une **loi pure**, pour être rejoué et non seulement relu.
+
+    src/lib/utils/stemsCache.ts
+        ordreSondesCache(mode)      STANDARD → ['standard', 'studio']
+                                    STUDIO   → ['studio', 'standard']
+        resoudreCacheStems(mode, sonder)   rend le premier cache qui répond + la liste des caches
+                                    interrogés ; null si les deux sont vides
+    applyCachedStems()
+        consomme la loi via une sonde EN LECTURE SEULE (checkCachedStems / checkCachedStemsStudio),
+        mode = `effectiveStemQualityMode` (le mode effectif). Aucune séparation atteignable :
+        ni extractDeckStems, ni separateStems, ni extractStemsOnnx dans ce chemin.
+
+**Limite connue (non corrigée, zéro modification de `src-tauri/`)** : `stems_meta_for_source` ne lit
+que le dossier standard `stems-v7` — des stems Studio sans cache standard n'ont pas de télémétrie.
+
+**Portes** : `npm run check` 0/0 · suite **1453/1453** · build ✔.
+
+
+### 3.bw AUDIT — « stems absents » sur un dossier de test local
+
+**Constat factuel, relevé sur le disque (hors application)** — la clé du cache est le sha256 des
+**octets** du fichier (`sha256_hex_file`, src-tauri/src/stems.rs) :
+
+    Tests/Limahl - Never Ending Story (US Club Mix) (VideoMix…).mp3
+        sha256 d934d1cf263f93c1ff72aea4a22687f20041e0b426eebeb898e938ac8446eef6  (mtime 20/12 16:07)
+        → ABSENT de stems-v7 ET de stems-studio
+    Tests/Freddie Mercury x Limahl - Story Of My Own (DJ Giac Mashup).mp3
+        sha256 c9272e544a162f7f6ed3b1132056e7ac91fa84e0c8fe6e4cd3d20716433bc5d8  (mtime 20/12 15:59)
+        → ABSENT des deux caches
+    Tests/Mashup 1/Living on My Own (No More Brothers mix)-NEyABL7Yevs.mp3
+        sha256 b0030fe9332a587e34fc99b1c9b4a56d7ed37baa0e4d142754feb112d24ebdf4
+        → PRÉSENT dans stems-v7 ET stems-studio (4 WAV + stems_meta.json)
+
+**Cause racine** : ces deux fichiers ont été réécrits le 20 déc. **après** des extractions plus
+anciennes (les caches à 96,2 et 107,1 BPM datent du 12 déc.). Leur sha256 actuel n'a aucun dossier de
+cache → « stems absents » est la **VÉRITÉ**, pas un faux négatif. Ce n'est **pas** un défaut de
+recherche de cache (ALC-501/502 corrigés). Toute modification d'un fichier — ré-encodage, retouche de
+tags, re-téléchargement — change le sha256 et invalide le cache.
+
+**Outil de diagnostic ajouté** : `scripts/stems-cache-probe.mjs` — lecture seule, aucune écriture ni
+commande ; recalcule le sha256 des octets et dit, pour chaque cache, PRÉSENT (avec ses fichiers) ou
+ABSENT.
+
+**Portes** : `npm run check` 0/0 · suite **1457/1457** · build ✔.
+
+
+### 3.bx Exploitation visuelle : waveforms calibrées par registre et phrases hiérarchisées
+
+**Défaut 1 — normalisation plate.** Chaque colonne répétait le même bin quand l'écran a plus de colonnes
+que la fenêtre n'a de bins (peigne / escalier sur la Platine A), et chaque registre était ramené au même
+niveau (écrasement vertical sur la B).
+
+    envelopeColumns      `largeur < 1` → interpolation linéaire au centre de la colonne ; la règle du
+                         MAXIMUM reste intacte quand les bins sont plus nombreux (aucune crête perdue)
+    CIBLES_REGISTRE      voix 0,86 · batterie 0,96 · basse 0,90 · autre 0,80
+    calibrerColonnes     ramène le maximum visible vers la cible du registre, gain PLAFONNÉ à 6×,
+                         silence réel laissé tel quel, aucune atténuation d'un registre déjà fort
+    indiceTransitoire    (crête − RMS) / crête ; au-delà de 0,45 le pic est tracé à pleine opacité
+                         (1) au lieu de 0,72 — l'attaque se lit sur le fond harmonique
+
+**Défaut 2 — chapelet de cases identiques.** Une loi dit maintenant l'état d'une phrase :
+
+    etatPhrase(clips, deck, bars) → 'actif' | 'muet' | 'vide' + `coupe`
+    atelier   segment sobre de 3 px sous chaque phrase (`workshop-phrase-state-{d}-{start}`, `data-etat`),
+              hachuré si muet, sombre si vide, encoche dorée `workshop-phrase-cut-{d}-{start}` quand une
+              borne de clip tombe dans la phrase ; infobulle « M1–M4 · actif · coupe » (tabular-nums) ;
+              la ligne d'outils nomme le SURVOL et la SÉLECTION
+
+**Chantier futur noté (hors périmètre)** : interface dédiée à la **gestion des fichiers musicaux** —
+croisement `library.db` ↔ caches `stems-v7` / `stems-studio` / archive utilisateur (hors `models/`).
+
+**Portes** : `npm run check` 0/0 · suite **1462/1462** · build ✔.
+
+
+### 3.by Priorité manuelle sur les automates de stems
+
+**Défaut** : onze blocs d'automate de sections (`applySection`) écrivaient
+`g.stemMutes[stem] = !section.bed.includes(stem)` en dur — un registre coupé **à la main** était donc
+rouvert au changement de section.
+
+    loi         `appliquerBedSection(actuel, bed, manuels)` (stemMix.ts)
+                  · mute manuel (true) → VETO : le registre reste coupé, quelle que soit la section
+                  · les autres suivent la section
+                  · « rouvrir à la main » (false) n'est PAS un veto — la section reprend la main
+    registre    `_mutesManuels` + `noterMuteManuel(id, stem, muted)` dans le store, alimenté par
+                toggleStemMute et consoleState (setStemMute, setStemSolo, cycleStem, resetStems — ce
+                dernier lève les vetos)
+    automates   les onze blocs appellent la loi ; plus aucun `section.bed.includes(stem)` en dur
+
+**Robustesse des tests** : balayage programmatique des ancres multi-lignes — **0** fichier sensible au
+CRLF sans normalisation.
+
+**Portes** : `npm run check` 0/0 · suite **1468/1468** · build ✔.
+
+
+### 3.bz Gouvernance : routage autonome des agents et réglages LLM
+
+Règle active : **`.clinerules/00-routage-agents-et-llm.md`** ; point d'entrée : **`AGENTS.md`** (créé —
+il n'existait pas) ; renvois depuis `.clinerules/01`, `02` et `03`.
+
+    matrice   FRONT LOW/MED → Maître Horloger (Éco) ; FRONT HIGH multi-fichiers → Maître Horloger,
+              relecture Architecte (Frontier high) ; BACK LOW/MED → Forgeron Système (src-tauri/ en
+              lecture seule sauf dérogation par ticket) ; BACK critique → Architecte ; TRANSVERSE →
+              séquence Back → Front → Vérification ; /dag-ulw sur fichiers strictement disjoints only
+    LLM       Éco par défaut (deepseek/deepseek-v4.1-flash ou glm-5.3, low/quick) ; escalade Frontier
+              high après 2 échecs de test consécutifs OU dépassement de périmètre ; chef_llm.rs :
+              json_object · temperature 0.2–0.3 · reasoning.effort low · max_tokens 6000 ·
+              SYSTEM_PROMPT statique · clé jamais journalisée
+    disque    models/ exclu de tout archivage/nettoyage ; caches stems-v7 / stems-studio sacrés
+              (clé sha256 des octets) ; jamais de sonde mutate=true ; diagnostic par
+              scripts/stems-cache-probe.mjs
+
+**Portes** : JSON validés · `npm run check` 0/0 · suite **1474/1474** · build ✔.
+
+
+### 3.ca Réglages LLM des règles d'exécution — six cas déterministes
+
+Modèle, effort et parallélisme sont fixés par le périmètre, pas par l'humeur :
+
+    cas 1  Gouvernance · docs · micro-correctif 1-2 fichiers (LOW)
+           Éco — z-ai/glm-5.3 ou deepseek/deepseek-v4.1-flash — low/quick — MONO-AGENT
+    cas 2  Front ciblé · tests · runes bornées (MED)
+           deepseek/deepseek-v4.1-flash — medium — mono-agent
+    cas 3  Front multi-fichiers · Atelier · Wave Studio · UI critique (HIGH)
+           openai/gpt-6.2-sol (ou Frontier configuré) — high — mono-agent + relecture Architecte
+           BeatgridView.svelte / SampleEditorModal.svelte JAMAIS sans mandat explicite
+    cas 4  Back Rust src-tauri/src · IPC · DSP/stems (LOW/MED)
+           deepseek/deepseek-v4.1-flash — low/medium — mono-agent, LECTURE SEULE par défaut
+    cas 4bis Back critique chef_llm.rs · contrats IPC (HIGH)
+           deepseek/deepseek-v4-pro-0813 ou Frontier — high
+    cas 5  Transverse / DAG — /dag-ulw SEULEMENT si fichiers strictement disjoints, sinon retour
+           automatique en mono-agent séquentiel (un même fichier = un seul écrivain)
+
+**Escalade** : après 2 échecs de test consécutifs ou dépassement de périmètre → effort `high` ; si elle
+ne suffit pas, **arrêt en rapport de blocage**. **Interdits permanents** : zéro Chromium headless,
+réécriture de l'historique Git, clé API jamais journalisée.
+
+**Configuration d'orchestration** (`%LOCALAPPDATA%/hermes/config.yaml`, `delegation.backends.model_map`) :
+option `fast` = `deepseek/deepseek-v4.1-flash` (cas 1-2), option `deep` = `openai/gpt-6.2-sol` (cas 3 et
+4bis). Les quatre identifiants ont été vérifiés présents au catalogue OpenRouter avant inscription.
+
+**Portes** : JSON valides · `npm run check` 0/0 · suite **1481/1481** · build ✔.
+
+
+### 3.cb Étape 4 de l'atelier — anti-clic sur la coupe, et la limite des fondus
+
+**Ce qui manquait vraiment** (les volets waveforms/phrases étaient posés en ALC-500 et ALC-504) : la
+coupe produisait deux fragments **nus**, recollés au sample près — un clic garanti par la discontinuité,
+pas par le niveau.
+
+    anti-clic   `cutClipsAtBar` pose `fadeOutMs` sur le fragment de gauche et `fadeInMs` sur celui de
+                droite (défaut **60 ms** — `EDIT_LIMITS.defaultFadeMs` ; la première rédaction disait
+                25 ms, chiffre inexistant dans la loi : corrigé par la relecture ALC-509), sans jamais
+                RÉDUIRE un fondu existant et sans dépasser
+                `EDIT_LIMITS.maxFadeMs` ; la somme des durées reste celle d'origine
+    édition     trim (la source suit, le clip ne bouge pas) · slip (le clip ne bouge pas, la source
+                glisse) · mute (place conservée) · clonage (copie après l'original) — chaque loi rend un
+                NOUVEL objet, l'original reste intact
+
+**LIMITE CONNUE, MESURÉE** : `compileClipsToArrangementScore` porte le tempo maître et les registres par
+barre (un clip muet n'écrit **rien**), mais `serializeArrangementScore` **ne sérialise pas les fondus**
+ni le gain par clip. Les fondus vivent donc dans le modèle d'édition (clips) et pas dans la partition
+importée. La corriger demanderait un champ de schéma côté `src-tauri/` — **hors périmètre de cette
+passe** (aucune modification Rust autorisée ici).
+
+**Portes** : `npm run check` 0/0 · suite **1487/1487** · build ✔.
+
+
+### 3.cc Relecture Architecte d'ALC-508 — anti-clic, lois d'édition, arbitrage
+
+**Trois constats, chacun rejoué par un contrat.**
+
+    1. ERREUR FACTUELLE CORRIGÉE — le défaut de fondu du projet est `EDIT_LIMITS.defaultFadeMs`
+       = **60 ms** (plafond 250 ms), pas les « 25 ms » annoncés dans la première rédaction d'ALC-508.
+       Le commentaire de `cutClipsAtBar` et la section 3.cb ont été corrigés.
+    2. REFUS SILENCIEUX, MAIS DIT AILLEURS — une coupe à moins de `minSegmentBars` (0,25 mesure) d'un
+       bord rend le tableau INCHANGÉ ; c'est l'atelier qui annonce « Coupe refusée ». Vérifié : coupe
+       en 1,5 puis 1,25 → trois fragments ; coupe en 1,0625 → refusée.
+    3. RISQUE RÉSIDUEL — un fondu n'est PAS borné par la durée du fragment : 250 ms sur un fragment de
+       0,25 mesure tient à 120 BPM (500 ms) mais pas à 300 BPM (200 ms). La loi d'édition vit sans
+       horloge : elle ne peut pas convertir des mesures en millisecondes. Limite documentée, non
+       corrigée.
+
+**ARBITRAGE `serializeArrangementScore` — Option A retenue.** Le moteur applique DÉJÀ ses propres rampes :
+`SEQUENCE_SOFT_RAMP_MS` = 90 ms de plancher en lecture (`effectiveStemRampMs(0, true) === 90`), et une
+demande plus longue est respectée. Les fondus/gains restent donc dans la couche d'édition TypeScript.
+Étendre le schéma JSON côté `src-tauri/` (Option B) n'apporte rien tant que la rampe moteur couvre la
+transition — et coûterait une rétrocompatibilité de partitions. **Option B reste ouverte** si un jour les
+fondus doivent être audibles au-delà de la rampe moteur (fondu de 250 ms sur une coupe, par exemple).
+
+**Boucle `AMORCER → APPLIQUER → LECTURE → STOP-ZÉRO`** : aucun état bloquant — `partitionState`
+« appliquée », deux fenêtres actives, `M01.1`, `driftPct { A: 0, B: 0 }`.
+
+**Suivi de la vigilance ALC-505** (veto après `Solo`) : à traiter **AVANT** `ALC-483` (Rack FX). Le veto
+résiduel touche le mixage courant, le rack FX ne touche qu'un module — l'inverse laisserait un solo
+relâché continuer de taire trois registres pendant tout le chantier FX.
+
+**Portes** : `npm run check` 0/0 · suite **1493/1493** · build ✔.
+
+
+### 3.cd Sortie de Solo : lever les vetos INDUITS, pas ceux du DJ
+
+**Défaut (vigilance laissée ouverte par ALC-505)** : `setStemSolo` notait un veto manuel pour les
+**quatre** registres, à l'armement comme au désarmement.
+
+    armement      le registre SOLO recevait un veto inutile
+    désarmement   TOUS les vetos étaient effacés — y compris un mute manuel posé AVANT le solo
+
+    loi           `vetosSolo(stem, avant, arme)` (consoleDisplay.ts) — ne rend que la DIFFÉRENCE :
+                    armer    → true pour les trois autres, seulement s'ils n'étaient pas déjà coupés
+                    désarmer → false pour ces mêmes trois, jamais pour ceux d'avant le solo
+                    le registre solo n'est JAMAIS touché
+    store         `_avantSolo` figé à l'armement, libéré à la sortie ; `setStemSolo` n'applique que
+                  la différence ; `resetStems` (« TOUT ») conserve la règle ALC-505 (il lève tout)
+
+**Portes** : `npm run check` 0/0 · suite **1499/1499** · build ✔.
+
+
+### 3.ce Rack FX — Étape 5 en trois lots d'agents
+
+**Cadrage réécrit** : la chaîne DSP et l'interface existaient déjà ; les lots **auditent et comblent**,
+ils ne réécrivent pas. Périmètres disjoints, donc parallélisme sans course d'écriture.
+
+    LOT A  Forgeron Système   src/lib/audio/player.ts             (sous-agent, openai/gpt-6.2-sol)
+    LOT B  Maître Horloger    src/lib/components/FxRackView.svelte (sous-agent, openai/gpt-6.2-sol)
+    LOT C  Architecte         store, tests, docs                    (moi, APRÈS A et B)
+
+**Ce que le Lot A a réellement corrigé** — les modes de filtre étaient passés BRUTS au `BiquadFilter`
+(« LPF »/« BPF »/« HPF » ne sont pas des types Web Audio : seuls `lowpass`/`bandpass`/`highpass` le sont),
+la coupure montait à 16 kHz sans marge sous Nyquist, le Dry/Wet était commun au rack entier, la lampe
+n'avait aucune atténuation d'entrée, le feedback ne revenait pas au délai, TAIL HOLD ne conservait pas la
+traînée au bypass, et la capture sortait en WebM avec une URL asynchrone alors que le store la lit à
+l'arrêt. Désormais : 80 Hz–14 kHz bornés à `min(14000, sr × 0,45)`, un mélangeur par slot, −6 dB avant la
+courbe, boucle de feedback filtrée, traînée maintenue, capture PCM stéréo → **.WAV disponible dès l'arrêt**.
+
+**Défaut trouvé dans le Lot B par le Lot C** : le badge « INACTIF — CLIQUER POUR ACTIVER » était un
+`<span>` dans un `<label>` — il **invitait au clic sans être cliquable** (un label ne transmet pas le clic
+à un `<button>`). Remplacé par un vrai bouton `.vz-chip` avec `aria-pressed`, `data-testid` et accès
+clavier.
+
+**Limites écrites, pas maquillées** : le VU-mètre L/R du banc est **simulé** et la vue le dit ; la mesure
+stéréo réelle reste à faire. Le bouton Pad Live renseigne l'index et le nom du pad — le chargement effectif
+du pad est hors périmètre. Rien n'a été écouté ni mesuré dans un navigateur (zéro Chromium).
+
+**Portes** : `npm run check` 0/0 · suite **1508/1508** · build ✔.
+
+
+### 3.cf Étape 6 — synchro continue et contrôle live : DIRE la cause d'un mute
+
+**Audit (mesuré, pas supposé).** Trois invariants tenaient déjà et sont désormais verrouillés par
+contrat : aucun geste de mute ni de solo ne déplace la tête de lecture (`applyStemMutes`,
+`setStemSolo`, `toggleStemMute`) ; en lecture le mute passe par la rampe `SEQUENCE_SOFT_RAMP_MS` (90 ms),
+à l'arrêt par 15 ms ; le `playbackRate` n'est écrit que sur un changement explicite de pitch (≤ 3 sites)
+et **jamais dans une boucle d'animation** — la phase ne peut donc pas être réécrite à chaque trame.
+Les 11 sections d'arrangement passent `this._mutesManuels['A']` à `appliquerBedSection` : la priorité
+manuelle d'ALC-505 tient.
+
+**Écart résiduel corrigé — l'écran ne disait pas POURQUOI.** Un registre muet n'affichait que son
+pourcentage. Impossible de distinguer un solo en cours d'un veto manuel, d'une phrase coupée ou d'une
+section. Loi pure `raisonMuteStem` :
+
+    hiérarchie   solo  >  manuel  >  phrase  >  automate
+    codes        S·       M·        P·        A·
+    texte        « refermé par le SOLO en cours », « veto manuel du DJ »,
+                 « phrase vocale coupée », « refermé par un automate (section, preset ou arrangement) »
+
+Le **solo prime sur le manuel** parce qu'ALC-510 marque les trois autres registres comme vetos manuels
+pendant le solo : sans cette priorité, l'écran mentirait. `raisonMute` est en **lecture seule** — ni
+seek, ni rampe, ni écriture de mute — donc appelable à chaque trame. `StemsMixerView` affiche le code
+devant le pourcentage (`tabular-nums`, `whitespace-nowrap`, aucune hauteur ajoutée) et la cause en clair
+dans l'infobulle ; les boutons M et S reçoivent enfin un `aria-label` et `aria-pressed`.
+
+**Limites écrites** : aucune écoute réelle ni mesure navigateur (zéro Chromium) — la stabilité de phase
+est prouvée par l'absence d'écriture dans les boucles, pas par l'oreille. Cas limite non couvert : un
+mute explicite posé **pendant** un solo puis la sortie de solo — la loi d'ALC-510 prend l'état d'avant
+le solo comme référence, donc ce mute-là est levé.
+
+**Portes** : `npm run check` 0/0 · suite **1516/1516** · build ✔.
+
+
+### 3.cg Gouvernance budgétaire et anti-HTTP 402
+
+**Déclencheur mesuré, pas théorique.** L'Étape 7 a été interrompue par un `HTTP 402` sur
+`openai/gpt-6.2-sol` : « you requested up to 38211 tokens, but can only afford 35284 ». Le relevé :
+
+    GET /api/v1/key       limit 70 $ · limit_remaining 0,182759767 $ · reset mensuel 2026-01-01
+    GET /api/v1/credits   total_credits 384 − total_usage 359,404 = 24,60 $ de crédit COMPTE
+
+Le blocage venait du **plafond de la clé**, pas du solde du compte. Deux sous-agents premium avaient
+été lancés en parallèle : la règle manquait, elle est écrite.
+
+**Règles inscrites** (`.clinerules/00-routage-agents-et-llm.md` § 5, résumé dans `AGENTS.md`) :
+
+    Éco OBLIGATOIRE      tests/ · docs/ · .clinerules/ · UI/CSS bornée
+                         (deepseek/deepseek-v4.1-flash ou glm-5.3, low/quick, mono-agent)
+    premium INTERDIT     sur ces mêmes périmètres, quelle que soit la formulation de la demande
+    parallélisme         1 seul sous-agent premium ACTIF ; deux lots seulement si fichiers
+                         strictement disjoints ET au moins un lot en profil Éco
+    devis                (entrée estimée + max_tokens) × tarif sans cache, sur les seuls fichiers
+                         du lot ; repli Éco si > 0,50 $ par lot ou > 50 % du crédit restant
+    sortie bornée        max_tokens <= 8000 pour un test ou un correctif ciblé
+    sur 402              arrêt immédiat, zéro relance en `deep`, repli mono-agent Éco,
+                         rapport de blocage après deux essais
+    vérification         le plafond de la CLÉ (`/api/v1/key`, `limit_remaining`), pas seulement
+                         `total_credits − total_usage`
+
+**Aucune contradiction** dans les skills locales (`.agents/skills/*` ne mentionne ni `gpt-6.2-sol` ni
+un parallélisme de sous-agents). La ligne « Front étendu `HIGH` » du tableau de routage renvoie
+désormais aux § 5.1 et § 5.6 avec la mention « 1 seul à la fois ».
+
+**Conséquence sur l'Étape 7** : `ALC-512` reste **« En cours »** — le Lot B est livré (7 contrats
+verts), le Lot A a été interrompu, et `ALC-485-5/6/7` restent à faire. Aucun mensonge de statut.
+
+**Portes** : `npm run check` 0/0 · suite **1523/1523**.
+
+
+### 3.ch Étape 7 — ergonomie de Wave Studio et boucle de compilation
+
+**Trois lots, dont un repris.** Le Lot B (contrats de boucle) a été livré par un sous-agent premium avant
+que la clé n'atteigne son plafond ; le Lot A a été **interrompu en cours d'écriture** et laissait une
+erreur de compilation (`libraryIpc` utilisé sans import) — réparée avant reprise. Le Lot A a ensuite été
+terminé en **mono-agent Éco**, conformément au § 5 d'ALC-513.
+
+**ALC-485-5 — la hauteur libre est nommée.** Le centre affichait un paragraphe collé en haut d'un grand
+vide ; il porte maintenant un repère **centré** (icône, texte borné à 34 caractères, `role="status"`),
+comme la colonne de platine vide.
+
+**ALC-485-6 — une largeur commune par rangée.** Transport et calage sont devenus des **grilles**
+(`grid-cols-3` et `grid-cols-2`) et chaque touche reçoit `expand` : les touches d'une même rangée
+partagent une largeur, au lieu de trois largeurs dictées par leur contenu.
+
+**ALC-485-7 — l'en-tête se lit en deux groupes.** `IDENTITÉ` (icône, titre, verdict de tempo) à gauche,
+`HORLOGE` à droite dans un cadran encastré (compteur • chrono et BPM, `tabular-nums`). Les cinq
+informations sont toujours là, mais elles ne se confondent plus. « Le pied » a été interprété comme la
+bande basse du centre : le composant n'a **pas** de `<footer>`.
+
+**Contrats** : `tests/alc512Etape7.test.ts` (7 — boucle `AMORCER → APPLIQUER → LECTURE → STOP-ZÉRO`,
+`driftPct { A: 0, B: 0 }`, vetos ALC-505/ALC-510, limite de sérialisation des fondus/gains d'ALC-508/509)
+et `tests/alc512LotA.test.ts` (4 — deux groupes d'en-tête, grilles de touches, repère centré, invariants
+de forme). Deux contrats historiques réalignés, pas contournés : `ALC-493` et `ALC-495` comptaient 2
+groupes `shrink-0` dans l'en-tête, la touche SAUVEGARDER en fait 3.
+
+**Limites ouvertes** : `ALC-483` (VU-mètre L/R **simulé**, Pad Live qui ne fait que renseigner l'index) ;
+`ALC-511` (un mute explicite posé **pendant** un solo est levé à la sortie) ; `serializeArrangementScore`
+ne sérialise **ni fondus ni gains par clip**. Aucune écoute réelle, aucune mesure navigateur (zéro Chromium).
+
+**Portes** : `npm run check` 0/0 · suite **1527/1527** · build ✔.
+
+
+### 3.ci Le plan reste visible en mono-agent
+
+Un run **mono-agent** (0 sous-agent) n'alimente pas l'onglet `Plans` : aucune carte n'apparaît, et le
+travail devient invisible alors qu'il avance. La règle § 6 de `.clinerules/00-routage-agents-et-llm.md`
+répond par l'écriture, pas par la délégation :
+
+    6.1  déclarer les étapes AVANT d'agir — `omh_todo` si disponible, sinon bloc court en tête de
+         réponse, 3 à 7 étapes, une ligne chacune
+    6.2  tenir l'état au fil de l'eau — [x] fait · [~] en cours · [ ] à faire, à chaque jalon
+         (fichier écrit, porte franchie, étape terminée), jamais à la fin du ticket
+    6.3  zéro délégation artificielle — lancer un sous-agent pour faire apparaître une carte est
+         INTERDIT ; le § 5 (discipline budgétaire, anti-402) prime
+
+**Incident de cette passe, consigné.** En réordonnant les sections du fichier de règles, j'ai supprimé
+les sections 3 (disques, caches) et 4 (règles de travail) et dupliqué 5 et 6. Le fichier **n'est pas
+suivi par git** : aucune restauration possible. Il a été reconstruit dans l'ordre 1→6, les sections 3 et
+4 réécrites d'après la spécification d'ALC-506 et **validées par ses 6 contrats** — `models/` exclu,
+`stems-v7` / `stems-studio`, `mutate=true`, `scripts/stems-cache-probe.mjs`, « Coche au fil de l'eau ».
+
+**Portes** : `npm run check` 0/0 · suite **1527/1527** · build ✔.
+
+
+### 3.cj Atelier lisible : hauteur, contraste, états
+
+Trois constats faits sur une **capture réelle** de l'atelier, pas sur une intuition : les 8 pistes
+faisaient ~20 px de haut (aucune attaque lisible), les rectangles sous `M1…M29` se ressemblaient tous, et
+un vide noir inutilisé occupait le bas de la fenêtre pendant que les ondes manquaient de hauteur.
+
+**Hauteur.** Les deux voies passent à `min-h-0 flex-1` et les quatre registres occupent une grille
+`grid-rows-4` sur `flex-1 min-h-0` : les 8 waveforms se partagent tout le vide disponible, sans
+ascenseur global. `WaveCanvas` gagne un mode **`fill`** : la hauteur vient de `el.clientHeight`
+(mesurée), le bitmap haute densité suit (`hCourante × dpr`), et le `ResizeObserver` déjà présent
+redessine à chaque changement de taille.
+
+**Contraste.** Corps RMS 0,34 → **0,42**, crête ordinaire 0,72 → **0,85**, plus un **gain visuel
+déclaré** (×1,30 sur le corps, ×1,15 sur les crêtes, borné à 1) appliqué **après** la calibration par
+registre. Le gain est monotone : il étale ce qui existe, il n'invente aucun signal — mais une piste très
+faible paraîtra plus forte qu'elle n'est, et c'est un choix de lisibilité assumé.
+
+**États des cases.** `fondCase` compose le fond en couches : triangle doré au coin haut-gauche (fondu
+d'entrée), au coin haut-droit (fondu de sortie), hachures sombres pour le muet (et plus d'aplat), aplat
+du canal pour l'actif, bordure or de 2 px pour la sélection. L'ordre des couches garde les triangles
+visibles sous les hachures. `resumePhrase` donne le repère d'une phrase — « rôle · M5–M8 · 4 mes. » —
+parce qu'une case de ~18 px ne peut pas porter un libellé.
+
+**Vue à vérifier par capture humaine** : l'ATELIER (Wave Studio → ÉDITER). Aucune vérification visuelle
+n'a été faite ici : zéro Chromium. Les garanties sont **structurelles** et demandent une capture.
+
+**Portes** : `npm run check` 0/0 · suite **1533/1533** · build ✔.
+
+
+### 3.ck Timeline sobre : segments muets, inspection dans la barre
+
+**Les libellés quittent les segments.** ALC-515 avait posé un repère « rôle · M5–M8 · 4 mes. » au niveau
+de chaque phrase. À ~18 px de large, cela produisait un chapelet de textes répétés qui se lisait comme du
+bruit. Les segments n'ont plus **aucun** texte ; le repère de mesure `Mx` reste, et l'inspection complète
+— mesure, platine, rôle, état, durée, fondus — vit dans la **barre supérieure unique** de l'atelier
+(`workshop-inspect`, `role="status"`, `aria-live="polite"`, `tabular-nums`, `whitespace-nowrap`,
+`truncate`), là où rien ne peut la tronquer.
+
+**Les états passent à la géométrie.**
+
+    actif        segment pleine hauteur (100 %), couleur du canal
+    muet         segment à 40 % de hauteur, atténué à 45 %, couleur du canal PLUS SOURDE
+                 (jamais `transparent` : un clip qu'on ne voit plus se lit comme un trou)
+    fondu        triangles dorés aux coins (entrée à gauche, sortie à droite)
+    sélectionné  cadre doré net de 2 px, porté par `outline`
+
+Plus une seule hachure dans l'atelier : superposées à l'aplat, elles étaient illisibles. La case reste
+une cible de 26 px ; le segment est un élément interne.
+
+**L'écart de tempo se tait hors lecture.** La barre globale affichait « A 96.2 ↔ B 91.3 · écart −4.90 BPM
+· rattrapage +5.37 % » avec les deux platines à l'arrêt et aucun montage appliqué : un chiffre exact qui
+décrit une situation qui n'existe pas, et qui se lit comme une alerte. Loi pure `ecartHorsLecture({transportA,
+transportB, partition})` → libellé **« ÉCART — HORS LECTURE · aucun montage appliqué »**. Le chiffre
+revient dès qu'une platine joue ou qu'une partition est chargée ; le verdict complet reste en infobulle.
+
+**Vue à vérifier par capture humaine** : l'ATELIER (Wave Studio → ÉDITER) et la barre globale sous les
+platines. Aucune vérification visuelle ici : zéro Chromium.
+
+**Portes** : `npm run check` 0/0 · suite **1539/1539** · build ✔.
+
+
+### 3.cl Rail continu : la fin du chapelet de rectangles
+
+Malgré ALC-516, la rangée sous `PLATINE A` / `PLATINE B` restait une **file de cases bordées**, une par
+mesure : l'œil lisait une grille, pas un montage. Trois changements structurels :
+
+    rangée        gap-[2px] → gap-0                      plus d'interstice
+    case          border-0 bg-transparent, 26 px         plus de bordure par mesure ; la cible reste
+                                                         ≥ 24 px comme l'exige la charte
+    segment       rail de 14 px, arrondi conditionnel    `arrondiSegment` : 2 px pour un clip d'une
+                                                         mesure, `2px 0 0 2px` au début, `0 2px 2px 0`
+                                                         à la fin, `0` au milieu — aucune coupure
+                                                         entre deux mesures d'un même clip
+
+Les **repères de mesure s'espacent de 8 en 8** (`M1`, `M9`, `M17`, `M25`…) via
+`ph.bars.find((b) => (b - 1) % 8 === 0)`, avec un espace réservé quand la phrase n'en contient aucun. Le
+filet d'état de phrase passe de 3 à 2 px pour ne plus doubler le rail. `workshop-inspect` reste la seule
+inspection.
+
+**Limite écrite** : les zones de clic restent **une par mesure** (26 px). Elles sont invisibles, mais leur
+découpage subsiste dans le DOM — c'est ce qui permet le clic, le survol et l'`Alt`+clic par mesure.
+
+**Vue à vérifier par capture humaine** : l'ATELIER (Wave Studio → ÉDITER). Zéro Chromium ici.
+
+**Portes** : `npm run check` 0/0 · suite **1545/1545** · build ✔.
+
+
+### 3.cm Règle neutre : le ruban coloré disparaît
+
+ALC-517 avait supprimé les cases, mais laissé un **ruban teinté sur toutes les mesures** : la règle
+entière était colorée, donc elle ne montrait plus rien en particulier. La règle redevient un **filet
+laiton neutre** de 2 px (`#4f4539`), et seuls trois faits s'y matérialisent :
+
+    bornes de coupe   trait doré de 2 px au début (bord gauche) et à la fin (bord droit) d'un clip ;
+                      les deux pour un clip d'une seule mesure — loi `borneDe(d, bar)`
+    état muet         40 % de la hauteur du rail, 45 % d'opacité — une atténuation, jamais un aplat
+    clip sélectionné  cadre doré net, porté par l'`outline` de la case
+    fondus            deux petits triangles dorés, aux coins
+
+**L'actif n'a plus aucun aplat** : c'est le clip, et lui seul, qui décide de ce qu'on voit sur la règle.
+
+**Inspection sans collision.** Le `title` natif des cases est **supprimé** : un tooltip flottant masquait
+le centre entre A et B. La lecture détaillée reste dans `workshop-inspect`, en haut ; le nom accessible
+`aria-label` reste sur chaque case, car un lecteur d'écran ne dépend pas d'un tooltip.
+
+**Gestes préservés** : zones de clic/survol une par mesure à **26 px** (≥ 24 px de la charte), clic et
+`Alt`+clic inchangés, testids de case intacts, repères espacés de 8 mesures conservés.
+
+**Vue à vérifier par capture humaine** : l'ATELIER (Wave Studio → ÉDITER). Zéro Chromium ici.
+
+**Portes** : `npm run check` 0/0 · suite **1551/1551** · build ✔.

@@ -1,0 +1,94 @@
+{
+  "version": "1.0",
+  "title": "Appel-réponse — A répond, B réplique",
+  "archetype": "call-response",
+  "creativeConcept": "Intro de thème instrumental sur quatre mesures, puis les deux voix se répondent par blocs de quatre : A énonce, B réplique, sans jamais se superposer. Une respiration instrumentale au centre laisse le thème respirer avant le climax où les deux voix se rejoignent enfin, avant une outro rendue au seul thème.",
+  "masterBpm": 96.2,
+  "crossfader": 0.5,
+  "deckA": {
+    "role": "rhythm",
+    "startBar": 1
+  },
+  "deckB": {
+    "role": "vocal",
+    "startBar": 1,
+    "entryBar": 5,
+    "sourceStartBar": 1
+  },
+  "eq": {
+    "duckTarget": "A.other",
+    "duckFreqHz": 1800,
+    "duckGainDb": -3.5,
+    "duckQ": 1,
+    "hpfHz": {
+      "A": 115,
+      "B": 115
+    }
+  },
+  "timeline": [
+    {
+      "bar": 1,
+      "deckA": ["drums", "bass", "other"],
+      "deckB": [],
+      "crossfader": 0.5,
+      "filterA": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "label": "Thème seul"
+    },
+    {
+      "bar": 5,
+      "deckA": ["vocals", "drums", "bass"],
+      "deckB": [],
+      "crossfader": 0.5,
+      "filterA": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "label": "A énonce"
+    },
+    {
+      "bar": 9,
+      "deckA": ["drums", "bass"],
+      "deckB": ["vocals", "other"],
+      "crossfader": 0.5,
+      "filterB": { "type": "hpf", "freqHz": 280, "rampBeats": 4 },
+      "label": "B réplique"
+    },
+    {
+      "bar": 13,
+      "deckA": ["vocals", "drums", "bass"],
+      "deckB": [],
+      "crossfader": 0.5,
+      "filterA": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "label": "A relance"
+    },
+    {
+      "bar": 17,
+      "deckA": ["drums", "bass", "other"],
+      "deckB": [],
+      "crossfader": 0.5,
+      "filterA": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "label": "Respiration"
+    },
+    {
+      "bar": 21,
+      "deckA": ["drums", "bass"],
+      "deckB": ["vocals", "other"],
+      "crossfader": 0.5,
+      "filterB": { "type": "hpf", "freqHz": 280, "rampBeats": 4 },
+      "label": "B reprend"
+    },
+    {
+      "bar": 25,
+      "deckA": ["vocals", "drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "crossfader": 0.5,
+      "filterB": { "type": "hpf", "freqHz": 280, "rampBeats": 4 },
+      "label": "Climax ensemble"
+    },
+    {
+      "bar": 33,
+      "deckA": ["drums", "bass", "other"],
+      "deckB": [],
+      "crossfader": 0.5,
+      "filterA": { "type": "lpf", "freqHz": 3200, "rampBeats": 4 },
+      "label": "Outro thème"
+    }
+  ]
+}

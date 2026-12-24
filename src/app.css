@@ -164,13 +164,25 @@
   --vz-cap-ivory-mid: #e6d4ad;
   --vz-cap-ivory-lo: #c9b184;
   --vz-cap-ivory-wall: #a2874f;
+  /* ALC-484 — famille « capot cuivré / touches biseautées » (planche image_07b7c0).
+     Deux jetons nommés, pour que la variante se règle à UN endroit. */
+  --vz-key-copper-hi: #d08a52;
+  --vz-key-copper-mid: #b06a3a;
+  --vz-key-copper-lo: #8a4c24;
+  --vz-key-copper-wall: #d99a63;
+  --vz-key-copper-ink: #fff3e6;
+  --vz-key-slate-bevel-hi: #3d3d40;
+  --vz-key-slate-bevel-mid: #2c2c2f;
+  --vz-key-slate-bevel-lo: #1e1e21;
+  --vz-key-slate-bevel-wall: #4a4a4e;
+  --vz-key-slate-bevel-ink: #d9d9dc;
   --vz-cap-brass-hi: #ffeec4;
   --vz-cap-brass-mid: #dcb45f;
   --vz-cap-brass-lo: #a67c32;
   --vz-cap-brass-wall: #6b5222;
-  --vz-cap-oxblood-hi: #8e3a36;
-  --vz-cap-oxblood-mid: #5f2125;
-  --vz-cap-oxblood-lo: #41171b;
+  --vz-cap-oxblood-hi: #a04440;
+  --vz-cap-oxblood-mid: #78292c;
+  --vz-cap-oxblood-lo: #4d1c20;
   --vz-cap-oxblood-wall: #2b1014;
   --vz-cap-gap: 3px;
 
@@ -205,8 +217,9 @@
     0 -2px 6px rgba(0, 0, 0, 0.85),
     inset 0 1px 0 rgba(237, 191, 122, 0.22);
 
-  /* Stems unified height */
-  --vz-stems-panel-h: 142px;
+  /* Stems unified height — ALC-431 : le panneau porte les DEUX fenêtres du tiroir unique
+     (SÉPARATION + STEMS EN COURS) ; la valeur reste unique pour les deux platines (symétrie A/B). */
+  --vz-stems-panel-h: 246px;
 
   /* Luminous slider tracks & markers */
   --vz-slider-rail-bg: #100c09;
@@ -481,6 +494,41 @@ input[type="range"].dj-vertical-fader {
 .vz-jewel-lamp[data-tone='b'] { --lamp: var(--vz-ch-b); }
 .vz-jewel-lamp[data-tone='copper'] { --lamp: var(--vz-brass-mid); }
 
+/* ALC-496 — TÉMOIN « LUXE HORLOGER » : la cuve du cadran, pas une touche.
+   Sert là où l'interface DIT un état sans rien proposer au clic (une platine à l'arrêt, par
+   exemple) : cuve ébène creusée, lunette laiton oxydé, filet spéculaire, micro-reflet saphir.
+   Aucune ombre animée : le relief est en dégradés STATIQUES, l'état change la teinte du cabochon. */
+.vz-jewel {
+  background: linear-gradient(180deg, #0d0908 0%, var(--vz-well, #0f0b09) 100%);
+  border: 1px solid var(--vz-key-edge, #665643);
+  box-shadow:
+    inset 0 1px 1px rgba(0, 0, 0, 0.85),
+    inset 0 -1px 0 rgba(237, 191, 122, 0.08),
+    0 1px 0 #0b0806;
+}
+.vz-jewel::before {
+  content: '';
+  position: absolute;
+  inset: 1px 3px auto 3px;
+  height: 1px;
+  border-radius: 1px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.16) 50%, rgba(255, 255, 255, 0) 100%);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .vz-jewel, .vz-jewel * { transition: none !important; animation: none !important; }
+}
+
+/* ALC-496 — cabochon au repos : éteint ne veut pas dire absent. On garde la matière (verre sombre,
+   reflet saphir) et on retire la lumière — jamais l'inverse. */
+.vz-jewel-lamp[data-tone='off'] {
+  --lamp: #241c16;
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.06),
+    inset 0 -1px 2px rgba(0, 0, 0, 0.7),
+    0 0 0 1px rgba(0, 0, 0, 0.55);
+}
+
 /* Variante éteinte : verre sombre facetté, plus de halo. */
 .vz-jewel-lamp[data-on='false'],
 .vz-jewel-lamp.is-off {
@@ -732,3 +780,361 @@ input[type="range"].dj-vertical-fader {
   }
 }
 
+
+/* ============================================================
+   ALC-482 — SOCLE SKEUOMORPHIQUE : COUCHE DE RATTRAPAGE UNIVERSELLE.
+
+   Règle (ALC-481) : tout objet de contrôle interactif porte un relief, une matière et un état
+   visibles. 125 boutons et 11 sliders n'avaient pas encore le socle : plutôt que de réécrire
+   125 balises à l'aveugle (mises en page invisibles pour l'auteur du patch), cette couche donne
+   la matière physique à TOUT contrôle qui n'en a pas — un seul endroit, aucune casse de structure.
+
+   · Le relief vient de couches et de pseudo-éléments : `::before` = chanfrein haut, `::after` = LED.
+   · Seules `transform` et `opacity` sont animées — JAMAIS `box-shadow` à 60 fps.
+   · `prefers-reduced-motion` coupe les transitions ; le contrôle reste lisible.
+   · Échappatoire documentée : `data-skeuo="off"` sur un contrôle qui doit rester nu (texte-lien).
+   ============================================================ */
+
+:where(
+  button:not(.vz-key):not(.venezia-key):not([data-skeuo='off']),
+  [role='switch']:not(.vz-key):not([data-skeuo='off']),
+  [role='radio']:not(.vz-key):not([data-skeuo='off']),
+  [role='tab']:not(.vz-key):not([data-skeuo='off']),
+  summary:not([data-skeuo='off'])
+) {
+  position: relative;
+  isolation: isolate;
+  border: 1px solid color-mix(in srgb, var(--vz-brass-lo, #8c6a2f) 55%, #120d09);
+  border-radius: calc(var(--vz-radius, 6px));
+  background:
+    linear-gradient(180deg,
+      color-mix(in srgb, var(--vz-paper, #241d16) 88%, #ffffff) 0%,
+      var(--vz-paper, #241d16) 46%,
+      color-mix(in srgb, var(--vz-paper, #241d16) 82%, #000000) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(237, 191, 122, 0.18),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.55),
+    0 1px 0 rgba(0, 0, 0, 0.45);
+  transition: transform 90ms ease, opacity 90ms ease, filter 90ms ease;
+}
+
+/* Chanfrein : une arête claire en haut, une ombre douce en bas — deux couches, pas d'ombre animée. */
+:where(
+  button:not(.vz-key):not(.venezia-key):not([data-skeuo='off']),
+  [role='switch']:not(.vz-key):not([data-skeuo='off']),
+  [role='radio']:not(.vz-key):not([data-skeuo='off']),
+  [role='tab']:not(.vz-key):not([data-skeuo='off']),
+  summary:not([data-skeuo='off'])
+)::before {
+  content: '';
+  position: absolute;
+  inset: 1px 1px auto 1px;
+  height: 42%;
+  border-radius: inherit;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0));
+  pointer-events: none;
+  z-index: -1;
+}
+
+/* Cabochon LED : allumé sur les états ACTIFS (aria-pressed / aria-checked / .on), éteint sinon. */
+:where(
+  button:not(.vz-key):not(.venezia-key):not([data-skeuo='off']),
+  [role='switch']:not(.vz-key):not([data-skeuo='off']),
+  [role='radio']:not(.vz-key):not([data-skeuo='off']),
+  [role='tab']:not(.vz-key):not([data-skeuo='off'])
+)::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #6b6152, #2a241d 70%);
+  box-shadow: inset 0 0 1px rgba(0, 0, 0, 0.8);
+  opacity: 0.85;
+  pointer-events: none;
+}
+:where(
+  button:not(.vz-key):not(.venezia-key):not([data-skeuo='off']),
+  [role='switch']:not(.vz-key):not([data-skeuo='off']),
+  [role='radio']:not(.vz-key):not([data-skeuo='off']),
+  [role='tab']:not(.vz-key):not([data-skeuo='off'])
+):is([aria-pressed='true'], [aria-checked='true'], .on)::after {
+  background: radial-gradient(circle at 35% 30%, #fff2d0, #edbf7a 45%, #8c6a2f 100%);
+  box-shadow: 0 0 4px rgba(237, 191, 122, 0.65), inset 0 0 1px rgba(0, 0, 0, 0.6);
+  opacity: 1;
+}
+
+/* Enfoncement mécanique : le capot descend d'un pixel, sans ombre animée. */
+:where(
+  button:not(.vz-key):not([data-skeuo='off']),
+  [role='switch']:not(.vz-key):not([data-skeuo='off']),
+  [role='radio']:not(.vz-key):not([data-skeuo='off']),
+  [role='tab']:not(.vz-key):not([data-skeuo='off']),
+  summary:not([data-skeuo='off'])
+):active {
+  transform: translateY(1px);
+  filter: brightness(0.94);
+}
+
+/* Focus visible : un liseré doré, jamais supprimé. */
+:where(
+  button:not([data-skeuo='off']),
+  [role='switch']:not([data-skeuo='off']),
+  [role='radio']:not([data-skeuo='off']),
+  [role='tab']:not([data-skeuo='off']),
+  summary:not([data-skeuo='off']),
+  input[type='range']
+):focus-visible {
+  outline: 2px solid var(--vz-gold, #edbf7a);
+  outline-offset: 2px;
+}
+
+/* Désactivé : le contrôle s'affaisse et perd sa lumière — la RAISON reste dans l'infobulle. */
+:where(button:not([data-skeuo='off']), [role='switch']:not([data-skeuo='off'])):disabled,
+:where(button:not([data-skeuo='off']), [role='switch']:not([data-skeuo='off']))[aria-disabled='true'] {
+  filter: saturate(0.35) brightness(0.8);
+  cursor: not-allowed;
+}
+
+/* ---- Sliders : rail encastré + cabochon, jamais le widget natif ---- */
+input[type='range']:not([data-skeuo='off']) {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 22px;
+  background: transparent;
+  cursor: pointer;
+}
+input[type='range']:not([data-skeuo='off'])::-webkit-slider-runnable-track {
+  height: 8px;
+  border: 1px solid color-mix(in srgb, var(--vz-brass-lo, #8c6a2f) 45%, #120d09);
+  border-radius: 5px;
+  background: linear-gradient(180deg, #0c0907, var(--vz-well, #1a1410) 60%, #0a0705);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.9), inset 0 -1px 0 rgba(237, 191, 122, 0.12);
+}
+input[type='range']:not([data-skeuo='off'])::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -5px;
+  border: 1px solid color-mix(in srgb, var(--vz-brass-lo, #8c6a2f) 70%, #120d09);
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 34% 28%, #fff2d0 0%, #edbf7a 38%, #8c6a2f 100%);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.7), inset 0 -1px 1px rgba(0, 0, 0, 0.45);
+  transition: transform 90ms ease;
+}
+input[type='range']:not([data-skeuo='off']):active::-webkit-slider-thumb {
+  transform: scale(1.08);
+}
+input[type='range']:not([data-skeuo='off'])::-moz-range-track {
+  height: 8px;
+  border: 1px solid color-mix(in srgb, var(--vz-brass-lo, #8c6a2f) 45%, #120d09);
+  border-radius: 5px;
+  background: linear-gradient(180deg, #0c0907, var(--vz-well, #1a1410) 60%, #0a0705);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.9);
+}
+input[type='range']:not([data-skeuo='off'])::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 1px solid color-mix(in srgb, var(--vz-brass-lo, #8c6a2f) 70%, #120d09);
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, #fff2d0 0%, #edbf7a 38%, #8c6a2f 100%);
+}
+
+/* ---- Mouvement : coupé, jamais décoratif ---- */
+@media (prefers-reduced-motion: reduce) {
+  :where(button, [role='switch'], [role='radio'], [role='tab'], summary, input[type='range']),
+  input[type='range']::-webkit-slider-thumb {
+    transition: none;
+  }
+  :where(button, [role='switch'], [role='radio'], [role='tab'], summary):active {
+    transform: none;
+  }
+}
+
+
+/* ============================================================
+   ALC-483 — PRIMITIVES SŒURS DU SOCLE : rail encastré, cabochon, pastille, pavé.
+
+   Le socle `VzKey` fait 32 px de haut au minimum : il ne peut pas remplacer une pastille de mode de
+   20 px dans une carte à `overflow-hidden` sans clipper la grille du rack. Ces trois primitives
+   complètent le socle sans le contredire — même matière, même laiton, même logique d'état.
+   ============================================================ */
+
+/* ---- 1. Rail encastré (VzRail.svelte) : la valeur court SUR le contrôle ---- */
+.vz-rail {
+  position: relative;
+  width: 100%;
+  height: 22px;
+  display: flex;
+  align-items: center;
+}
+.vz-rail-well {
+  position: relative;
+  width: 100%;
+  height: 8px;
+  border: 1px solid color-mix(in srgb, var(--vz-brass-lo, #8c6a2f) 45%, #120d09);
+  border-radius: 5px;
+  background: linear-gradient(180deg, #0c0907, var(--vz-well, #1a1410) 60%, #0a0705);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.9), inset 0 -1px 0 rgba(237, 191, 122, 0.12);
+}
+.vz-rail-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 4px 0 0 4px;
+  background: linear-gradient(180deg, #f0cf9a, #c9a468 55%, #8c6a2f);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  pointer-events: none;
+}
+.vz-rail-knob {
+  position: absolute;
+  top: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.vz-rail-knob::after {
+  content: '';
+  position: absolute;
+  left: -8px;
+  top: -8px;
+  width: 16px;
+  height: 16px;
+  border: 1px solid color-mix(in srgb, var(--vz-brass-lo, #8c6a2f) 70%, #120d09);
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, #fff2d0 0%, #edbf7a 38%, #8c6a2f 100%);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.7), inset 0 -1px 1px rgba(0, 0, 0, 0.45);
+}
+.vz-rail-value {
+  position: absolute;
+  left: 0;
+  bottom: 10px;
+  transform: translateX(-50%);
+  padding: 0 3px;
+  border-radius: 3px;
+  background: rgba(12, 9, 7, 0.92);
+  border: 1px solid rgba(237, 191, 122, 0.35);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  white-space: nowrap;
+  color: #ffddb0;
+}
+.vz-rail-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.vz-rail-input:focus-visible + * ,
+.vz-rail:focus-within .vz-rail-well {
+  outline: 2px solid var(--vz-gold, #edbf7a);
+  outline-offset: 2px;
+}
+
+/* ---- 2. Pastille de mode (chip) : encastrée, dorée quand elle est retenue ---- */
+.vz-chip {
+  position: relative;
+  border: 1px solid color-mix(in srgb, var(--vz-brass-lo, #8c6a2f) 50%, #120d09);
+  border-radius: 4px;
+  background: linear-gradient(180deg, #241d16 0%, #1b1511 55%, #120d0a 100%);
+  box-shadow: inset 0 1px 0 rgba(237, 191, 122, 0.16), inset 0 -1px 0 rgba(0, 0, 0, 0.6);
+  transition: transform 90ms ease, filter 90ms ease;
+}
+.vz-chip:active {
+  transform: translateY(1px);
+  filter: brightness(0.94);
+}
+.vz-chip[aria-pressed='true'] {
+  border-color: var(--vz-gold, #edbf7a);
+  background: linear-gradient(180deg, #4a3a22 0%, #33281a 60%, #241d16 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 240, 210, 0.28), inset 0 -1px 0 rgba(0, 0, 0, 0.6);
+  color: #ffddb0;
+}
+
+/* ---- 3. Cabochon LED : douille creusée + verre allumé ---- */
+.vz-led {
+  position: relative;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--vz-brass-lo, #8c6a2f) 55%, #120d09);
+  background: radial-gradient(circle at 50% 50%, #0c0907 0%, #1b1511 70%, #241d16 100%);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.9);
+  transition: transform 90ms ease;
+}
+.vz-led::after {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 36% 30%, #6b6152, #2a241d 72%);
+  box-shadow: inset 0 0 1px rgba(0, 0, 0, 0.8);
+}
+.vz-led:active {
+  transform: translateY(1px);
+}
+.vz-led[aria-pressed='true']::after {
+  background: radial-gradient(circle at 36% 30%, #fff2d0, var(--led, #edbf7a) 45%, #8c6a2f 100%);
+  box-shadow: 0 0 5px color-mix(in srgb, var(--led, #edbf7a) 65%, transparent), inset 0 0 1px rgba(0, 0, 0, 0.6);
+}
+
+/* ---- 4. Pavé ± : petit carré de commande, chanfreiné ---- */
+.vz-pad {
+  position: relative;
+  border: 1px solid color-mix(in srgb, var(--vz-brass-lo, #8c6a2f) 50%, #120d09);
+  border-radius: 4px;
+  background: linear-gradient(180deg, #2b231d 0%, #1b1511 60%, #120d0a 100%);
+  box-shadow: inset 0 1px 0 rgba(237, 191, 122, 0.18), inset 0 -1px 0 rgba(0, 0, 0, 0.6);
+  transition: transform 90ms ease, filter 90ms ease;
+}
+.vz-pad:active {
+  transform: translateY(1px);
+  filter: brightness(0.92);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vz-chip, .vz-led, .vz-pad, .vz-rail-knob::after {
+    transition: none;
+  }
+  .vz-chip:active, .vz-led:active, .vz-pad:active {
+    transform: none;
+  }
+}
+
+/* ============================================================
+   ALC-484 — CHÂSSIS D'OUTILS « capot biseauté » (planche image_07b7c0).
+
+   Une barre sombre arrondie, à l'arête supérieure douce, qui PORTE les touches : les outils sont des
+   capots anthracite biseautés, l'action principale est la SEULE touche cuivrée. Le relief vient du
+   dégradé et d'un filet clair — aucune ombre animée.
+   ============================================================ */
+.vz-chassis {
+  position: relative;
+  border: 1px solid #3a3a3d;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #2a2a2d 0%, #232326 55%, #1b1b1e 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.65),
+    0 2px 6px rgba(0, 0, 0, 0.5);
+}
+.vz-chassis::before {
+  content: '';
+  position: absolute;
+  inset: 1px 1px auto 1px;
+  height: 46%;
+  border-radius: 11px 11px 0 0;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0));
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .vz-chassis { transition: none; }
+}

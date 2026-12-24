@@ -146,7 +146,9 @@ test('ALC-347 : le Rouleau consomme ces lois et n’étale plus le dernier bloc'
   assert.ok(ROLL.includes('turn: b.turn'), 'rôle de voix LU SUR LE REPÈRE (plus sur le plan audio)');
   assert.ok(!ROLL.includes('turn: voiceTurnLabelAtBar(mixerStore.vocalCallResponsePlan, bar)'), 'plus de rôle audio-déduit sur un bloc de partition');
   assert.ok(ROLL.includes('endBar: b.endBar') && ROLL.includes('bars: b.bars'), 'bornes et durée recopiées du repère');
-  assert.ok(ROLL.includes('scoreExtentBars(score?.timeline ?? [], totalBars)'), 'axe du Rouleau = étendue réelle de la partition');
+  // ALC-430 (lot 2) : l'étendue comprend la QUEUE réelle du dernier repère (fin de partition), bornée
+  // par la durée effective — l'axe ne s'arrête plus à la nominale d'un chapitre.
+  assert.ok(ROLL.includes('scoreExtentBarsWithTail(score?.timeline ?? [], totalBars)'), 'axe du Rouleau = étendue réelle de la partition');
   assert.ok(!ROLL.includes('c.endBar = Math.max(bar, (tl[i + 1]?.bar ?? totalBars + 1) - 1)'), 'plus d’étalement du dernier bloc jusqu’au morceau');
   // Rendu : `M{bar}` complet quand il tient, dégradé proprement sinon (jamais un numéro amputé),
   // libellé court élidé, tour coloré par platine.

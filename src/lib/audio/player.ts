@@ -7,10 +7,12 @@
 
 import { audioIpc } from '$lib/ipc/client';
 import { normalizePlaybackRate } from '$lib/utils/tempo'; // ALC-212 : garde-fou octave playbackRate
+import { encodeWav16Stereo } from '$lib/utils/wavEncoder';
 import { fxEchoDelayClipped, fxComplementaryBalance, type FxRackState } from '$lib/audio/fxRack'; // ALC-213/218 : Rack FX
 import { cleanVocalsSamples } from '$lib/utils/vocalClean'; // ALC-218 : propreté stem vocals
 import { readMeterSamples } from '$lib/utils/meterLevels'; // ALC-324 : mesure RMS/crête réelle du galvanomètre
-import { keyLockCompensationCents, VOCAL_POCKET_DB_BASE, RESPIRATION_COMPLEMENT_HIGH_PASS_RELEASE_HZ, RESPIRATION_COMPLEMENT_HIGH_PASS_MAX_HZ, vocalPolishSpec, VOCAL_POLISH, STEM_VOCAL_LOWPASS_HZ, vocalEchoProfileSpec } from '$lib/audio/stemMix'; // ALC-235 : Key Lock · ALC-321 : Vocal Pocket · ALC-322-2 : passe-haut complément · ALC-328 : lissage vocal · ALC-336 : écho vocal A → B
+import { arrangementFilterChanged, normalizeArrangementFilter } from '$lib/utils/vocalRoute'; // ALC-421 : filtre d'arrangement idempotent
+import { keyLockCompensationCents, VOCAL_POCKET_DB_BASE, RESPIRATION_COMPLEMENT_HIGH_PASS_RELEASE_HZ, RESPIRATION_COMPLEMENT_HIGH_PASS_MAX_HZ, vocalPolishSpec, VOCAL_POLISH, STEM_VOCAL_LOWPASS_HZ, vocalEchoProfileSpec, VOCAL_MATCH, VOCAL_MATCH_NEUTRAL, type VocalMatchProfile } from '$lib/audio/stemMix'; // ALC-235 : Key Lock · ALC-321 : Vocal Pocket · ALC-322-2 : passe-haut complément · ALC-328 : lissage vocal · ALC-336 : écho vocal A → B · ALC-408 : Auto-Match Vocal
 
 export function mimeFromPath(path: string): string {
   const ext = (path.split('.').pop() || '').toLowerCase();
@@ -58,6 +60,35 @@ export interface MasterGlueBus {
 
 /** Réglages du Bus Glue : souder sans écraser. */
 const GLUE_PARAMS = { threshold: -14, knee: 12, ratio: 2.0, attack: 0.015, release: 0.15 } as const;
+
+/**
+ * ALC-414 : garde-fou de niveau du bus `vocals`, posé en aval du trim *Auto-Match Vocal* (dont le
+ * plafond passe à +9.0 dB). Limiteur doux : transparent sous −2 dB, il ne rattrape que les crêtes —
+ * jamais un « pompage » audible sur le corps de la voix.
+ */
+const VOCAL_BUS_LIMITER = { threshold: -2, knee: 0, ratio: 4, attack: 0.005, release: 0.08 } as const;
+
+/**
+ * Crée (ou non) le limiteur du bus vocal. Un contexte incomplet — celui des mocks de `node --test` —
+ * rend `null` : l'appelant câble alors un relais DIRECT, jamais un échec de chargement des stems.
+ */
+function createVocalBusLimiter(ctx: AudioContext): DynamicsCompressorNode | null {
+  try {
+    const create = (ctx as AudioContext & { createDynamicsCompressor?: () => DynamicsCompressorNode })
+      .createDynamicsCompressor;
+    if (typeof create !== 'function') return null;
+    const limiter = create.call(ctx) as DynamicsCompressorNode;
+    setAudioParam(limiter.threshold, VOCAL_BUS_LIMITER.threshold);
+    setAudioParam(limiter.knee, VOCAL_BUS_LIMITER.knee);
+    setAudioParam(limiter.ratio, VOCAL_BUS_LIMITER.ratio);
+    setAudioParam(limiter.attack, VOCAL_BUS_LIMITER.attack);
+    setAudioParam(limiter.release, VOCAL_BUS_LIMITER.release);
+    return limiter;
+  } catch (err) {
+    console.warn('[Player] Limiteur du bus vocal indisponible — relais direct', err);
+    return null;
+  }
+}
 
 const glueBuses = new WeakMap<AudioContext, MasterGlueBus>();
 
@@ -308,6 +339,12 @@ export class Player {
   /** Horloge synthétique en mode stems : origine ctx + offset de départ (le mono est en pause). */
   private stemStartCtx = 0;
   private stemStartOffset = 0;
+  /**
+   * ALC-471 : vitesse appliquée au média au moment du démarrage. Sans elle, la position rapportée
+   * avançait à 1× pendant que l'audio avançait à `rate×` — l'écart exact que l'utilisateur voit entre
+   * la tête de lecture et ce qu'il entend dès qu'une platine a du pitch.
+   */
+  private stemStartRate = 1;
   /** ALC-193-2 : position stems enregistrée à la pause (reprise synchronisée). */
   private stemOffsetSeconds = 0;
   /** ALC-231 : rôle mashup du canal (ducking orchestral dynamique). */
@@ -334,7 +371,21 @@ export class Player {
   private _vocalPolishTight = false;
   /** ALC-336 : profil spatial d'écho vocal actif sur le stem `vocals` de cette platine (Deck A). */
   private _vocalEchoOn = false;
+  /**
+   * ALC-408 : chaîne *Auto-Match Vocal* du stem `vocals` — chaleur (lowshelf 250 Hz), brillance
+   * (peaking 3,2 kHz) et trim de niveau. Nœuds DISTINCTS de `stemGains.vocals` : le profil ne touche
+   * jamais au mute ni au fader du DJ. `null` tant que le stem `vocals` n'est pas chargé.
+   */
+  private vocalMatch: { warmth: BiquadFilterNode; presence: BiquadFilterNode; trim: GainNode } | null = null;
+  /** ALC-414 : limiteur du bus vocal (`null` quand le contexte n'en fournit pas — mocks de test). */
+  private vocalLimiter: DynamicsCompressorNode | null = null;
+  /** ALC-408 : profil *Auto-Match Vocal* appliqué (source de vérité de l'idempotence). */
+  private _vocalMatchDb: VocalMatchProfile = { ...VOCAL_MATCH_NEUTRAL };
+  /** ALC-408 : clé du dernier profil posé — évite de reprogrammer une rampe à chaque frame. */
+  private _vocalMatchKey: string | null = null;
   private arrFilterInChain = false;
+  /** ALC-421 : cible du filtre d'arrangement en vol (voir `setArrangementFilter`, idempotent). */
+  private arrFilterState: { kind: 'none' | 'hpf' | 'lpf'; freqHz: number; rampBeats: number } | null = null;
   private tick: number | null = null;
 
   /** Callbacks pour synchroniser la position (ROLL) et la durée depuis l'élément <audio>. */
@@ -362,10 +413,25 @@ export class Player {
       const m = this.stemMasterElement();
       if (m) return m.currentTime || 0;
     }
-    if (this.stemPlaying) return this.stemStartOffset + Math.max(0, this.ctx.currentTime - this.stemStartCtx);
+    if (this.stemPlaying) {
+      // ALC-471 : la position est en TEMPS FICHIER — elle doit donc inclure le facteur de vitesse.
+      // Sans `stemStartRate`, la position avançait à 1× pendant que l'audio avançait à `rate×` :
+      // la tête de lecture et le son divergeaient d'autant, dès qu'une platine avait du pitch.
+      return this.stemStartOffset + Math.max(0, this.ctx.currentTime - this.stemStartCtx) * this.stemStartRate;
+    }
     return this.audio.currentTime || 0;
   }
   get duration(): number { return this.audio.duration || 0; }
+  /**
+   * ALC-477 — LA VITESSE RÉELLEMENT APPLIQUÉE À L'AUDIO.
+   *
+   * L'écart mesuré le 22 déc. (déclaré 82 BPM, entendu 122,4 BPM) ne peut pas être tranché sans ce
+   * chiffre : `effectiveBpm` dit ce que l'interface croit, `rate` dit ce que le moteur joue. Exposé
+   * pour le DIAGNOSTIC — lecture seule.
+   */
+  get rate(): number { return this.audio.playbackRate || 1; }
+  /** Vitesse mémorisée à l'instant du dernier `playStems` (ce que les sources stems font vraiment). */
+  get stemsRate(): number { return this.stemStartRate; }
   get loop(): [number, number] | null { return this._loop; }
 
   /** ALC-142 : boucle quantifiée sur la grille (T_beat = 60 / BPM effectif). */
@@ -393,15 +459,16 @@ export class Player {
   private fxReverb?: ConvolverNode;
   private fxReverbSend?: GainNode;
   private fxReverbGain?: GainNode;
-  private recDest?: MediaStreamAudioDestinationNode;
-  private rec?: MediaRecorder;
-  private recChunks: Blob[] = [];
+  private filterMix!: { dry: GainNode; wet: GainNode };
+  private colorMix!: { dry: GainNode; wet: GainNode };
+  private tubeInput!: GainNode;
+  private flangerInput!: GainNode;
+  private echoInput!: GainNode;
+  private recStop?: () => { samples: Float32Array; sampleRate: number } | null;
   private recUrl: string | null = null;
   private _fxBuilt = false;
   // ALC-226 : capture PCM WAV du Master post-crossfader (stéréo) pour l'enregistrement mashup.
-  private wavChunks: Float32Array[] = [];
-  private wavSampleRate = 48000;
-  private wavProc: ScriptProcessorNode | null = null;
+  private wavStop?: () => { samples: Float32Array; sampleRate: number } | null;
 
   constructor(id: string) {
     this.id = id;
@@ -655,6 +722,20 @@ export class Player {
     this.outGain.gain.setValueAtTime(target, t);
   }
 
+  /**
+   * ALC-428 — FONDU DE SORTIE de fin de partition : rampe LINÉAIRE du gain maître vers zéro, planifiée
+   * une seule fois. Elle est prise dans le graphe `outGain → deckGate → analyser`, donc l'enregistreur
+   * de mashup l'entend : le fichier se termine en musique, jamais sur une coupure sèche.
+   */
+  fadeOutOutput(seconds: number): void {
+    const dur = Number.isFinite(seconds) && seconds > 0 ? Math.min(10, seconds) : 1.4;
+    const t = this.ctx.currentTime;
+    const now = Math.max(0, this.outGain.gain.value);
+    this.outGain.gain.cancelScheduledValues(t);
+    this.outGain.gain.setValueAtTime(now, t);
+    this.outGain.gain.linearRampToValueAtTime(0, t + dur);
+  }
+
   /** ALC-136/ALC-212 : pitch/tonalité — playbackRate = 1 + pitchPercent/100, conserve la hauteur, garde-fou octave. */
   setPlaybackRate(pitchPercent: number) {
     const raw = 1 + pitchPercent / 100;
@@ -724,27 +805,44 @@ export class Player {
     this.fxReverbSend.gain.value = 0;
     this.fxReverbGain = this.ctx.createGain();
     this.fxReverbGain.gain.value = 0.8; // ALC-217 : réverb bien présente une fois dosée
-    // Chaîne wet NETTOYÉE (ALC-217) : fxIn → filtre → shaper → flanger → délai écho (dampené),
-    // puis une unique sortie écho → fxReturn, avec une boucle de feedback et un SEND parallèle vers la réverb.
-    // On évite les chemins multiples (echoWet/delayToReturn supprimés) qui atténuaient l'effet audible.
-    this.fxIn.connect(this.fxFilter);
-    this.fxFilter.connect(this.fxShaper);
-    this.fxShaper.connect(this.flangerDelay);
-    this.flangerDelay.connect(this.fxDelay);
+    const makeMix = () => {
+      const dry = this.ctx.createGain();
+      const wet = this.ctx.createGain();
+      wet.gain.value = 0;
+      return { dry, wet };
+    };
+    const filtered = this.ctx.createGain();
+    const colored = this.ctx.createGain();
+    this.filterMix = makeMix();
+    this.colorMix = makeMix();
+    this.tubeInput = this.ctx.createGain();
+    this.tubeInput.gain.value = 0; // Lampe : marge de 6 dB avant les bornes du WaveShaper.
+    this.flangerInput = this.ctx.createGain();
+    this.flangerInput.gain.value = 0;
+    this.echoInput = this.ctx.createGain();
+    this.echoInput.gain.value = 0;
+
+    // Chaque slot mélange son effet avec sa propre entrée, sans traverser les effets bypassés.
+    this.fxIn.connect(this.filterMix.dry).connect(filtered);
+    this.fxIn.connect(this.fxFilter).connect(this.filterMix.wet).connect(filtered);
+    filtered.connect(this.colorMix.dry).connect(colored);
+    filtered.connect(this.tubeInput).connect(this.fxShaper).connect(this.colorMix.wet);
+    filtered.connect(this.flangerInput).connect(this.flangerDelay).connect(this.colorMix.wet);
+    this.colorMix.wet.connect(colored);
+    colored.connect(this.dryGain);
+    colored.connect(this.echoInput).connect(this.fxDelay);
     this.fxDelay.connect(this.fxEchoDampen);
-    this.fxEchoDampen.connect(this.fxReturn); // écho (dampené) → retour wet
-    this.fxDelay.connect(this.fxDelayFeedback);
-    this.fxDelayFeedback.connect(this.fxEchoDampen); // boucle de feedback (à travers dampen)
+    this.fxEchoDampen.connect(this.fxReturn);
+    this.fxEchoDampen.connect(this.fxDelayFeedback).connect(this.fxDelay); // vraie boucle filtrée
     this.fxEchoDampen.connect(this.fxReverbSend); // send parallèle → réverb
     this.fxReverbSend.connect(this.fxReverb);
     this.fxReverb.connect(this.fxReverbGain);
     this.fxReverbGain.connect(this.fxReturn); // réverb → retour wet
     // ALC-370 : le rack s'insère AVANT la porte, qui reste la dernière étape avant l'analyseur :
-    // outGain → dryGain → deckGate ; outGain → fxIn → … → fxReturn → wetGain → deckGate → analyser.
+    // outGain → slots 01/02 → dryGain ou écho/réverb → wetGain → deckGate → analyser.
     // Aucun second lien vers l'analyseur : la porte y est déjà branchée à la construction (+6 dB
     // garanti sinon).
     this.outGain.disconnect(this.deckGate);
-    this.outGain.connect(this.dryGain);
     this.outGain.connect(this.fxIn);
     this.fxReturn.connect(this.wetGain);
     this.dryGain.connect(this.deckGate);
@@ -756,26 +854,30 @@ export class Player {
     this.ensureFxGraph();
     const t = this.ctx.currentTime;
     const s1 = fx.slot1, s2 = fx.slot2, s3 = fx.slot3;
-    const any = s1.active || s2.active || s3.active;
-    if (!any) {
-      this.wetGain.gain.setTargetAtTime(0, t, 0.03);
-      this.dryGain.gain.setTargetAtTime(1, t, 0.03);
-      return;
-    }
-    // Slot 01 — Filtre résonant
-    this.fxFilter.type = (s1.active ? s1.mode : 'LPF').toLowerCase() as BiquadFilterType;
-    this.fxFilter.frequency.setTargetAtTime(s1.active ? Math.min(16000, Math.max(40, s1.cutoff)) : 20000, t, 0.02);
+    const setMix = (dryGain: GainNode, wetGain: GainNode, mix: number) => {
+      const { dry, wet } = fxComplementaryBalance(mix);
+      dryGain.gain.setTargetAtTime(dry, t, 0.03);
+      wetGain.gain.setTargetAtTime(wet, t, 0.03);
+    };
+    // Slot 01 — marge sous Nyquist (10 % minimum), même à faible fréquence d'échantillonnage.
+    this.fxFilter.type = s1.mode === 'HPF' ? 'highpass' : s1.mode === 'BPF' ? 'bandpass' : 'lowpass';
+    this.fxFilter.frequency.setTargetAtTime(Math.min(14000, this.ctx.sampleRate * 0.45, Math.max(80, s1.cutoff)), t, 0.02);
+    setMix(this.filterMix.dry, this.filterMix.wet, s1.active ? s1.dryWet : 0);
     this.fxFilter.Q.setTargetAtTime(s1.active ? Math.min(12, Math.max(0.2, s1.resonance)) : 0.707, t, 0.02);
     // Slot 02 — Saturation (tanh lampe chaude) / Flanger (LFO sur ligne de délai courte)
-    const drive = s2.active && s2.mode === 'LAMPE CHAUDE' ? s2.drive : 0;
-    this.fxShaper.curve = this.warmCurve(drive);
+    const tubeOn = s2.active && s2.mode === 'LAMPE CHAUDE' && s2.drive > 0.001;
+    if (tubeOn) this.fxShaper.curve = this.warmCurve(s2.drive);
     const flangOn = s2.active && s2.mode === 'FLANGER';
+    this.tubeInput.gain.setTargetAtTime(tubeOn ? 0.5 : 0, t, 0.02);
+    this.flangerInput.gain.setTargetAtTime(flangOn ? 1 : 0, t, 0.02);
+    setMix(this.colorMix.dry, this.colorMix.wet, tubeOn || flangOn ? s2.dryWet : 0);
     this.flangerLfoGain?.gain.setTargetAtTime(flangOn ? 0.0014 * Math.min(1, Math.max(0, s2.modulate)) : 0, t, 0.02);
     // Slot 03 — Écho Bande Sync BPM + Réverbération + FIN D'ÉCHO (tailHold)
     // ALC-218 : plancher 110 ms (anti-slapback) — jamais de délai court qui « double » la voix.
-    this.fxDelay?.delayTime.setTargetAtTime(fxEchoDelayClipped(s3.division, bpm, s3.active), t, 0.02);
-    if (s3.active) {
-      const fb = s3.tailHold ? Math.min(0.9, Math.max(0, s3.feedback)) : s3.feedback * 0.35;
+    if (s3.active) this.fxDelay?.delayTime.setTargetAtTime(fxEchoDelayClipped(s3.division, bpm, true), t, 0.02);
+    this.echoInput.gain.setTargetAtTime(s3.active ? 1 : 0, t, 0.02);
+    if (s3.active || s3.tailHold) {
+      const fb = Math.min(0.9, Math.max(0, s3.feedback)) * (s3.tailHold ? 1 : 0.35);
       this.fxDelayFeedback?.gain.setTargetAtTime(fb, t, 0.02);
       this.fxReverbSend?.gain.setTargetAtTime(Math.min(1, Math.max(0, s3.reverbMix)), t, 0.02);
     } else {
@@ -783,12 +885,11 @@ export class Player {
       this.fxReverbSend?.gain.setTargetAtTime(0, t, 0.02);
     }
     this.fxEchoDampen?.frequency.setTargetAtTime(Math.min(12000, Math.max(200, s3.dampen)), t, 0.02);
-    // Mélange dry/wet COMPLÉMENTAIRE STRICT (ALC-218) : dryGain = 1 - mix, wetGain = mix.
-    // dry + wet === 1 → plus aucune somme parallèle non atténuée (suppression du dédoublement vocal).
-    const mix = Math.max(s1.active ? s1.dryWet : 0, s2.active ? s2.dryWet : 0, s3.active ? s3.dryWet : 0);
-    const { wet, dry } = fxComplementaryBalance(any ? mix : 0);
-    this.wetGain.gain.setTargetAtTime(wet, t, 0.03);
-    this.dryGain.gain.setTargetAtTime(dry, t, 0.03);
+    setMix(this.dryGain, this.wetGain, s3.active ? s3.dryWet : 0);
+    // En bypass avec HOLD, seule la traînée déjà engagée reste audible sur le signal direct.
+    if (!s3.active && s3.tailHold) {
+      this.wetGain.gain.setTargetAtTime(fxComplementaryBalance(s3.dryWet).wet, t, 0.03);
+    }
   }
 
   /** Courbe de saturation « lampe chaude » (tanh) — identité si drive ≈ 0. */
@@ -827,29 +928,20 @@ export class Player {
     return buf;
   }
 
-  /** ALC-213 : démarre l'enregistrement du flux traité (post-Rack FX) vers un blob audio exportable. */
+  /** ALC-213 : capture PCM du flux traité, après fader, Rack FX et porte de platine. */
   startFxRecording(): void {
-    if (this.rec || this.recDest) this.stopFxRecording();
-    this.recDest = this.ctx.createMediaStreamDestination();
-    this.analyser.connect(this.recDest);
-    this.recChunks = [];
-    this.rec = new MediaRecorder(this.recDest.stream);
-    this.rec.ondataavailable = (e) => {
-      if (e.data && e.data.size) this.recChunks.push(e.data);
-    };
-    this.rec.onstop = () => {
-      if (this.recUrl) URL.revokeObjectURL(this.recUrl);
-      this.recUrl = URL.createObjectURL(new Blob(this.recChunks, { type: 'audio/webm' }));
-    };
-    this.rec.start();
+    this.recStop?.();
+    this.recStop = this.beginStereoCapture();
   }
 
-  /** ALC-213 : arrête l'enregistrement et renvoie le blob URL (null si aucun enregistrement). */
+  /** Finalise le WAV immédiatement pour le téléchargement et le Pad Live. */
   stopFxRecording(): string | null {
-    if (this.rec && this.rec.state !== 'inactive') this.rec.stop();
-    this.recDest?.disconnect();
-    this.recDest = undefined;
-    this.rec = undefined;
+    if (!this.recStop) return this.recUrl;
+    const stop = this.recStop;
+    this.recStop = undefined;
+    const cap = stop();
+    if (this.recUrl) URL.revokeObjectURL(this.recUrl);
+    this.recUrl = cap ? URL.createObjectURL(encodeWav16Stereo(cap.samples, cap.sampleRate)) : null;
     return this.recUrl;
   }
 
@@ -858,45 +950,50 @@ export class Player {
     return this.recUrl;
   }
 
-  /** ALC-226 : démarre la capture PCM stéréo du flux Master post-crossfader (pour un WAV 16-bit). */
+  /** ALC-226 : démarre une capture PCM indépendante pour l'enregistrement mashup. */
   startWavCapture(): void {
-    this.stopWavCapture();
-    this.wavChunks = [];
-    this.wavSampleRate = this.ctx.sampleRate;
-    const proc = this.ctx.createScriptProcessor(1024, 2, 2);
-    proc.onaudioprocess = (e: AudioProcessingEvent) => {
-      this.wavChunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
-      this.wavChunks.push(new Float32Array(e.inputBuffer.getChannelData(1)));
-    };
-    // Branche la capture sur le bus Master (post crossfader/<outGain>, avant sortie).
-    this.analyser.connect(proc);
-    proc.connect(this.ctx.destination);
-    this.wavProc = proc;
+    this.wavStop?.();
+    this.wavStop = this.beginStereoCapture();
   }
 
-  /** ALC-226 : arrête la capture et renvoie l'échantillon interleaved stéréo (sinon null). */
   stopWavCapture(): { samples: Float32Array; sampleRate: number } | null {
-    if (!this.wavProc) return null;
-    try {
-      this.wavProc.disconnect();
-    } catch {
-      /* déjà déconnecté */
-    }
-    this.wavProc = null;
-    if (!this.wavChunks.length) return null;
-    const n = this.wavChunks.length / 2;
-    const len = this.wavChunks[0].length;
-    const samples = new Float32Array(n * len * 2);
-    for (let i = 0; i < n; i++) {
-      const l = this.wavChunks[i * 2];
-      const r = this.wavChunks[i * 2 + 1];
-      for (let j = 0; j < len; j++) {
-        samples[(i * len + j) * 2] = l[j];
-        samples[(i * len + j) * 2 + 1] = r[j];
+    const stop = this.wavStop;
+    this.wavStop = undefined;
+    return stop?.() ?? null;
+  }
+
+  private beginStereoCapture(): () => { samples: Float32Array; sampleRate: number } | null {
+    const chunks: Float32Array[] = [];
+    const sampleRate = this.ctx.sampleRate;
+    const proc = this.ctx.createScriptProcessor(1024, 2, 2);
+    proc.onaudioprocess = (e: AudioProcessingEvent) => {
+      const left = e.inputBuffer.getChannelData(0);
+      const right = e.inputBuffer.getChannelData(1);
+      const stereo = new Float32Array(left.length * 2);
+      for (let i = 0; i < left.length; i++) {
+        stereo[2 * i] = left[i];
+        stereo[2 * i + 1] = right[i];
       }
-    }
-    this.wavChunks = [];
-    return { samples, sampleRate: this.wavSampleRate };
+      chunks.push(stereo);
+    };
+    // Une sortie silencieuse garde le processeur actif sans doubler l'écoute du deck.
+    const silent = this.ctx.createGain();
+    silent.gain.value = 0;
+    this.analyser.connect(proc).connect(silent).connect(this.ctx.destination);
+    return () => {
+      this.analyser.disconnect(proc);
+      proc.onaudioprocess = null;
+      proc.disconnect();
+      silent.disconnect();
+      if (!chunks.length) return null;
+      const samples = new Float32Array(chunks.reduce((size, chunk) => size + chunk.length, 0));
+      let offset = 0;
+      for (const chunk of chunks) {
+        samples.set(chunk, offset);
+        offset += chunk.length;
+      }
+      return { samples, sampleRate };
+    };
   }
 
   /** REW / FFWD / reprise : déplace la position de lecture (restart stems si en cours). */
@@ -1053,6 +1150,38 @@ export class Player {
             air.connect(artifact);
             artifact.connect(presence);
             presence.connect(this.lowFilter);
+            // ALC-408 : chaîne *Auto-Match Vocal* en SORTIE du stem vocal — chaleur (lowshelf 250 Hz),
+            // brillance (peaking 3,2 kHz) et trim de niveau, TOUS neutres au repos (0 dB / ×1). Nœuds
+            // dédiés : le profil ne touche jamais `stemGains.vocals` (mute / fader du DJ intacts).
+            const matchWarmth = this.ctx.createBiquadFilter();
+            matchWarmth.type = 'lowshelf';
+            matchWarmth.frequency.value = VOCAL_MATCH.warmthHz;
+            matchWarmth.gain.value = 0;
+            const matchPresence = this.ctx.createBiquadFilter();
+            matchPresence.type = 'peaking';
+            matchPresence.frequency.value = VOCAL_MATCH.presenceHz;
+            matchPresence.Q.value = VOCAL_MATCH.presenceQ;
+            matchPresence.gain.value = 0;
+            const matchTrim = this.ctx.createGain();
+            matchTrim.gain.value = 1;
+            // ALC-414 : GARDE-FOU DE NIVEAU du bus vocal, en aval du trim Auto-Match. Le plafond du
+            // profil passe à +9.0 dB : sans limiteur, une voix déjà chaude saturerait la sortie. Seuil
+            // −2 dB / ratio 4 / attaque 5 ms / relâchement 80 ms — transparent tant que la voix reste
+            // sous le seuil, il ne se déclenche que sur les crêtes. Contexte incomplet (mock de test)
+            // → relais DIRECT, jamais d'échec de chargement de stems.
+            const matchLimiter = createVocalBusLimiter(this.ctx);
+            presence.connect(matchWarmth);
+            matchWarmth.connect(matchPresence);
+            matchPresence.connect(matchTrim);
+            if (matchLimiter) {
+              matchTrim.connect(matchLimiter);
+              matchLimiter.connect(this.lowFilter);
+            } else {
+              matchTrim.connect(this.lowFilter);
+            }
+            this.vocalLimiter = matchLimiter;
+            this.vocalMatch = { warmth: matchWarmth, presence: matchPresence, trim: matchTrim };
+            this.applyVocalMatchToNodes(); // pose l'état mémorisé (profil peut-être déjà demandé)
             this.stemVocalsBands = { nasal, air, artifact, presence };
             this.stemEq[name] = { hp, lp };
           } else {
@@ -1154,6 +1283,8 @@ export class Player {
     );
     this.stemStartCtx = when;
     this.stemStartOffset = offset;
+    this.stemStartRate = rate > 0 ? rate : 1; // ALC-471 : mémorisé pour la position
+
     this.stemNodes = [];
     // ALC-252-1 : applique les stemDesiredGains COURANTS dès la création des nœuds (setStemGain
     // immédiat : cancelScheduledValues + setValueAtTime) — mutes/volumes respectés au 1er échantillon.
@@ -1239,6 +1370,15 @@ export class Player {
 
   /** ALC-249-2 : état réel des 4 <audio> stems (muted/paused) du canal — consommé par le
    * `[AUDIO-WATCHDOG]` du store au franchissement d'ENTRÉE VOIX. */
+  /**
+   * ALC-452 : l'ÉCHANTILLON décodé d'un stem, pour un rendu HORS-LIGNE (export du mashup). Lecture seule :
+   * on ne touche ni au graphe audio, ni à l'état de lecture. Rend `null` quand le stem n'est pas décodé —
+   * l'appelant doit alors le DIRE, jamais rendre un silence à la place d'un stem.
+   */
+  stemBuffer(name: StemName): AudioBuffer | null {
+    return this.stemBuffers[name] ?? null;
+  }
+
   getStemMediaState(): Record<StemName, { muted: boolean | null; paused: boolean | null }> {
     const out = {} as Record<StemName, { muted: boolean | null; paused: boolean | null }>;
     for (const n of STEM_NAMES) {
@@ -1306,6 +1446,59 @@ export class Player {
   /** Le filtre *Vocal Pocket* existe-t-il dans la chaîne (stem `other` chargé) ? */
   hasVocalPocket(): boolean {
     return this.vocalPocket != null;
+  }
+
+  /**
+   * ALC-408 — *Auto-Match Vocal* : pose le profil d'adaptation (niveau + brillance + chaleur) sur le
+   * stem `vocals` de CETTE platine. Trois nœuds DÉDIÉS (jamais `stemGains.vocals`) : le mute et le
+   * fader du DJ restent maîtres. Rampe `setTargetAtTime(…, 0.08)` — aucun clic. Idempotent : un profil
+   * inchangé ne reprogramme rien (la boucle 60 fps peut appeler la méthode à chaque trame).
+   */
+  setVocalMatch(profile: VocalMatchProfile | null | undefined) {
+    const wanted = profile ?? VOCAL_MATCH_NEUTRAL;
+    const target: VocalMatchProfile = {
+      gainTrimDb: Number.isFinite(wanted.gainTrimDb) ? wanted.gainTrimDb : 0,
+      presenceShelfDb: Number.isFinite(wanted.presenceShelfDb) ? wanted.presenceShelfDb : 0,
+      warmthDb: Number.isFinite(wanted.warmthDb) ? wanted.warmthDb : 0,
+    };
+    const key = `${target.gainTrimDb}:${target.presenceShelfDb}:${target.warmthDb}`;
+    if (key === this._vocalMatchKey) return; // idempotent
+    this._vocalMatchKey = key;
+    this._vocalMatchDb = target;
+    this.applyVocalMatchToNodes();
+  }
+
+  /** ALC-408 : pose l'état mémorisé sur les nœuds (sans test d'idempotence). */
+  private applyVocalMatchToNodes() {
+    const nodes = this.vocalMatch;
+    if (!nodes) return; // stem `vocals` non chargé : l'état reste mémorisé, rien à poser
+    const t = this.ctx.currentTime;
+    const ramp = (p: AudioParam, v: number) => {
+      try {
+        p.cancelScheduledValues(t);
+        p.setTargetAtTime(v, t, VOCAL_MATCH.rampSeconds);
+      } catch {
+        p.value = v;
+      }
+    };
+    ramp(nodes.warmth.gain, this._vocalMatchDb.warmthDb);
+    ramp(nodes.presence.gain, this._vocalMatchDb.presenceShelfDb);
+    ramp(nodes.trim.gain, Math.pow(10, this._vocalMatchDb.gainTrimDb / 20));
+  }
+
+  /** ALC-408 : retrait du profil — retour EXACT au neutre (`0 dB` partout, gain ×1), rampes douces. */
+  resetVocalMatch() {
+    this.setVocalMatch(VOCAL_MATCH_NEUTRAL);
+  }
+
+  /** ALC-408 : la chaîne *Auto-Match Vocal* existe-t-elle (stem `vocals` chargé) ? */
+  hasVocalMatch(): boolean {
+    return this.vocalMatch != null;
+  }
+
+  /** ALC-408 : profil actuellement appliqué — lecture seule (télémétrie, tests). */
+  vocalMatchProfile(): VocalMatchProfile {
+    return { ...this._vocalMatchDb };
   }
 
   /**
@@ -1716,9 +1909,16 @@ export class Player {
     const f = this.ensureArrangementFilter();
     const t = this.ctx.currentTime;
     const beatSec = 60 / (Number.isFinite(bpm) && bpm > 0 ? bpm : 120);
-    const beats = Number.isFinite(rampBeats) ? Math.max(0, Math.min(16, rampBeats)) : 4;
+    // ALC-421 : la cible est BORNÉE avant d'être comparée, et une cible IDENTIQUE à celle déjà en vol
+    // n'est pas réécrite. Le filtre était réarmé à chaque repère : une rampe de 16 temps relancée à
+    // chaque bascule repartait de la fréquence courante et n'atteignait jamais sa cible — c'est ce qui
+    // modulait l'instrumental (les « ruptures de Deck A » autour de M35).
+    const next = normalizeArrangementFilter(kind, freqHz, rampBeats);
+    if (!arrangementFilterChanged(this.arrFilterState, next)) return;
+    this.arrFilterState = next;
+    const beats = next.rampBeats;
     const rampSec = beats * beatSec;
-    const target = Number.isFinite(freqHz) ? Math.max(80, Math.min(16000, freqHz)) : 1000;
+    const target = next.freqHz;
     f.frequency.cancelScheduledValues(t);
     if (kind === 'none') {
       // Bypass neutre : `allpass` ne modifie pas l'amplitude — aucun creux résiduel.
@@ -1733,6 +1933,19 @@ export class Player {
     f.Q.setValueAtTime(0.707, t);
     if (rampSec > 0) f.frequency.exponentialRampToValueAtTime(target, t + rampSec);
     else f.frequency.setValueAtTime(target, t);
+  }
+
+  /** ALC-421 : cible de filtre d'arrangement DÉJÀ en vol (lecture seule, pour la trace et les tests). */
+  arrangementFilterState(): { kind: 'none' | 'hpf' | 'lpf'; freqHz: number; rampBeats: number } | null {
+    return this.arrFilterState;
+  }
+
+  /** ALC-421 : dosages dry/wet du rack FX (lecture seule — le diagnostic de routage vocal les cite). */
+  fxBusGains(): { dry: number | null; wet: number | null } {
+    return {
+      dry: this.dryGain ? this.dryGain.gain.value : null,
+      wet: this.wetGain ? this.wetGain.gain.value : null,
+    };
   }
 
   /** Crée/câble (une seule fois) le filtre d'arrangement dans la chaîne partagée `lowFilter → midFilter`. */
@@ -1794,6 +2007,11 @@ export class Player {
     }
     this.stemEq = {};
     this.stemVocalsBands = null; // ALC-329 : bandes de renfort vocal libérées avec les buffers
+    // ALC-408 : la chaîne *Auto-Match Vocal* suit les buffers — profil remis au neutre au rechargement.
+    this.vocalMatch = null;
+    this.vocalLimiter = null;
+    this._vocalMatchKey = null;
+    this._vocalMatchDb = { ...VOCAL_MATCH_NEUTRAL };
     // ALC-322-2 : coupe aussi les passe-haut de complément (aucune connexion morte au rechargement).
     for (const f of Object.values(this.stemComplementHp)) {
       try {
@@ -1843,6 +2061,15 @@ export class Player {
   /** ALC-178 : valeur RÉELLE (AudioParam.value) du GainNode d'un stem — diagnostic + preuves. */
   stemGainValue(name: StemName): number | null {
     return this.stemGains[name]?.gain.value ?? null;
+  }
+
+  /**
+   * ALC-408 : enveloppe d'amplitude (512 bins, 0..1) d'un stem chargé — `null` s'il ne l'est pas.
+   * Sert au calcul PURE du profil *Auto-Match Vocal* (`computeVocalMatchProfile`) sans exposer la
+   * moindre donnée mutable de la platine.
+   */
+  stemEnvelope(name: StemName): Float32Array | null {
+    return this.stemEnvelopes[name] ?? null;
   }
 
   /**
@@ -1966,6 +2193,7 @@ export class Player {
     // résiduelle du dernier morceau), cohérent avec elapsedSeconds = 0 posé par setTransport.
     this.stemStartOffset = 0;
     this.stemStartCtx = 0;
+    this.stemStartRate = 1;
   }
 
   /**

@@ -172,6 +172,10 @@ pub struct ArrangementScore {
     #[serde(default)]
     pub is_template: bool,
     pub created_at: String,
+    /// ALC-405 : note libre du DJ (ce qui a marché, ce qui a raté). Alimente les contre-exemples du
+    /// Chef d'Orchestre quand la note est basse (`rating <= 2`).
+    #[serde(default)]
+    pub dj_note: Option<String>,
 }
 
 /// Entrée d'enregistrement d'une partition (identifiant généré si vide).
@@ -196,6 +200,9 @@ pub struct ArrangementScoreInput {
     pub rating: u8,
     #[serde(default)]
     pub is_template: bool,
+    /// ALC-405 : note libre du DJ, optionnelle et rétrocompatible (`Option<String>`).
+    #[serde(default)]
+    pub dj_note: Option<String>,
 }
 
 fn default_rating() -> u8 {
@@ -278,8 +285,14 @@ const SCHEMA_ARRANGEMENT_SCORES: &str = "CREATE TABLE IF NOT EXISTS arrangement_
     score_json  TEXT NOT NULL,
     rating      INTEGER NOT NULL DEFAULT 5,
     is_template INTEGER NOT NULL DEFAULT 0,
-    created_at  TEXT NOT NULL
+    created_at  TEXT NOT NULL,
+    dj_note     TEXT
 )";
+
+/// ALC-405 : colonnes de `arrangement_scores` lues dans le même ordre par `score_from_row`, la
+/// sélection unitaire et la liste (la `dj_note` du DJ ferme la ligne, index 12).
+const SCORE_COLUMNS: &str =
+    "id, title, track_a_id, track_b_id, specialty, master_bpm, camelot_a, camelot_b, score_json, rating, is_template, created_at, dj_note";
 
 /// Règles métier & partitions d'amorçage embarquées (ALC-271) : sources canoniques des règles
 /// (avec `revision` & `prompt_directive`) et des 6 partitions de référence `MashupArrangementScore`.
@@ -301,9 +314,64 @@ struct ResourceRule {
 
 /// Une partition d'amorçage du fichier `bootstrap_scores.json`.
 #[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct ResourceBootstrap {
     specialty: String,
     score: serde_json::Value,
+    #[serde(default)]
+    deck_a: Option<ResourceDeck>,
+}
+
+/// Platine d'une entrée d'amorçage (`deckA` / `deckB`) : sert au classement des exemples.
+#[derive(Debug, serde::Deserialize, Default, Clone)]
+struct ResourceDeck {
+    #[serde(default)]
+    camelot: Option<String>,
+    #[serde(default)]
+    bpm: Option<f64>,
+}
+
+/// ALC-405 : partition d'amorçage exposée au Chef d'Orchestre pour compléter son few-shot.
+#[derive(Debug, Clone)]
+pub(crate) struct BootstrapExample {
+    pub specialty: String,
+    /// Clé Camelot du socle A (`*A` / `*B`) — sert au critère « même mode » du classement.
+    pub bed_camelot: Option<String>,
+    /// Tempo maître (BPM du socle A, sinon `masterBpm` de la partition).
+    pub master_bpm: f64,
+    pub title: String,
+    /// JSON compact de la partition (`MashupArrangementScore`) prêt à injecter.
+    pub score_json: String,
+}
+
+/// ALC-405 : lit les partitions d'amorçage embarquées (`bootstrap_scores.json`, `include_str!`) et
+/// les expose au few-shot du Chef d'Orchestre. Jamais d'erreur : une ressource illisible rend une
+/// liste vide (repli déterministe conservé).
+pub(crate) fn bootstrap_examples() -> Vec<BootstrapExample> {
+    serde_json::from_str::<Vec<ResourceBootstrap>>(BOOTSTRAP_SCORES_RESOURCE)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|entry| {
+            let deck_a = entry.deck_a.clone().unwrap_or_default();
+            let master_bpm = deck_a
+                .bpm
+                .or_else(|| entry.score.get("masterBpm").and_then(|v| v.as_f64()))
+                .unwrap_or(0.0);
+            let title = entry
+                .score
+                .get("title")
+                .and_then(|t| t.as_str())
+                .unwrap_or("partition d'amorçage")
+                .to_string();
+            BootstrapExample {
+                specialty: entry.specialty,
+                bed_camelot: deck_a.camelot,
+                master_bpm,
+                title,
+                score_json: entry.score.to_string(),
+            }
+        })
+        .collect()
 }
 
 /// Colonnes de `tracks` lues dans le même ordre par `list_tracks` et l'`upsert`.
@@ -437,6 +505,8 @@ pub fn apply_chef_ai_schema(conn: &Connection) -> Result<(), Error> {
         .map_err(|e| Error::Library(format!("Création du schéma IA Chef d'Orchestre : {e}")))?;
     // Migrations idempotentes (colonnes ajoutées par les évolutions futures, ignorées si présentes).
     let _ = conn.execute_batch("ALTER TABLE arrangement_scores ADD COLUMN is_template INTEGER NOT NULL DEFAULT 0");
+    // ALC-405 : note libre du DJ (contre-exemples d'apprentissage). Idempotent : ignoré si présente.
+    let _ = conn.execute_batch("ALTER TABLE arrangement_scores ADD COLUMN dj_note TEXT");
     let _ = conn.execute_batch("ALTER TABLE mashup_rules ADD COLUMN revision INTEGER NOT NULL DEFAULT 1");
     let _ = conn.execute_batch("ALTER TABLE mashup_rules ADD COLUMN is_user_customized INTEGER NOT NULL DEFAULT 0");
     // Migration versionnée des règles canoniques (ALC-271) : insère les manquantes et monte la
@@ -1150,6 +1220,8 @@ fn score_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ArrangementScore>
         rating: row.get::<_, i64>(9).map(|r| r.clamp(0, 10) as u8).unwrap_or(5),
         is_template: row.get::<_, i64>(10).map(|v| v != 0).unwrap_or(false),
         created_at: row.get(11)?,
+        // ALC-405 : `dj_note` absente (base antérieure ou note jamais saisie) → `None`.
+        dj_note: row.get::<_, Option<String>>(12).unwrap_or(None),
     })
 }
 
@@ -1234,8 +1306,8 @@ fn save_score_conn(conn: &Connection, input: &ArrangementScoreInput) -> Result<A
     let now = now_iso();
     let rating = input.rating.clamp(0, 10);
     conn.execute(
-        "INSERT INTO arrangement_scores (id, title, track_a_id, track_b_id, specialty, master_bpm, camelot_a, camelot_b, score_json, rating, is_template, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+        "INSERT INTO arrangement_scores (id, title, track_a_id, track_b_id, specialty, master_bpm, camelot_a, camelot_b, score_json, rating, is_template, created_at, dj_note)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
          ON CONFLICT(id) DO UPDATE SET
              title = excluded.title,
              track_a_id = excluded.track_a_id,
@@ -1247,7 +1319,8 @@ fn save_score_conn(conn: &Connection, input: &ArrangementScoreInput) -> Result<A
              score_json = excluded.score_json,
              rating = excluded.rating,
              is_template = excluded.is_template,
-             created_at = excluded.created_at",
+             created_at = excluded.created_at,
+             dj_note = excluded.dj_note",
         params![
             id,
             input.title.trim(),
@@ -1260,20 +1333,27 @@ fn save_score_conn(conn: &Connection, input: &ArrangementScoreInput) -> Result<A
             input.score_json,
             rating,
             if input.is_template { 1 } else { 0 },
-            now
+            now,
+            normalize_dj_note(input.dj_note.clone())
         ],
     )
     .map_err(conn_err)?;
     conn.query_row(
-        "SELECT id, title, track_a_id, track_b_id, specialty, master_bpm, camelot_a, camelot_b, score_json, rating, is_template, created_at FROM arrangement_scores WHERE id = ?1",
+        &format!("SELECT {SCORE_COLUMNS} FROM arrangement_scores WHERE id = ?1"),
         params![id],
         score_from_row,
     )
     .map_err(conn_err)
 }
 
+/// ALC-405 : normalise une note de DJ — espaces rognés, chaîne vide (ou blanche) ramenée à `None`
+/// pour que « pas de note » et « note vide » soient indiscernables en base.
+fn normalize_dj_note(note: Option<String>) -> Option<String> {
+    note.map(|n| n.trim().to_string()).filter(|n| !n.is_empty())
+}
+
 fn list_scores_conn(conn: &Connection, a: Option<&str>, b: Option<&str>) -> Result<Vec<ArrangementScore>, Error> {
-    let mut sql = "SELECT id, title, track_a_id, track_b_id, specialty, master_bpm, camelot_a, camelot_b, score_json, rating, is_template, created_at FROM arrangement_scores WHERE 1=1".to_string();
+    let mut sql = format!("SELECT {SCORE_COLUMNS} FROM arrangement_scores WHERE 1=1");
     let mut params: Vec<rusqlite::types::Value> = Vec::new();
     if let Some(a) = a {
         if !a.is_empty() {
@@ -1318,6 +1398,44 @@ pub(crate) fn find_similar_score_conn(
     with_dist.sort_by(|x, y| x.0.partial_cmp(&y.0).unwrap_or(std::cmp::Ordering::Equal));
     with_dist.truncate(if limit == 0 { 2 } else { limit });
     Ok(with_dist.into_iter().map(|(_, s)| s).collect())
+}
+
+/// ALC-405 : contre-exemples annotés — jusqu'à `limit` partitions notées `rating <= 2` portant une
+/// `dj_note` non vide, rendues en `(titre, note, rating)`. **Priorité à la même `specialty`**, puis
+/// aux plus récentes (`created_at` décroissant). Ne panique jamais : `limit` est borné à 1 au minimum.
+pub(crate) fn find_negative_notes_conn(
+    conn: &Connection,
+    specialty: &str,
+    limit: usize,
+) -> Result<Vec<(String, String, i64)>, Error> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT title, dj_note, rating FROM arrangement_scores \
+             WHERE rating <= 2 AND dj_note IS NOT NULL AND TRIM(dj_note) <> '' \
+             ORDER BY (specialty = ?1) DESC, created_at DESC, id DESC LIMIT ?2",
+        )
+        .map_err(conn_err)?;
+    let rows = stmt
+        .query_map(params![specialty, limit.max(1) as i64], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+            ))
+        })
+        .map_err(conn_err)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(conn_err)
+}
+
+/// ALC-405 : commande IPC — anti-exemples annotés d'une spécialité (voir [`find_negative_notes_conn`]).
+#[tauri::command]
+pub fn find_negative_arrangement_notes(
+    state: State<'_, LibraryState>,
+    specialty: String,
+    limit: u32,
+) -> Result<Vec<(String, String, i64)>, Error> {
+    let conn = state.0.lock().map_err(lock_err)?;
+    find_negative_notes_conn(&conn, &specialty, limit as usize)
 }
 
 /// Exporte les partitions notées `rating >= 4` au format `.jsonl` d'entraînement LoRA
@@ -1848,11 +1966,12 @@ mod tests {
         let conn = open_memory_db();
         // 14 règles métier pré-peuplées (dérivées de .clinerules/04-16 + archétypes ALC-283..289 + ALC-341).
         let rules = list_rules_conn(&conn).unwrap();
-        assert_eq!(rules.len(), 14);
+        assert_eq!(rules.len(), 26);
         assert!(rules.iter().any(|r| r.specialty == "ost-vocal"));
         assert!(rules.iter().any(|r| r.specialty == "pop-rock"));
         assert!(rules.iter().any(|r| r.specialty == "genre-flip"));
         assert!(rules.iter().any(|r| r.specialty == "genre-flip-rock-hiphop"));
+        assert!(rules.iter().any(|r| r.specialty == "vocal-cameo-midtempo"));
         assert!(rules.iter().any(|r| r.specialty == "funk80s-electro-house"));
         assert!(rules.iter().any(|r| r.specialty == "freestyle80s-progressive-house"));
         assert!(rules.iter().any(|r| r.specialty == "indiepop-nudisco-retime"));
@@ -1873,6 +1992,7 @@ mod tests {
             score_json: r#"{"version":"1.0","title":"x","timeline":[{"bar":1,"deckA":["drums"],"deckB":["vocals"]}]}"#.into(),
             rating: 5,
             is_template: false,
+            dj_note: None,
         };
         save_score_conn(&conn, &a).unwrap();
         let b = ArrangementScoreInput {
@@ -1887,16 +2007,17 @@ mod tests {
             score_json: r#"{"version":"1.0","title":"y","timeline":[]}"#.into(),
             rating: 2,
             is_template: false,
+            dj_note: None,
         };
         save_score_conn(&conn, &b).unwrap();
 
         // Seule la partition rating >= 4 est exportée (JSONL instruction-tuning).
         let dest = std::env::temp_dir().join(format!("alchemix_jsonl_{}.jsonl", std::process::id()));
         let n = export_training_jsonl_conn(&conn, &dest).unwrap();
-        // 1 partition utilisateur (rating 5) + 16 partitions d'amorçage (bootstrap_scores.json).
-        assert_eq!(n, 17, "1 ligne utilisateur + 16 lignes d'amorçage");
+        // 1 partition utilisateur (rating 5) + 28 partitions d'amorçage (bootstrap_scores.json).
+        assert_eq!(n, 29, "1 ligne utilisateur + 28 lignes d'amorçage");
         let text = std::fs::read_to_string(&dest).unwrap();
-        assert_eq!(text.lines().count(), 17);
+        assert_eq!(text.lines().count(), 29);
         let line: serde_json::Value = serde_json::from_str(text.lines().next().unwrap().trim()).unwrap();
         assert_eq!(line["messages"][0]["role"].as_str().unwrap(), "system");
         assert_eq!(line["messages"][1]["role"].as_str().unwrap(), "user");
@@ -1915,7 +2036,7 @@ mod tests {
         let conn = open_memory_db();
         // 4 règles canoniques à revision 1 (pré-peuplées par apply_chef_ai_schema).
         let base = list_rules_conn(&conn).unwrap();
-        assert_eq!(base.len(), 14); // 4 canoniques + genre-flip + 8 archétypes genre (…, movie-duet) + indiepop-nudisco-retime (ALC-341 : vocal-dialogue-call-response)
+        assert_eq!(base.len(), 26); // 4 canoniques + genre-flip + 8 archétypes genre (…, movie-duet) + indiepop-nudisco-retime (ALC-341) + vocal-cameo-midtempo (ALC-393) + ambient-downtempo-dub-breaks (ALC-394) + jazzfunk-brass-pop-groove (ALC-395) + postpunk-motorik-house-vocal (ALC-396) + cinematic-ballad-anthem-drop (ALC-397) + bigroom-trance-breakdown-theme-swap (ALC-398) + bilingual-duet-alternating-synthpop (ALC-399) + deep-progressive-hypnotic-layering (ALC-400) + sophistipop-synthpop80s-radio-groove (ALC-401) + breakbeat-french-funk-soul-groove (ALC-402) + softrock80s-wallofsound-finale-handover (ALC-403) + funkpop80s-hiphop90s-hook-duet (ALC-404)
         assert!(base.iter().all(|r| r.revision >= 1 && !r.is_user_customized));
 
         // (1) Règle personnalisée : jamais ré-écrasée par la migration, même en révision périmée.
@@ -1961,16 +2082,103 @@ mod tests {
         assert_eq!(p.revision, 2, "montée de révision appliquée (0 → revision ressource = 2)");
         assert!(!p.is_user_customized);
 
-        // (3) Export `.jsonl` d'amorçage : sans partition utilisateur, 16 lignes Bootstrap.
+        // (3) Export `.jsonl` d'amorçage : sans partition utilisateur, 28 lignes Bootstrap.
         let dest = std::env::temp_dir().join(format!("alchemix_boot_{}.jsonl", std::process::id()));
         let n = export_training_jsonl_conn(&conn, &dest).unwrap();
-        assert_eq!(n, 16, "16 partitions d'amorçage embarquées");
+        assert_eq!(n, 28, "28 partitions d'amorçage embarquées");
         let text = std::fs::read_to_string(&dest).unwrap();
-        assert_eq!(text.lines().count(), 16);
+        assert_eq!(text.lines().count(), 28);
         let last: serde_json::Value = serde_json::from_str(text.lines().last().unwrap().trim()).unwrap();
         assert_eq!(last["messages"][2]["role"].as_str().unwrap(), "assistant");
         assert!(last["messages"][2]["content"].as_str().unwrap().contains("timeline"));
         let _ = std::fs::remove_file(&dest);
+    }
+
+    /// ALC-405 : la note du DJ fait l'aller-retour en base, une note vide devient `None`, et la
+    /// requête d'anti-exemples priorise la même `specialty` puis les plus récentes.
+    #[test]
+    fn alc405_dj_note_roundtrip_and_negative_notes_priority() {
+        let conn = open_memory_db();
+        // Identifiants explicites : `gen_id` est horodaté à la milliseconde, deux écritures du même
+        // millième partageraient le même id (ON CONFLICT → écrasement) — hors sujet du test.
+        let base =
+            |id: &str, title: &str, specialty: &str, rating: u8, note: Option<&str>| ArrangementScoreInput {
+            id: Some(id.into()),
+            title: title.into(),
+            specialty: specialty.into(),
+            master_bpm: 118.0,
+            score_json: r#"{"version":"1.0","timeline":[]}"#.into(),
+            rating,
+            dj_note: note.map(|n| n.to_string()),
+            ..Default::default()
+        };
+        // Réussite notée (jamais un contre-exemple, même avec une note).
+        let ok = save_score_conn(&conn, &base("scr-ok", "Reussite", "ost-vocal", 5, Some("intro parfaite"))).unwrap();
+        assert_eq!(ok.dj_note.as_deref(), Some("intro parfaite"));
+        // Note blanche → `None` (pas de note vide stockée).
+        let blank = save_score_conn(&conn, &base("scr-blank", "Note blanche", "ost-vocal", 4, Some("   "))).unwrap();
+        assert_eq!(blank.dj_note, None, "une note blanche est normalisée en None");
+        // Contre-exemple de la MÊME spécialité, note basse (rating 1).
+        save_score_conn(&conn, &base("scr-n1", "Rate meme specialite", "ost-vocal", 1, Some("flow syncope noye")))
+            .unwrap();
+        // Contre-exemple d'une AUTRE spécialité, rating 2 (doit passer APRÈS la même spécialité).
+        save_score_conn(&conn, &base("scr-n2", "Rate autre specialite", "pop-rock", 2, Some("basse trop forte")))
+            .unwrap();
+        // Rating 3 : jamais un contre-exemple.
+        save_score_conn(&conn, &base("scr-n3", "Mitige", "ost-vocal", 3, Some("moyen"))).unwrap();
+
+        let neg = find_negative_notes_conn(&conn, "ost-vocal", 2).unwrap();
+        assert_eq!(neg.len(), 2);
+        assert_eq!(neg[0].0, "Rate meme specialite", "priorite a la meme specialite");
+        assert_eq!(neg[0].1, "flow syncope noye");
+        assert_eq!(neg[0].2, 1);
+        assert_eq!(neg[1].0, "Rate autre specialite", "sinon les plus recentes");
+        // `limit` borné : une demande de 0 rend au moins une entrée, sans panique.
+        assert_eq!(find_negative_notes_conn(&conn, "ost-vocal", 0).unwrap().len(), 1);
+        // Spécialité sans contre-exemple : repli sur les notes les plus récentes des autres
+        // spécialités (jamais d'erreur, jamais de liste vide tant qu'il existe une note basse).
+        let fallback = find_negative_notes_conn(&conn, "specialite-inconnue", 2).unwrap();
+        assert_eq!(fallback.len(), 2);
+        assert_eq!(fallback[0].0, "Rate autre specialite", "les plus recentes en repli");
+        // Base sans aucune note basse : liste vide, sans erreur.
+        let vide = open_memory_db();
+        assert!(find_negative_notes_conn(&vide, "ost-vocal", 2).unwrap().is_empty());
+    }
+
+    /// ALC-405 : la migration idempotente ajoute `dj_note` à une base ANTÉRIEURE (sans la colonne).
+    #[test]
+    fn alc405_migration_adds_dj_note_column_to_legacy_db() {
+        let conn = Connection::open_in_memory().unwrap();
+        // Table « ancienne » : schéma d'origine, sans `is_template` ni `dj_note`.
+        conn.execute_batch(
+            "CREATE TABLE arrangement_scores (\
+                 id TEXT PRIMARY KEY, title TEXT NOT NULL, track_a_id TEXT, track_b_id TEXT,\
+                 specialty TEXT NOT NULL, master_bpm REAL NOT NULL, camelot_a TEXT, camelot_b TEXT,\
+                 score_json TEXT NOT NULL, rating INTEGER NOT NULL DEFAULT 5, created_at TEXT NOT NULL)",
+        )
+        .unwrap();
+        apply_chef_ai_schema(&conn).unwrap();
+        // L'écriture d'une note passe : la colonne existe désormais.
+        let saved = save_score_conn(
+            &conn,
+            &ArrangementScoreInput {
+                id: Some("scr-legacy".into()),
+                title: "Base ancienne".into(),
+                specialty: "ost-vocal".into(),
+                master_bpm: 120.0,
+                score_json: "{}".into(),
+                rating: 2,
+                dj_note: Some("cuivres bouchés".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(saved.dj_note.as_deref(), Some("cuivres bouchés"));
+        // Deuxième application (idempotence) : aucune erreur, la note est toujours là.
+        apply_chef_ai_schema(&conn).unwrap();
+        let neg = find_negative_notes_conn(&conn, "ost-vocal", 2).unwrap();
+        assert_eq!(neg.len(), 1);
+        assert_eq!(neg[0].1, "cuivres bouchés");
     }
 
     #[test]

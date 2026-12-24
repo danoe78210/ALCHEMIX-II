@@ -61,8 +61,21 @@ test('ALC-371 §1 — le rouleau DESSINE la courbe dans la perforation, sans rAF
   assert.ok(ROLL.includes('d.waveformPeaks ?? []'), 'repli mono / Vocal Only : enveloppe globale de la platine');
   assert.ok(ROLL.includes("d.stemsStatus === 'ready'"), 'les stems ne sont lus que si la séparation est prête');
   // ALC-373 : une seule loi d'échantillonnage — `sampleBlockWaveform` applique bar→sourceSec→bin.
-  assert.ok(ROLL.includes('sampleBlockWaveform({') && ROLL.includes('nativeDurationSeconds: data.duration'), 'alignement temporel par la loi pure');
-  assert.ok(ROLL.includes('const widthPx = (seg.bars / axis) * paperW'), 'points proportionnels à la largeur du bloc');
+  // ALC-428 : la vue ne recompose plus la fenêtre — elle lit un RELEVÉ (horloge de la platine,
+  // décalage de source, résolution) et l'échantillonne par la loi. La formule bar→sourceSec→bin reste
+  // dans `rollWaveform`, appelée une seule fois, pour toutes les couches.
+  const PHASE_SRC = src('utils/arrangementPhase.ts');
+  assert.ok(
+    ROLL.includes('scoreWaveReadout(') && ROLL.includes('sampleReadoutWindow('),
+    'alignement temporel par la loi pure'
+  );
+  assert.ok(
+    PHASE_SRC.includes('sampleBlockWaveform({') && PHASE_SRC.includes('nativeDurationSeconds: readout.nativeDurationSeconds'),
+    'la loi d’échantillonnage est appelée au même endroit pour toutes les couches'
+  );
+  assert.ok(!/sampleBlockWaveform\(\{/.test(ROLL), 'aucune fenêtre recomposée dans la vue');
+  // ALC-428 : la largeur du bloc entre dans le RELEVÉ, qui en déduit la résolution par la loi unique.
+  assert.ok(ROLL.includes('widthPx: (seg.bars / axis) * paperW'), 'points proportionnels à la largeur du bloc');
   // Aucune boucle d'animation ajoutée : la courbe suit l'état, pas le temps.
   assert.ok(!/setInterval|requestAnimationFrame/.test(ROLL.slice(ROLL.indexOf('function segWave'), ROLL.indexOf('function scrubRatio'))), 'aucun timer dans le tracé des courbes');
   // Clip aux bords arrondis : la fente porte déjà `overflow: hidden` + `border-radius: 15px`.
@@ -82,8 +95,8 @@ test('ALC-371 §2 — ancre M1 bornée à 8 s : plus de départ à 01:19', async
 
 test('ALC-371 §3 — « +0,0 dB » ne peut plus être rogné', () => {
   assert.ok(ROLL.includes('.vz-reg-db { flex: 0 0 auto; min-width: 3.7em;'), 'largeur réservée à la valeur');
-  assert.ok(ROLL.includes('.vz-reg-gain { flex: 1 1 0%; min-width: 0; width: 0;'), 'le curseur cède sa largeur intrinsèque');
-  assert.ok(ROLL.includes('--orgue-head-w: 8rem;'), 'colonne élargie en conséquence');
+  assert.ok(ROLL.includes('.vz-reg-gain { flex: 1 1 0%; min-width: 44px; width: 44px;'), 'le curseur garde une cible visible');
+  assert.ok(ROLL.includes('--orgue-head-w: 9.5rem;'), 'colonne élargie à 152 px pour porter des cibles de 24 px');
   assert.ok(ROLL.includes('{stemGainDbText(consoleState.stemGainDb(row.deck, row.stem))}'), 'la valeur affichée reste « +0,0 dB » (helper de la loi)');
 });
 
@@ -273,8 +286,12 @@ test('ALC-373 §3 — continuité aux frontières : aucun saut d’échelle à M
   const params = { anchorSec: 0, masterBpm: 120, effectivePlaybackRate: 1, nativeDurationSeconds: 250, envelope: env };
   const a = sampleBlockWaveform({ ...params, startBar: 1, endBar: 9, sampleCount: 48 });
   const b = sampleBlockWaveform({ ...params, startBar: 9, endBar: 17, sampleCount: 48 });
-  assert.ok(a.every((v) => Math.abs(v - 1) < 1e-6), 'bloc fort reste à l’échelle globale (1)');
-  assert.ok(b.every((v) => Math.abs(v - 0.2) < 1e-6), 'bloc faible reste à 0,2 — aucune remise à 1 par bloc');
+  // ALC-392 : l'interpolation linéaire adoucit la frontière — le bloc fort n'est plus « exactement 1
+  // partout », mais il RESTE à l'échelle globale (aucune remise à 1 par bloc, aucun saut d'échelle).
+  assert.ok(a.filter((v) => Math.abs(v - 1) < 1e-6).length >= Math.ceil(a.length * 0.8), 'bloc fort à l’échelle globale (1) sur l’essentiel du bloc');
+  assert.ok(a.every((v) => v <= 1 + 1e-6), 'aucune valeur au-dessus de 1');
+  assert.ok(b.filter((v) => Math.abs(v - 0.2) < 1e-6).length >= Math.ceil(b.length * 0.8), 'bloc faible à 0,2 — aucune remise à 1 par bloc');
+  assert.ok(Math.max(...b) < Math.min(...a) + 1e-9, 'aucun saut d’échelle entre les deux blocs');
   assert.ok(b.every((v) => v < a[0]), 'la frontière M9 est franche : pas de marche d’escalier artificielle');
 });
 
@@ -364,10 +381,15 @@ test('ALC-375 — BLOQUANT : un registre coupé ne dessine ni pavé ni courbe', 
   // La courbe n'est plus affichée sur un registre coupé par le repère ou muet : la condition de rendu
   // porte `cutByScore` ET l'état de piste. Sans elle, la piste montrait un fantôme gris (grayscale
   // d'une piste mute) qui se lisait « il y a du contenu ici » alors que `deckGate` est fermé.
-  assert.ok(ROLL.includes("&& !cutByScore && laneState !== 'muted' && !seg.breath"), 'courbe conditionnée à l’état réel de la piste');
-  assert.ok(ROLL.includes("{cutByScore ? ' cut' : ''}"), 'classe `cut` posée sur la perforation');
-  assert.ok(/\.vz-perf\.cut \{\s*background: transparent;/.test(ROLL), 'un registre coupé n’a plus de remplissage');
-  assert.ok(ROLL.includes('.vz-perf.cut .vz-perf-wave { display: none; }'), 'aucune courbe sur un registre coupé');
+  // ALC-390 : la condition porte désormais l'état DU BLOC (`seg.active`) et l'état de piste — plus
+  // `cutByScore`, qui décrivait le bloc courant et effaçait la voix sur des mesures où elle chante.
+  assert.ok(ROLL.includes("{#if wave.d && seg.active && laneState !== 'muted' && !seg.breath}"), 'courbe conditionnée à l’état réel du BLOC et de la piste');
+  assert.ok(!ROLL.includes("!cutByScore"), 'la courbe ne dépend plus de l’état du registre au bloc courant');
+  assert.ok(!ROLL.includes("{cutByScore ? ' cut' : ''}"), 'la classe `cut` ne se pose plus sur chaque perforation');
+  assert.ok(ROLL.includes('data-cut={cutByScore'), 'la marque `cut` reste disponible sur la COLONNE du registre');
+  // ALC-390 : le cadre rouge et l'absence de remplissage restent, mais SUR LE BLOC MUET seulement.
+  assert.ok(/\.vz-perf\.a\.off\.cut,\s*\.vz-perf\.b\.off\.cut\s*\{\s*background: transparent;/.test(ROLL), 'un bloc muet n’a plus de remplissage');
+  assert.ok(!/\.vz-perf\.cut \.vz-perf-wave\s*\{\s*display: none; \}/.test(ROLL), 'la courbe d’un bloc écrit n’est plus effacée par la marque de coupure');
   assert.ok(ROLL.includes('rgba(181, 72, 58, 0.42)'), 'filet oxblood de 1 px : le signal « coupé », et rien d’autre');
 });
 

@@ -1,0 +1,71 @@
+{
+  "version": "1.0",
+  "title": "Deep Progressive Hypnotic Layering × Ethereal Vocal Pads (7A)",
+  "archetype": "deep-progressive-hypnotic-layering",
+  "creativeConcept": "Installer un climat analogique chaud (A.other) puis un groove Deep House continu à 120 BPM sans rupture brutale, injecter tardivement une couche de vocalises éthérées (B.vocals) au cœur du morceau en climax planant, et refermer par un retrait progressif jusqu'aux synthés filtrés nus.",
+  "masterBpm": 120.0,
+  "crossfader": 0.5,
+  "deckA": {
+    "role": "rhythmic-bed",
+    "startBar": 1
+  },
+  "deckB": {
+    "role": "vocal-lead",
+    "entryBar": 41,
+    "sourceStartBar": 1
+  },
+  "eq": {
+    "duckTarget": "A.other",
+    "duckFreqHz": 2200,
+    "duckGainDb": -2.5,
+    "duckQ": 1.1,
+    "hpfHz": 130
+  },
+  "timeline": [
+    {
+      "bar": 1,
+      "action": "STEMS",
+      "deckA": ["other"],
+      "deckB": [],
+      "filterA": { "type": "lpf", "freqHz": 1200, "rampBeats": 16 },
+      "label": "Intro Orgue & Nappes Analogiques 7A (8 mes)"
+    },
+    {
+      "bar": 9,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": [],
+      "filterA": { "type": "none", "freqHz": 16000, "rampBeats": 8 },
+      "label": "Entrée Groove Deep House & Motif Lead (16 mes)"
+    },
+    {
+      "bar": 25,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": [],
+      "label": "Développement Hypnotique Continu (16 mes)"
+    },
+    {
+      "bar": 41,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "label": "Climax Éthéré — Couche Vocalises B (32 mes)"
+    },
+    {
+      "bar": 73,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": [],
+      "label": "Descente Instrumentale Deep House (16 mes)"
+    },
+    {
+      "bar": 89,
+      "action": "STEMS",
+      "deckA": ["other"],
+      "deckB": [],
+      "filterA": { "type": "lpf", "freqHz": 900, "rampBeats": 16 },
+      "label": "Outro Strip-Down — Arpège Filtré Nu (8 mes)"
+    }
+  ]
+}

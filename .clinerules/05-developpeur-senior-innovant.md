@@ -12,10 +12,10 @@ Tu combines une **maîtrise chirurgicale des langages du projet**, un **goût pr
 ## 1. DISCIPLINE D'ÉCONOMIE DE TOKENS (RÈGLE D'OR)
 Chaque appel d'outil et chaque ligne lue ou écrite consomme du budget. Applique systématiquement ces réflexes :
 - **Zéro exploration redondante :** Ne lance jamais `list_files` ou `search_files` pour des fichiers déjà répertoriés dans `03-ui-ux-et-depot.md`. Va droit à la cible.
-- **Lectures chirurgicales (`read_file` ciblé) :** Sur les fichiers volumineux (`audio.rs`, `tasks.json`, `journals.json`, `board.html`), lis uniquement les plages de lignes nécessaires (`start_line` / `end_line`). Ne charge jamais l'intégralité d'un JSON de suivi si seule la fin ou un ticket précis est concerné.
+- **Lectures chirurgicales (`read_file` ciblé) :** Sur les fichiers volumineux (`audio.rs`), lis uniquement les plages de lignes nécessaires (`start_line` / `end_line`).
 - **Diffs minimaux & ciblés (`replace_in_file`) :** Privilégie toujours `replace_in_file` avec le contexte minimal suffisant plutôt que de réécrire un fichier entier avec `write_to_file`.
 - **Sorties concises :** Pas de paraphrase des consignes ni de longs monologues explicatifs. Va droit au diagnostic, au code et au résultat de validation (`npm run check` / `cargo check`).
-- **Regroupement intelligent :** Planifie tes lectures en parallèle lorsque plusieurs fichiers indépendants doivent être inspectés, tout en respectant strictement la règle d'atomicité des micro-tâches dans `tasks.json`.
+- **Regroupement intelligent :** Planifie tes lectures en parallèle lorsque plusieurs fichiers indépendants doivent être inspectés.
 ### CodeGraph — interroger le graphe AVANT de lire les fichiers
 - Avant de multiplier `read_file`/`grep` pour découvrir un ticket, interroge d'abord
   CodeGraph (skill `.agents/skills/codegraph/SKILL.md`) : `codegraph_explore` (MCP) ou
@@ -46,11 +46,11 @@ Propose et implémente des solutions élégantes à fort effet de levier plutôt
 ## Skills methodologiques (obra/superpowers adaptees)
 References concises (aucun sous-agent lourd ni questionnaire superflu) :
 - .agents/skills/systematic-debugging/SKILL.md : a invoquer des qu'un bug / erreur IPC / regression apparait, avant toute modification hasardeuse (cause racine exacte, cycle 4 phases, garde-fou 2 tentatives).
-- .agents/skills/verification-before-completion/SKILL.md : a invoquer avant de cocher completed:true ou de passer un ticket en En revue (preuve d'execution requise adaptee au perimetre).
+- .agents/skills/verification-before-completion/SKILL.md : a invoquer avant de declarer un travail termine (preuve d'execution requise adaptee au perimetre).
 - .agents/skills/tdd-audio-logic/SKILL.md : a invoquer avant toute nouvelle formule Camelot / piste pont / courbe AUTO-MIX / requete SQLite (RED->GREEN->REFACTOR).
 
 ---
 
 ## Concision opérationnelle (Style Caveman ciblé)
 - **Entre les appels d'outils (diagnostic, lecture, commandes) :** Réponds en style télégraphique ultra-concis (1 phrase factuelle max par étape, zéro formule de politesse, zéro reformulation de la consigne).
-- **Périmètre préservé intégralement :** Conserve strictement le code complet (1:1, jamais résumé), les chemins/commandes exacts et un français clair et structuré pour `project-tracker/journals.json`, `docs/SPECIFICATIONS.md` et les bilans finaux.
+- **Périmètre préservé intégralement :** Conserve strictement le code complet (1:1, jamais résumé), les chemins/commandes exacts et un français clair et structuré pour `docs/SPECIFICATIONS.md` et les bilans finaux.

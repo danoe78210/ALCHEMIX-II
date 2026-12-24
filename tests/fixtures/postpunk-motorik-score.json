@@ -1,0 +1,77 @@
+{
+  "version": "1.0",
+  "title": "Post-Punk Motorik × Melancholic House Vocal (A Forest × Missing — 8A)",
+  "archetype": "postpunk-motorik-house-vocal",
+  "creativeConcept": "Installer un climat coldwave sombre (A.other), enclencher un ostinato basse/batterie post-punk ininterrompu à 130 BPM pour porter une voix mélancolique continue (B), puis conclure par un pic de guitare suivi d'une sortie dénudée sur la ligne de basse seule.",
+  "masterBpm": 130.0,
+  "crossfader": 0.5,
+  "deckA": {
+    "role": "rhythmic-bed",
+    "startBar": 1
+  },
+  "deckB": {
+    "role": "vocal-lead",
+    "entryBar": 17,
+    "sourceStartBar": 1
+  },
+  "eq": {
+    "duckTarget": "A.other",
+    "duckFreqHz": 2000,
+    "duckGainDb": -3.0,
+    "duckQ": 1.2,
+    "hpfHz": 120
+  },
+  "timeline": [
+    {
+      "bar": 1,
+      "action": "STEMS",
+      "deckA": ["other"],
+      "deckB": [],
+      "filterA": { "type": "lpf", "freqHz": 1400, "rampBeats": 16 },
+      "label": "Prologue Drone & Guitare Coldwave 8A (8 mes)"
+    },
+    {
+      "bar": 9,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": [],
+      "filterA": { "type": "none", "freqHz": 16000, "rampBeats": 4 },
+      "label": "Installation Ostinato Post-Punk (8 mes)"
+    },
+    {
+      "bar": 17,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "label": "Couplet 1 & Refrain 1 — Voix B Continue (24 mes)"
+    },
+    {
+      "bar": 41,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "label": "Couplet 2 & Refrain 2 — Tension Hypnotique (24 mes)"
+    },
+    {
+      "bar": 65,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": ["vocals"],
+      "label": "Couplet 3, Refrain 3 & Climax Vocal (32 mes)"
+    },
+    {
+      "bar": 97,
+      "action": "STEMS",
+      "deckA": ["drums", "bass", "other"],
+      "deckB": [],
+      "label": "Outro Partie 1 — Riff Guitare Pleine Puissance (8 mes)"
+    },
+    {
+      "bar": 105,
+      "action": "STEMS",
+      "deckA": ["bass"],
+      "deckB": [],
+      "label": "Outro Partie 2 — Strip-Down Basse Seule (8 mes)"
+    }
+  ]
+}

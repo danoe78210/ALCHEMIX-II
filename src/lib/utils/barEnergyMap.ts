@@ -217,3 +217,86 @@ export function computeBarEnergyMap(params: BarEnergyParams): BarEnergyBlock[] {
 
   return blocks;
 }
+
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════
+// ALC-412 — plages chantées réelles (`vocalSpans`), résolution d'UNE mesure.
+//
+// La carte par blocs de 8 mesures ne dit pas OÙ la voix s'arrête : le Chef d'Orchestre plaçait donc ses
+// relais et ses mutes au milieu d'une phrase (« effet guillotine ») et faisait entrer B sur un trou
+// vocal de 10 à 15 s. `computeVocalSpans` mesure l'énergie du seul stem `vocals` mesure par mesure et
+// rend les intervalles RÉELLEMENT chantés — c'est ce que le prompt reçoit pour placer ses coupures
+// ENTRE deux plages, jamais dedans.
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════
+
+/** Plage chantée réelle d'une piste — mesures entières 1-indexées, `endBar` inclusif. */
+export interface VocalSpan {
+  /** Première mesure chantée de la plage (>= 1). */
+  startBar: number;
+  /** Dernière mesure chantée de la plage (>= startBar). */
+  endBar: number;
+}
+
+/** Seuil d'activité vocale d'une mesure (échelle 0..100, pic vocal → 100). */
+export const VOCAL_ACTIVITY_THRESHOLD = 18;
+/** Plafond du nombre de plages transmises au Chef d'Orchestre (compacité du prompt). */
+export const MAX_VOCAL_SPANS = 32;
+/** Micro-respirations refermées entre deux plages (en mesures). */
+export const VOCAL_MICRO_BREATH_BARS = 1;
+
+/**
+ * Plages chantées réelles d'une piste, à la résolution d'**une mesure** (`barSec = (60 / bpm) * 4`).
+ *
+ * - L'énergie du stem `vocals` (`stemEnvelopes.vocals`) est moyennée mesure par mesure puis normalisée
+ *   0..100 (pic vocal → 100, jamais NaN) ; une mesure est « chantée » à partir de
+ *   [`VOCAL_ACTIVITY_THRESHOLD`] (18/100).
+ * - Les mesures chantées contiguës sont regroupées en intervalles, les micro-respirations de
+ *   [`VOCAL_MICRO_BREATH_BARS`] mesure(s) ou moins étant refermées (une respiration courte ne coupe pas
+ *   une phrase).
+ * - `[]` si l'enveloppe `vocals` est absente, vide, de durée nulle ou silencieuse — jamais d'erreur.
+ * - Plafonné à [`MAX_VOCAL_SPANS`] plages (les premières, ordre chronologique).
+ */
+export function computeVocalSpans(params: BarEnergyParams): VocalSpan[] {
+  const bpm = Number.isFinite(params.bpm) && params.bpm > 0 ? params.bpm : DEFAULT_BPM;
+  const durationSec = params.durationSec;
+  if (!Number.isFinite(durationSec) || durationSec <= 0) return [];
+  // Seul le stem `vocals` compte : le repli `fallbackEnvelope` (waveform globale) ne dit rien de la voix.
+  const env = params.stemEnvelopes?.vocals;
+  if (!env || env.length === 0) return [];
+
+  const barSec = (60 / bpm) * 4;
+  const totalBars = Math.floor(durationSec / barSec);
+  if (totalBars < 1) return [];
+
+  const raw: number[] = [];
+  for (let bar = 1; bar <= totalBars; bar++) {
+    raw.push(envelopeMean(env, (bar - 1) * barSec, bar * barSec, durationSec));
+  }
+  const levels = normalizeSeries(raw); // 0..100, entiers, pic → 100
+  const sung = levels.map((v) => v >= VOCAL_ACTIVITY_THRESHOLD);
+  if (!sung.some(Boolean)) return []; // enveloppe silencieuse
+
+  // Referme les micro-respirations (trou de <= VOCAL_MICRO_BREATH_BARS mesure(s) entre deux plages).
+  for (let i = 1; i < sung.length - 1; i++) {
+    if (sung[i]) continue;
+    let j = i;
+    while (j < sung.length && !sung[j]) j++;
+    if (sung[i - 1] && j < sung.length && j - i <= VOCAL_MICRO_BREATH_BARS) {
+      for (let k = i; k < j; k++) sung[k] = true;
+    }
+    i = j;
+  }
+
+  // Regroupe les mesures chantées contiguës en intervalles 1-indexés.
+  const spans: VocalSpan[] = [];
+  let start = -1;
+  for (let i = 0; i < sung.length; i++) {
+    if (sung[i] && start < 0) start = i;
+    if (start >= 0 && (!sung[i] || i === sung.length - 1)) {
+      const end = sung[i] ? i : i - 1;
+      spans.push({ startBar: start + 1, endBar: end + 1 });
+      start = -1;
+    }
+  }
+
+  return spans.slice(0, MAX_VOCAL_SPANS);
+}

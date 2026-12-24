@@ -26,7 +26,7 @@ $cur = (git branch --show-current).Trim()
 if ($cur -ne 'main' -and $cur -ne 'master') { git branch -M main }
 if (-not (git branch --list dev)) { git checkout -b dev | Out-Null; git checkout main | Out-Null }
 
-# 5) Commit initial (tout ajouter : code, composants, rust, project-tracker, README)
+# 5) Commit initial (tout ajouter : code, composants, rust, README)
 git add -A
 git status --short | Select-Object -First 25
 git commit -m "chore: init AlcheMix II (SvelteKit 5 + Tauri 2 / Rust) — Venezia 1889"

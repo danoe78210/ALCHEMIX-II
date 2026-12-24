@@ -18,7 +18,7 @@
      * `oxblood` = action destructive (cuir sang-de-bœuf). `undefined` = plaque peinte
      * d'origine (aucun changement de rendu : rétrocompatible).
      */
-    cap = undefined as 'ivory' | 'brass' | 'oxblood' | undefined,
+    cap = undefined as 'ivory' | 'brass' | 'oxblood' | 'dark' | 'copper' | undefined,
     /** Forme du capot : `round` = touche de performance (cercle parfait). */
     capShape = undefined as 'round' | undefined,
     pressed = undefined,
@@ -28,6 +28,8 @@
     icon = undefined,
     ledColor = undefined,
     ariaLabel = undefined,
+    /** ALC-481 : identifiant de test — le socle doit rester testable comme un bouton nu. */
+    testid = undefined,
     expand = false,
     size = 'md',
     loading = false,
@@ -40,7 +42,7 @@
   }: {
     tier?: 'hero' | 'secondary' | 'ghost';
     /** ALC-376 — matière du capot : ivoire (fonction), laiton (performance), cuir (destructif). */
-    cap?: 'ivory' | 'brass' | 'oxblood';
+    cap?: 'ivory' | 'brass' | 'oxblood' | 'dark' | 'copper';
     /** ALC-376 — `round` : capot circulaire (touche de performance). */
     capShape?: 'round';
     /** Cible d'un verrouillage (undefined = touche momentanée). */
@@ -57,6 +59,7 @@
     ledColor?: string;
     /** Nom accessible (bouton icône seule, ex. « Sortir de la boucle »). */
     ariaLabel?: string;
+    testid?: string;
     /** Occupe 100 % de la largeur du parent (héro / colonne). */
     expand?: boolean;
     /** Taille compacte ('sm' = --vz-key-h-sm, 32 px / 28 px compact) — boucles. */
@@ -84,6 +87,7 @@
   data-cap={cap}
   data-cap-shape={capShape}
   data-size={size}
+  data-icon-only={!children || undefined}
   data-loading={loading || undefined}
   data-spin={loading && sweep ? true : undefined}
   data-ready={ready || undefined}
@@ -92,6 +96,7 @@
   aria-describedby={disabled && reasonId ? reasonId : undefined}
   title={title ?? (disabled && reason ? reason : undefined)}
   aria-label={ariaLabel}
+  data-testid={testid}
   style={ledColor || expand ? `${ledColor ? `--vz-led:${ledColor}` : ''}${expand ? 'width:100%;' : ''}` : undefined}
   onclick={(e) => {
     if (!disabled) onclick?.(e);
@@ -103,7 +108,9 @@
   {#if icon}
     <span class="vz-icon material-symbols-outlined" aria-hidden="true">{icon}</span>
   {/if}
-  <span class="vz-label">{@render children?.()}</span>
+  {#if children}
+    <span class="vz-label">{@render children()}</span>
+  {/if}
 {#if loading}
     {#if sweep}
       <span class="vz-progress vz-progress-sweep"><span class="vz-progress-beam"></span></span>
@@ -125,6 +132,9 @@
     justify-content: center;
     gap: 5px;
     min-width: 0;
+    /* ALC-486 : le capot CLIPPE sa légende. Sans cela, une touche comprimée laissait ses lettres
+       dépasser du bouton et recouvrir la touche voisine — le défaut le plus visible de la vue. */
+    overflow: hidden;
     padding: 0 10px;
     border: 1px solid var(--vz-key-edge);
     border-radius: var(--vz-radius);
@@ -144,7 +154,20 @@
   }
   /* ALC-376 : z-index -1 DANS le contexte isolé de la touche — le capot se pose SOUS la légende.
      (à z-index 0, le pseudo-élément peint par-dessus le texte inline et tous les libellés disparaissent) */
-  .vz-key > * { position: relative; z-index: 1; }
+  .vz-key > * { position: relative; z-index: 1; min-width: 0; }
+  /* ALC-487 : touche à ICÔNE SEULE — carrée, sans le rembourrage d'une légende. L'icône dit le
+     geste, la pop-up (title) dit sa signification. */
+  .vz-key[data-icon-only] {
+    padding: 0 8px;
+    min-width: var(--vz-key-h-sm, 32px);
+  }
+  /* La légende se coupe proprement plutôt que de sortir du capot. */
+  .vz-key .vz-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .vz-key:hover { filter: brightness(1.08); }
 
   /* Relief relevé / enfoncé : cross-fade d'opacité, jamais box-shadow animé. */
@@ -384,6 +407,23 @@
     --cap-lo: var(--vz-cap-brass-lo);
     --cap-wall: var(--vz-cap-brass-wall);
     color: #241a10;
+  }
+  /* ALC-484 — capot SOMBRE BISEAUTÉ : châssis anthracite, arête supérieure douce, filet clair.
+     C'est la touche d'outil de la planche de référence (image_07b7c0). */
+  .vz-key[data-cap='dark'] {
+    --cap-hi: var(--vz-key-slate-bevel-hi);
+    --cap-mid: var(--vz-key-slate-bevel-mid);
+    --cap-lo: var(--vz-key-slate-bevel-lo);
+    --cap-wall: var(--vz-key-slate-bevel-wall);
+    color: var(--vz-key-slate-bevel-ink);
+  }
+  /* ALC-484 — capot CUIVRE : l'action PRINCIPALE, seule touche colorée de la barre. */
+  .vz-key[data-cap='copper'] {
+    --cap-hi: var(--vz-key-copper-hi);
+    --cap-mid: var(--vz-key-copper-mid);
+    --cap-lo: var(--vz-key-copper-lo);
+    --cap-wall: var(--vz-key-copper-wall);
+    color: var(--vz-key-copper-ink);
   }
   .vz-key[data-cap='oxblood'] {
     --cap-hi: var(--vz-cap-oxblood-hi);

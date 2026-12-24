@@ -27,6 +27,6 @@ d'un **test de non-régression**.
 
 ## Garde-fou (2 tentatives)
 Après **2 tentatives infructueuses** sur la même erreur : **STOP** — ne plus modifier au hasard.
-Documenter le blocage dans `project-tracker/journals.json` (ticket concerné, faits, hypothèses écartées),
+Documenter le blocage dans le bilan de passe (faits, hypothèses écartées),
 puis **re-diagnostiquer l'architecture** (lecture de la chaîne complète désignée) avant toute nouvelle
 modification.

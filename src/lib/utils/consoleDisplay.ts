@@ -197,6 +197,32 @@ export function muteStemControl(mutes: StemMuteMap, stem: StemKey, muted: boolea
   return { ...mutedStemMap(), ...mutes, [stem]: !!muted };
 }
 
+/**
+ * ALC-510 — LES VETOS QU'UN SOLO INDUIT, ET CEUX QU'IL DOIT RENDRE.
+ *
+ * Un solo referme trois registres : ce sont des vetos INDUITS, pas des décisions du DJ. Les confondre
+ * avec des mutes manuels produisait deux fautes symétriques :
+ *   · à l'armement, on marquait aussi le registre SOLO lui-même (veto inutile) ;
+ *   · au désarmement, on effaçait TOUS les vetos — y compris un mute manuel posé avant le solo.
+ *
+ * Cette loi ne rend que la DIFFÉRENCE à appliquer :
+ *   armer   → true pour les trois autres, uniquement s'ils n'étaient pas déjà coupés à la main ;
+ *   désarmer→ false pour ces mêmes trois, jamais pour ceux qui l'étaient avant le solo.
+ */
+export function vetosSolo(
+  stem: StemKey,
+  avant: Partial<Record<StemKey, boolean>>,
+  arme: boolean,
+): Partial<Record<StemKey, boolean>> {
+  const out: Partial<Record<StemKey, boolean>> = {};
+  for (const s of STEM_KEYS) {
+    if (s === stem) continue;
+    if (avant[s] === true) continue; // coupé à la main avant le solo : on n'y touche pas
+    out[s] = arme;
+  }
+  return out;
+}
+
 export function soloStemControl(mutes: StemMuteMap, stem: StemKey, solo: boolean): StemMuteMap {
   if (!solo) return mutedStemMap();
   const next = mutedStemMap();
@@ -262,3 +288,24 @@ export function cycleStemControl(mutes: StemMuteMap, stem: StemKey): StemMuteMap
 export function stemDisplayName(stem: StemKey): string {
   return stemLabel(stem);
 }
+
+/**
+ * ALC-516 — L'ÉCART DE TEMPO N'A RIEN À DIRE QUAND RIEN NE JOUE.
+ *
+ * La barre globale affichait « A 96.2 ↔ B 91.3 · écart −4.90 BPM · rattrapage +5.37 % » même avec les
+ * deux platines à l'arrêt et aucune partition appliquée : un chiffre exact, mais qui décrit une
+ * situation qui n'existe pas — et qui se lit comme une alerte.
+ *
+ * Règle : si AUCUNE platine ne joue ET qu'aucun montage n'est appliqué, l'écart est HORS LECTURE.
+ * Dès qu'une platine joue, ou qu'une partition est chargée, le chiffre redevient utile et revient.
+ */
+export function ecartHorsLecture(e: {
+  transportA: string;
+  transportB: string;
+  partition: boolean;
+}): boolean {
+  if (e.partition) return false;
+  return e.transportA !== 'playing' && e.transportB !== 'playing';
+}
+
+export const ECART_HORS_LECTURE_LABEL = 'ÉCART — HORS LECTURE · aucun montage appliqué';

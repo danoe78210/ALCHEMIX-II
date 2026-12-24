@@ -1,0 +1,130 @@
+{
+  "version": "1.0",
+  "title": "Greensleeves × Street Spirit — l'appel et la réponse",
+  "archetype": "appel-reponse",
+  "creativeConcept": "Deux laments qui se parlent. Le thème de Greensleeves ouvre seul, puis sa MÉLODIE (registre voix de la platine A) appelle : elle chante la phrase, s'arrête. La voix de Street Spirit répond là où le thème s'est tu. Trois allers-retours, une respiration instrumentale au centre, puis les deux voix se rejoignent au climax sur la même pédale de mi, avant que le thème nu ne referme seul. Rien n'est superposé avant le climax : l'alternance est la structure, pas un effet.",
+  "masterBpm": 96.2,
+  "crossfader": 0.5,
+  "deckA": {
+    "role": "theme",
+    "startBar": 1
+  },
+  "deckB": {
+    "role": "vocal",
+    "startBar": 1,
+    "entryBar": 4,
+    "sourceStartBar": 1
+  },
+  "eq": {
+    "duckTarget": "A.other",
+    "duckFreqHz": 1800,
+    "duckGainDb": -3.5,
+    "duckQ": 1,
+    "hpfHz": {
+      "A": 115,
+      "B": 115
+    }
+  },
+  "gainB": -2,
+  "timeline": [
+    {
+      "bar": 1,
+      "deckA": ["other"],
+      "deckB": [],
+      "crossfader": 0.46,
+      "filterA": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "filterB": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "label": "Ouverture — le thème seul, au clair"
+    },
+    {
+      "bar": 9,
+      "deckA": ["other"],
+      "deckB": ["vocals"],
+      "crossfader": 0.5,
+      "filterA": { "type": "lpf", "freqHz": 6000, "rampBeats": 8 },
+      "filterB": { "type": "hpf", "freqHz": 240, "rampBeats": 4 },
+      "label": "Réponse B 1 — la voix de Street Spirit, socle A assombri"
+    },
+    {
+      "bar": 17,
+      "deckA": ["vocals", "other"],
+      "deckB": [],
+      "crossfader": 0.44,
+      "filterA": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "filterB": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "label": "Appel A — Greensleeves chante seul (la réponse se tait)"
+    },
+    {
+      "bar": 25,
+      "deckA": ["bass", "other"],
+      "deckB": ["vocals"],
+      "crossfader": 0.5,
+      "filterA": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "filterB": { "type": "hpf", "freqHz": 240, "rampBeats": 4 },
+      "label": "Réponse B 2 — sur la pédale de mi"
+    },
+    {
+      "bar": 33,
+      "deckA": ["vocals", "other"],
+      "deckB": [],
+      "crossfader": 0.42,
+      "filterA": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "filterB": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "label": "Appel A 2 — le thème reprend la parole"
+    },
+    {
+      "bar": 41,
+      "deckA": ["other"],
+      "deckB": [],
+      "crossfader": 0.5,
+      "filterA": { "type": "lpf", "freqHz": 3000, "rampBeats": 8 },
+      "filterB": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "label": "Respiration instrumentale — le luth respire"
+    },
+    {
+      "bar": 49,
+      "deckA": ["other"],
+      "deckB": ["vocals"],
+      "crossfader": 0.56,
+      "filterA": { "type": "lpf", "freqHz": 5000, "rampBeats": 8 },
+      "filterB": { "type": "hpf", "freqHz": 240, "rampBeats": 4 },
+      "label": "Réponse B 3 — la voix monte, le socle se rétracte"
+    },
+    {
+      "bar": 57,
+      "deckA": ["vocals", "other"],
+      "deckB": [],
+      "crossfader": 0.44,
+      "filterA": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "filterB": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "label": "Appel A 3 — dernier tour du thème"
+    },
+    {
+      "bar": 65,
+      "deckA": ["bass", "other"],
+      "deckB": ["vocals"],
+      "crossfader": 0.52,
+      "filterA": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "filterB": { "type": "hpf", "freqHz": 200, "rampBeats": 4 },
+      "label": "Dialogue — la voix B sur le socle A, ducking serré"
+    },
+    {
+      "bar": 73,
+      "deckA": ["vocals", "other"],
+      "deckB": ["vocals"],
+      "crossfader": 0.5,
+      "filterA": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "filterB": { "type": "hpf", "freqHz": 260, "rampBeats": 4 },
+      "label": "Climax — les deux voix ensemble (seule superposition)"
+    },
+    {
+      "bar": 81,
+      "deckA": ["other"],
+      "deckB": [],
+      "crossfader": 0.46,
+      "filterA": { "type": "lpf", "freqHz": 2200, "rampBeats": 12 },
+      "filterB": { "type": "none", "freqHz": 1000, "rampBeats": 4 },
+      "label": "Outro nue — le thème résout seul"
+    }
+  ]
+}

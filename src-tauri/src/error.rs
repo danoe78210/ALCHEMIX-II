@@ -24,6 +24,10 @@ pub enum AppError {
     /// ALC-270 : IA Chef d'Orchestre (module local llama / lifecycle optionnel).
     #[error("Erreur IA Chef d'Orchestre : {0}")]
     ChefLlm(String),
+
+    /// ALC-415 : téléchargement du modèle vocal optionnel du Mode STUDIO (réseau, miroirs, intégrité).
+    #[error("Erreur de téléchargement du modèle : {0}")]
+    ModelDownload(String),
 }
 
 pub type Error = AppError;
@@ -47,6 +51,7 @@ impl Serialize for AppError {
             AppError::Audio(_) => "AUDIO_ENGINE_ERROR",
             AppError::Library(_) => "LIBRARY_ERROR",
             AppError::ChefLlm(_) => "CHEF_LLM_ERROR",
+            AppError::ModelDownload(_) => "MODEL_DOWNLOAD_ERROR",
         };
         SerializedError {
             code,

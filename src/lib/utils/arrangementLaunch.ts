@@ -151,6 +151,8 @@ export interface ArrangementPlaybackState {
   starting: boolean;
   playing: boolean;
   hasScore: boolean;
+  /** ALC-428 : la partition vient d'être clôturée (fondu + arrêt rangé) — la console propose de rejouer. */
+  ended?: boolean;
 }
 
 /**
@@ -208,6 +210,9 @@ export function arrangementClickAction(state: Pick<ArrangementPlaybackState, 'st
 export function arrangementPlaybackLabel(state: ArrangementPlaybackState): string {
   if (state.starting) return 'Démarrage…';
   if (state.playing) return 'PAUSE PARTITION';
+  // ALC-428 : après une clôture, la console propose de REJOUER — elle ne fait pas semblant de n'avoir
+  // jamais rien joué.
+  if (state.ended && state.hasScore) return 'REJOUER LA PARTITION';
   return state.hasScore ? 'ÉCOUTER LA PARTITION' : 'ÉCOUTER LA PARTITION (ABSENTE)';
 }
 
@@ -220,5 +225,40 @@ export function arrangementPlaybackLabel(state: ArrangementPlaybackState): strin
 export function arrangementPlaybackLabelCompact(state: ArrangementPlaybackState): string {
   if (state.starting) return 'Démarrage…';
   if (state.playing) return 'PAUSE';
+  if (state.ended && state.hasScore) return 'REJOUER';
   return state.hasScore ? 'ÉCOUTER' : 'ÉCOUTER (ABSENTE)';
 }
+
+/**
+ * ALC-428 — LA PARTITION EST-ELLE ARRIVÉE À SON TERME ?
+ *
+ * Deux façons de finir, une seule clôture : la portée est dépassée (dernier repère + son étendue) ou
+ * plus aucune platine ne joue alors que la partition était lancée. Loi PURE — la boucle de suivi ne
+ * décide pas à l'œil dans quel cas elle se trouve, elle demande.
+ */
+export function arrangementHasReachedEnd(input: {
+  /** Mesure courante de la partition (peut dépasser l'axe : elle est continue). */
+  bar: number;
+  /** Dernière mesure de la portée. */
+  axisBars: number;
+  /** Nombre de platines encore en lecture. */
+  playingDecks: number;
+  /** Grâce laissée après la dernière mesure avant de conclure (mesures). */
+  graceBars?: number;
+}): boolean {
+  if (!Number.isFinite(input.playingDecks) || input.playingDecks <= 0) return true;
+  const bar = Number.isFinite(input.bar) ? input.bar : 1;
+  const axis = Number.isFinite(input.axisBars) ? Math.max(1, input.axisBars) : 1;
+  const grace = Number.isFinite(input.graceBars ?? NaN) ? Math.max(0, input.graceBars as number) : 0;
+  return bar > axis + grace;
+}
+
+/** Durée du fondu de clôture, en secondes — une seule valeur pour le son, l'affichage et les tests. */
+export const ARRANGEMENT_FADE_OUT_SEC = 1.4;
+
+/**
+ * Grâce après le DERNIER repère : si aucune platine ne joue plus, la partition est finie tout de suite ;
+ * sinon on laisse la portée s'achever au-delà du dernier repère avant de conclure.
+ */
+export const ARRANGEMENT_END_GRACE_BARS = 8;
+

@@ -17,19 +17,19 @@ test('ALC-319 : cache BPM biaisé (~1,25 / ~0,80) rejeté et jamais appliqué, o
   assert.equal(biased.bpm, null, 'le BPM biaisé n’est jamais appliqué au deck');
   assert.equal(biased.recompute, true, 'un cache biaisé déclenche le recalcul (force = true)');
   // ② Cache biaisé ÷5/4 (ratio ~0,80) : même verdict.
-  assert.deepEqual(resolveStemsTelemetryBpm(104.2, reference), { bpm: null, recompute: true });
+  assert.deepEqual(resolveStemsTelemetryBpm(104.2, reference), { bpm: null, recompute: true, conflict: null });
   // ③ Télémétrie du recalcul propre : le tempo analysé est appliqué, arrondi au dixième.
-  assert.deepEqual(resolveStemsTelemetryBpm(130.26, reference), { bpm: 130.3, recompute: false });
+  assert.deepEqual(resolveStemsTelemetryBpm(130.26, reference), { bpm: 130.3, recompute: false, conflict: null });
   // ④ Octaves binaires (±8 %) : même grille à l’octave près → appliquées sans recalcul.
-  assert.deepEqual(resolveStemsTelemetryBpm(260.6, reference), { bpm: 260.6, recompute: false });
-  assert.deepEqual(resolveStemsTelemetryBpm(65.15, reference), { bpm: 65.2, recompute: false });
+  assert.deepEqual(resolveStemsTelemetryBpm(260.6, reference), { bpm: 260.6, recompute: false, conflict: null });
+  assert.deepEqual(resolveStemsTelemetryBpm(65.15, reference), { bpm: 65.2, recompute: false, conflict: null });
   // ⑤ Accrochage croche pointée (×1,33) refusé comme les autres ratios non binaires.
   assert.equal(isStemsTelemetryBpmAcceptable(173.3, reference), false);
   // ⑥ Sans référence exploitable, la télémétrie n’est pas bloquée (validée au prochain run).
-  assert.deepEqual(resolveStemsTelemetryBpm(163.4, null), { bpm: 163.4, recompute: false });
+  assert.deepEqual(resolveStemsTelemetryBpm(163.4, null), { bpm: 163.4, recompute: false, conflict: null });
   // ⑦ Télémétrie absente / non finie : rien à appliquer, rien à recalculer.
-  assert.deepEqual(resolveStemsTelemetryBpm(null, reference), { bpm: null, recompute: false });
-  assert.deepEqual(resolveStemsTelemetryBpm(Number.NaN, reference), { bpm: null, recompute: false });
+  assert.deepEqual(resolveStemsTelemetryBpm(null, reference), { bpm: null, recompute: false, conflict: null });
+  assert.deepEqual(resolveStemsTelemetryBpm(Number.NaN, reference), { bpm: null, recompute: false, conflict: null });
 });
 
 test('ALC-319 : applyStemsTelemetry → alignTempoAndPhase → nudgeDeckBPhaseBeats (deux downbeats distincts)', () => {
@@ -41,7 +41,7 @@ test('ALC-319 : applyStemsTelemetry → alignTempoAndPhase → nudgeDeckBPhaseBe
   const appliedA = resolveStemsTelemetryBpm(deckA.telemetryBpm, deckA.knownBpm);
   const appliedB = resolveStemsTelemetryBpm(deckB.telemetryBpm, deckB.knownBpm);
   assert.equal(appliedA.bpm, 120.0, 'A : télémétrie cohérente appliquée');
-  assert.deepEqual(appliedB, { bpm: null, recompute: true }, 'B : cache biaisé ×1,25 rejeté → recalcul');
+  assert.deepEqual(appliedB, { bpm: null, recompute: true, conflict: null }, 'B : cache biaisé ×1,25 rejeté → recalcul');
   // Télémétrie du recalcul propre de B (100,0 BPM confirmé sur le bas du spectre).
   const recomputedB = resolveStemsTelemetryBpm(100.0, deckB.knownBpm);
   assert.equal(recomputedB.bpm, 100.0, 'B : le BPM recalculé est appliqué, jamais le biaisé');
@@ -95,4 +95,19 @@ test('ALC-319 : la clé Camelot de télémétrie et le BPM validé restent cohé
   for (const biased of [160.0, 102.4, 170.7]) {
     assert.equal(resolveStemsTelemetryBpm(biased, reference).bpm, null, `${biased} BPM (ratio non binaire) rejeté`);
   }
+  // ⑧ ALC-471 — UN RATIO MUSICAL (×1,5 / ÷1,5) N'EST PAS UN CACHE BIAISÉ : la mesure est confirmée par
+  //    un recalcul, puis ADOPTÉE. C'est l'incident du 22 déc. : la référence 81,7 (étiquette) contre la
+  //    mesure des drums 122,4 (ce qui sonne) — l'interface dessinait une grille décalée d'un facteur 1,5.
+  const conflict = resolveStemsTelemetryBpm(122.4, 81.7);
+  assert.equal(conflict.bpm, null, 'premier passage : rien n’est appliqué avant confirmation');
+  assert.equal(conflict.recompute, true, 'un désaccord de ratio musical déclenche le recalcul');
+  assert.equal(conflict.conflict?.label, '3:2 (×1,5)', 'et la relation est NOMMÉE');
+  assert.equal(conflict.conflict?.measured, 122.4);
+  assert.equal(conflict.conflict?.reference, 81.7);
+  const confirmed = resolveStemsTelemetryBpm(122.4, 81.7, { afterRecompute: true });
+  assert.equal(confirmed.bpm, 122.4, 'mesure confirmée → la grille se recale sur ce qui sonne');
+  assert.equal(confirmed.conflict?.label, '3:2 (×1,5)', 'le conflit reste lisible pour l’interface');
+  // Le ÷1,5 est traité pareil, et un « à peu près 1,5 » ne l'est pas.
+  assert.equal(resolveStemsTelemetryBpm(54.5, 81.7, { afterRecompute: true }).bpm, 54.5);
+  assert.equal(resolveStemsTelemetryBpm(95.0, 81.7).conflict, null, '×1,16 n’est pas un ratio musical');
 });

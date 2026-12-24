@@ -2,7 +2,8 @@
   // ALC-191-3 : « Codex de l'Alchimiste » — guide mashup pas à pas (6 étapes) dans la colonne centrale.
   import { mixerStore } from '$lib/stores/mixer.svelte';
 
-  type GuideTab = 'camelot' | 'beatgrid' | 'library' | 'stems';
+  // ALC-489 : l'onglet « beatgrid » disparaît du guide — il ouvrait l'ancien atelier.
+  type GuideTab = 'camelot' | 'wave_studio' | 'library' | 'stems';
   const STEPS: { n: string; tab: GuideTab; sub: string; color: string; title: string; body: string; tip: string; act: string }[] = [
     { n: '01', tab: 'library', sub: 'Platine A • Émeraude', color: '#10b981',
       title: 'Charger la piste de base', body: 'Glissez-déposez une piste ou passez par le bouton LOAD / l’onglet LIBRAIRIE. Le BPM et la clé Camelot sont détectés automatiquement : ce premier morceau devient le socle instrumental du mashup.',
@@ -16,9 +17,9 @@
     { n: '04', tab: 'stems', sub: 'Acapella + Instrumental', color: '#10b981',
       title: 'Composer la recette Mashup', body: 'Utilisez le Pont Mashup (INST A + VOIX B ou VOIX A + INST B) ou dosez les faders verticaux des 4 tranches pour équilibrer vos couches.',
       tip: 'Règle d’or : ne superposez jamais deux voix principales ni deux basses.', act: 'Configurer les Stems →' },
-    { n: '05', tab: 'beatgrid', sub: 'Atelier BEATGRID', color: '#edbf7a',
+    { n: '05', tab: 'wave_studio', sub: 'Atelier WAVE STUDIO', color: '#edbf7a',
       title: 'Caler le tempo et le phrasé', body: 'Visualisez les ondes filtrées sur les seuls stems choisis, cliquez sur ALIGNER TEMPO & PHASE, affinez avec CALER TEMPS 1 ou les Hot Cues (1-INTRO, 2-DROP, 3-ACAP) et testez avec ▶ LANCER A + B.',
-      tip: 'Raisonnez en phrases 8/16/32 mesures : calez le DROP au pixel près sur la grille rythmique.', act: 'Passer au Beatgrid →' },
+      tip: 'Raisonnez en phrases 8/16/32 mesures : calez le DROP au pixel près sur la grille rythmique.', act: 'Ouvrir Wave Studio →' },
     { n: '06', tab: 'library', sub: 'Duo & AUTO-MIX', color: '#10b981',
       title: 'Exécuter la transition & sauvegarder', body: 'Positionnez le Crossfader Master à 50/50 (Équilibre Mashup) ou lancez AUTO-MIX (qui respecte strictement les stems sélectionnés), puis cliquez sur ★ VALIDER DUO dans la Librairie.',
       tip: 'En montage acapella/instrumental, AUTO-MASHUP fusionne les stems complémentaires en continu.', act: 'Sauvegarder dans la Librairie →' },
