@@ -23,9 +23,6 @@ on:
       version:
         description: "Version à publier (ex. v0.3.0)"
         required: true
-  push:
-    tags:
-      - "v*"
 
 permissions:
   contents: write
